@@ -1,12 +1,18 @@
 // The publication queue, without the DOM. A registration is saved before it is
 // sent and removed only after the server acknowledges it, so a lost connection
 // or a reload leaves it pending. Every attempt sends the manifest signed once.
+// Storage is the source of truth: an entry removed here or in another tab is
+// never sent again, and one that cannot be removed stays on screen.
 import type { ContractError, Manifest, RegistrationReceipt, Result, Sha256Hex } from "#contract";
-import { verifyBundle } from "./bundle.ts";
+import { checkManifestIntegrity } from "#registry";
+import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
+import { parseBundle } from "./bundle.ts";
 import type { PendingEntry, PendingStore } from "./pending-store.ts";
 
 export interface PendingItem extends PendingEntry {
   readonly manifest: Manifest;
+  /** Signed with a profile or policy this app no longer uses. The server still accepts it. */
+  readonly outdated: boolean;
   /** Why the last attempt brought no acknowledgment; null before any attempt. */
   readonly error: ContractError | null;
 }
@@ -15,7 +21,7 @@ export interface QueueState {
   readonly mode: PendingStore["mode"];
   readonly items: readonly PendingItem[];
   readonly sending: boolean;
-  /** Stored entries that no longer verify, dropped when the queue was loaded. */
+  /** Stored entries that fail the integrity check, dropped when they were read. */
   readonly dropped: number;
   /** The queue itself failed: saving, reading or removing an entry. */
   readonly problem: string | null;
@@ -32,8 +38,11 @@ export interface QueuePorts {
 
 export function createPublishQueue({ store, submit, now, show, acknowledged }: QueuePorts) {
   const items = new Map<Sha256Hex, PendingItem>();
-  let sending = 0;
-  let dropped = 0;
+  /** Shared by publishing and retries, so one registration is never sent twice at once. */
+  const inFlight = new Map<Sha256Hex, Promise<Result<RegistrationReceipt>>>();
+  const dropped = new Set<Sha256Hex>();
+  /** Entries storage refused to save: kept on screen and sent from memory only. */
+  const unsaved = new Set<Sha256Hex>();
   let problem: string | null = null;
   let retrying: Promise<void> | null = null;
 
@@ -41,8 +50,8 @@ export function createPublishQueue({ store, submit, now, show, acknowledged }: Q
     show({
       mode: store.mode,
       items: [...items.values()].sort((a, b) => a.queuedAt.localeCompare(b.queuedAt)),
-      sending: sending > 0,
-      dropped,
+      sending: inFlight.size > 0,
+      dropped: dropped.size,
       problem,
     });
   }
@@ -51,51 +60,86 @@ export function createPublishQueue({ store, submit, now, show, acknowledged }: Q
     problem = error instanceof Error ? error.message : "The pending registrations could not be saved.";
   }
 
-  async function load(): Promise<void> {
+  function toItem(entry: PendingEntry): PendingItem | null {
+    const parsed = parseBundle(entry.bundleText);
+    const checked = parsed.ok ? checkManifestIntegrity(parsed.value.manifest) : null;
+    if (!checked?.ok || checked.value.registrationId !== entry.registrationId) return null;
+    const { profile, policy } = checked.value.payload;
+    const outdated = JSON.stringify(profile) !== JSON.stringify(APP_PROFILE) || JSON.stringify(policy) !== JSON.stringify(APP_POLICY);
+    return { ...entry, manifest: checked.value, outdated, error: items.get(entry.registrationId)?.error ?? null };
+  }
+
+  /** Makes the list match storage. Null when storage cannot be read. */
+  async function sync(): Promise<Set<Sha256Hex> | null> {
+    let entries: PendingEntry[];
     try {
-      for (const entry of await store.list()) {
-        const verified = await verifyBundle(entry.bundleText);
-        const manifest = verified.ok ? verified.value.reference.manifest : null;
-        if (!manifest || manifest.registrationId !== entry.registrationId) {
-          dropped++;
-          await store.remove(entry.registrationId);
-          continue;
-        }
-        items.set(entry.registrationId, { ...entry, manifest, error: null });
-      }
+      entries = await store.list();
     } catch (error) {
       report(error);
+      return null;
     }
+    const stored = new Set<Sha256Hex>();
+    for (const entry of entries) {
+      const item = toItem(entry);
+      if (!item) {
+        dropped.add(entry.registrationId);
+        await store.remove(entry.registrationId).catch(report);
+        continue;
+      }
+      stored.add(entry.registrationId);
+      items.set(entry.registrationId, item);
+    }
+    for (const id of items.keys()) if (!stored.has(id) && !unsaved.has(id)) items.delete(id);
+    return stored;
+  }
+
+  async function load(): Promise<void> {
+    await sync();
     render();
   }
 
-  async function attempt(item: PendingItem): Promise<Result<RegistrationReceipt>> {
-    sending++;
-    render();
-    let result: Result<RegistrationReceipt>;
-    try {
-      result = await submit(item.manifest);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "The request failed.";
-      result = { ok: false, error: { code: "network_error", message } };
-    }
-    sending--;
-    if (result.ok && result.value.registrationId === item.registrationId) {
-      items.delete(item.registrationId);
+  function attempt(item: PendingItem): Promise<Result<RegistrationReceipt>> {
+    const running = inFlight.get(item.registrationId);
+    if (running) return running;
+    const request = (async () => {
+      let result: Result<RegistrationReceipt>;
       try {
-        await store.remove(item.registrationId);
+        result = await submit(item.manifest);
       } catch (error) {
-        report(error);
+        const message = error instanceof Error ? error.message : "The request failed.";
+        result = { ok: false, error: { code: "network_error", message } };
       }
-      acknowledged(result.value);
-    } else if (items.has(item.registrationId)) {
-      const error = result.ok
-        ? { code: "invalid_response" as const, message: "The acknowledgment names another registration." }
-        : result.error;
-      items.set(item.registrationId, { ...item, error });
-    }
+      if (result.ok && result.value.registrationId === item.registrationId) {
+        acknowledged(result.value);
+        await forget(item.registrationId);
+      } else {
+        const current = items.get(item.registrationId);
+        const error = result.ok
+          ? { code: "invalid_response" as const, message: "The acknowledgment names another registration." }
+          : result.error;
+        if (current) items.set(item.registrationId, { ...current, error });
+      }
+      return result;
+    })().finally(() => {
+      inFlight.delete(item.registrationId);
+      render();
+    });
+    inFlight.set(item.registrationId, request);
     render();
-    return result;
+    return request;
+  }
+
+  /** Leaves the list only once storage no longer holds the entry. */
+  async function forget(registrationId: Sha256Hex): Promise<boolean> {
+    try {
+      await store.remove(registrationId);
+    } catch (error) {
+      report(error);
+      return false;
+    }
+    items.delete(registrationId);
+    unsaved.delete(registrationId);
+    return true;
   }
 
   /** Saves the registration first, so it survives a failed attempt or a reload. */
@@ -104,22 +148,17 @@ export function createPublishQueue({ store, submit, now, show, acknowledged }: Q
     bundleText: string,
     label: string,
   ): Promise<Result<RegistrationReceipt>> {
-    const existing = items.get(manifest.registrationId);
-    const item: PendingItem = existing ?? {
-      registrationId: manifest.registrationId,
-      bundleText,
-      label,
-      queuedAt: now().toISOString(),
-      manifest,
-      error: null,
-    };
-    if (!existing) {
-      items.set(item.registrationId, item);
+    let item = items.get(manifest.registrationId);
+    if (!item) {
+      const entry = { registrationId: manifest.registrationId, bundleText, label, queuedAt: now().toISOString() };
       try {
-        await store.put({ registrationId: item.registrationId, bundleText, label, queuedAt: item.queuedAt });
+        await store.put(entry);
       } catch (error) {
         report(error);
+        unsaved.add(entry.registrationId);
       }
+      item = { ...entry, manifest, outdated: false, error: null };
+      items.set(item.registrationId, item);
     }
     return attempt(item);
   }
@@ -134,18 +173,22 @@ export function createPublishQueue({ store, submit, now, show, acknowledged }: Q
   }
 
   async function sendAll(): Promise<void> {
-    for (const item of [...items.values()]) await attempt(item);
+    if ((await sync()) === null) return render();
+    render();
+    for (const id of [...items.keys()]) {
+      // Removed meanwhile, here or in another tab: never sent.
+      const stored = await sync();
+      const item = items.get(id);
+      if (stored === null) return render();
+      if (item && (stored.has(id) || unsaved.has(id))) await attempt(item);
+    }
   }
 
   async function discard(registrationId: Sha256Hex): Promise<void> {
-    if (!items.delete(registrationId)) return;
-    try {
-      await store.remove(registrationId);
-    } catch (error) {
-      report(error);
-    }
+    if (!items.has(registrationId)) return;
+    await forget(registrationId);
     render();
   }
 
-  return { load, send, retryAll, discard, has: (id: Sha256Hex) => items.has(id) };
+  return { load, send, retryAll, discard };
 }

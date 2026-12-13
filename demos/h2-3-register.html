@@ -415,9 +415,10 @@
             <p id="publish-status" class="status" role="status"></p>
             <dl id="receipt" hidden></dl>
             <p class="hint">
-              Download the bundle before leaving: the page does not keep it. Publishing
-              sends the signed manifest, never the photo. Others can find it, and
-              fingerprints can reveal information about the photo.
+              The bundle can be downloaded until another photo is chosen. A registration
+              that is published but not yet acknowledged is kept in this browser only to
+              be sent again. Publishing sends the signed manifest, never the photo.
+              Others can find it, and fingerprints can reveal information about the photo.
             </p>
             <details>
               <summary>Registration details</summary>
@@ -4391,6 +4392,26 @@
 			message: "registrationId does not match the signed envelope"
 		};
 		return null;
+	}
+	/**
+	* Structure, Merkle root, signature and id, for any supported profile and any valid
+	* policy. For the index server; clients use verifyManifest with their trusted context.
+	*/
+	function checkManifestIntegrity(value) {
+		let manifest;
+		try {
+			manifest = readManifest(value);
+		} catch (error) {
+			return toFailure(error);
+		}
+		const error = checkIntegrity(manifest);
+		return error ? {
+			ok: false,
+			error
+		} : {
+			ok: true,
+			value: manifest
+		};
 	}
 	/** Verifies untrusted manifest data. Integrity and timestamp are reported separately. */
 	async function verifyManifest(input) {
@@ -9838,103 +9859,139 @@
 	// src/web/publish-queue.ts
 	function createPublishQueue({ store, submit, now, show, acknowledged }) {
 		const items = /* @__PURE__ */ new Map();
-		let sending = 0;
-		let dropped = 0;
+		/** Shared by publishing and retries, so one registration is never sent twice at once. */
+		const inFlight = /* @__PURE__ */ new Map();
+		const dropped = /* @__PURE__ */ new Set();
+		/** Entries storage refused to save: kept on screen and sent from memory only. */
+		const unsaved = /* @__PURE__ */ new Set();
 		let problem = null;
 		let retrying = null;
 		function render() {
 			show({
 				mode: store.mode,
 				items: [...items.values()].sort((a, b) => a.queuedAt.localeCompare(b.queuedAt)),
-				sending: sending > 0,
-				dropped,
+				sending: inFlight.size > 0,
+				dropped: dropped.size,
 				problem
 			});
 		}
 		function report(error) {
 			problem = error instanceof Error ? error.message : "The pending registrations could not be saved.";
 		}
-		async function load() {
+		function toItem(entry) {
+			const parsed = parseBundle(entry.bundleText);
+			const checked = parsed.ok ? checkManifestIntegrity(parsed.value.manifest) : null;
+			if (!checked?.ok || checked.value.registrationId !== entry.registrationId) return null;
+			const { profile, policy } = checked.value.payload;
+			const outdated = JSON.stringify(profile) !== JSON.stringify(APP_PROFILE) || JSON.stringify(policy) !== JSON.stringify(APP_POLICY);
+			return {
+				...entry,
+				manifest: checked.value,
+				outdated,
+				error: items.get(entry.registrationId)?.error ?? null
+			};
+		}
+		/** Makes the list match storage. Null when storage cannot be read. */
+		async function sync() {
+			let entries;
 			try {
-				for (const entry of await store.list()) {
-					const verified = await verifyBundle(entry.bundleText);
-					const manifest = verified.ok ? verified.value.reference.manifest : null;
-					if (!manifest || manifest.registrationId !== entry.registrationId) {
-						dropped++;
-						await store.remove(entry.registrationId);
-						continue;
-					}
-					items.set(entry.registrationId, {
-						...entry,
-						manifest,
-						error: null
-					});
-				}
+				entries = await store.list();
 			} catch (error) {
 				report(error);
+				return null;
 			}
+			const stored = /* @__PURE__ */ new Set();
+			for (const entry of entries) {
+				const item = toItem(entry);
+				if (!item) {
+					dropped.add(entry.registrationId);
+					await store.remove(entry.registrationId).catch(report);
+					continue;
+				}
+				stored.add(entry.registrationId);
+				items.set(entry.registrationId, item);
+			}
+			for (const id of items.keys()) if (!stored.has(id) && !unsaved.has(id)) items.delete(id);
+			return stored;
+		}
+		async function load() {
+			await sync();
 			render();
 		}
-		async function attempt(item) {
-			sending++;
-			render();
-			let result;
-			try {
-				result = await submit(item.manifest);
-			} catch (error) {
-				result = {
-					ok: false,
-					error: {
-						code: "network_error",
-						message: error instanceof Error ? error.message : "The request failed."
-					}
-				};
-			}
-			sending--;
-			if (result.ok && result.value.registrationId === item.registrationId) {
-				items.delete(item.registrationId);
+		function attempt(item) {
+			const running = inFlight.get(item.registrationId);
+			if (running) return running;
+			const request = (async () => {
+				let result;
 				try {
-					await store.remove(item.registrationId);
+					result = await submit(item.manifest);
 				} catch (error) {
-					report(error);
+					result = {
+						ok: false,
+						error: {
+							code: "network_error",
+							message: error instanceof Error ? error.message : "The request failed."
+						}
+					};
 				}
-				acknowledged(result.value);
-			} else if (items.has(item.registrationId)) {
-				const error = result.ok ? {
-					code: "invalid_response",
-					message: "The acknowledgment names another registration."
-				} : result.error;
-				items.set(item.registrationId, {
-					...item,
-					error
-				});
-			}
+				if (result.ok && result.value.registrationId === item.registrationId) {
+					acknowledged(result.value);
+					await forget(item.registrationId);
+				} else {
+					const current = items.get(item.registrationId);
+					const error = result.ok ? {
+						code: "invalid_response",
+						message: "The acknowledgment names another registration."
+					} : result.error;
+					if (current) items.set(item.registrationId, {
+						...current,
+						error
+					});
+				}
+				return result;
+			})().finally(() => {
+				inFlight.delete(item.registrationId);
+				render();
+			});
+			inFlight.set(item.registrationId, request);
 			render();
-			return result;
+			return request;
+		}
+		/** Leaves the list only once storage no longer holds the entry. */
+		async function forget(registrationId) {
+			try {
+				await store.remove(registrationId);
+			} catch (error) {
+				report(error);
+				return false;
+			}
+			items.delete(registrationId);
+			unsaved.delete(registrationId);
+			return true;
 		}
 		/** Saves the registration first, so it survives a failed attempt or a reload. */
 		async function send(manifest, bundleText, label) {
-			const existing = items.get(manifest.registrationId);
-			const item = existing ?? {
-				registrationId: manifest.registrationId,
-				bundleText,
-				label,
-				queuedAt: now().toISOString(),
-				manifest,
-				error: null
-			};
-			if (!existing) {
-				items.set(item.registrationId, item);
+			let item = items.get(manifest.registrationId);
+			if (!item) {
+				const entry = {
+					registrationId: manifest.registrationId,
+					bundleText,
+					label,
+					queuedAt: now().toISOString()
+				};
 				try {
-					await store.put({
-						registrationId: item.registrationId,
-						bundleText,
-						label,
-						queuedAt: item.queuedAt
-					});
+					await store.put(entry);
 				} catch (error) {
 					report(error);
+					unsaved.add(entry.registrationId);
 				}
+				item = {
+					...entry,
+					manifest,
+					outdated: false,
+					error: null
+				};
+				items.set(item.registrationId, item);
 			}
 			return attempt(item);
 		}
@@ -9946,23 +10003,25 @@
 			return retrying;
 		}
 		async function sendAll() {
-			for (const item of [...items.values()]) await attempt(item);
+			if (await sync() === null) return render();
+			render();
+			for (const id of [...items.keys()]) {
+				const stored = await sync();
+				const item = items.get(id);
+				if (stored === null) return render();
+				if (item && (stored.has(id) || unsaved.has(id))) await attempt(item);
+			}
 		}
 		async function discard(registrationId) {
-			if (!items.delete(registrationId)) return;
-			try {
-				await store.remove(registrationId);
-			} catch (error) {
-				report(error);
-			}
+			if (!items.has(registrationId)) return;
+			await forget(registrationId);
 			render();
 		}
 		return {
 			load,
 			send,
 			retryAll,
-			discard,
-			has: (id) => items.has(id)
+			discard
 		};
 	}
 	// src/web/register-flow.ts
@@ -10772,7 +10831,7 @@
 		].filter(Boolean);
 		setStatus("pending-status", problem ? "error" : sending ? "working" : "idle", notes.join(" "));
 	}
-	function createPendingItem({ registrationId, label, queuedAt, error }) {
+	function createPendingItem({ registrationId, label, queuedAt, outdated, error }) {
 		const item = document.createElement("li");
 		const summary = document.createElement("p");
 		summary.textContent = `${label || "Registration"} · ${registrationId.slice(0, 12)} · saved ${queuedAt.slice(0, 16).replace("T", " ")} UTC`;
@@ -10783,6 +10842,12 @@
 		discard.setAttribute("aria-label", `Remove ${registrationId.slice(0, 12)} from the pending list`);
 		discard.addEventListener("click", () => void queue?.then((pending) => pending.discard(registrationId)));
 		item.append(summary, discard);
+		if (outdated) {
+			const note = document.createElement("p");
+			note.className = "error";
+			note.textContent = "Signed with comparison settings this page no longer uses. The index still accepts it, but this page cannot compare against it.";
+			item.append(note);
+		}
 		if (error) {
 			const reason = document.createElement("p");
 			reason.className = "error";

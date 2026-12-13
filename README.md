@@ -39,7 +39,7 @@ Open https://ogproof-index.fly.dev in a current desktop or mobile browser. Only 
 1. On **Register**, choose a JPEG, PNG or still WebP photo. The page fingerprints it, signs a manifest, verifies it. The registration ID and public key fingerprint are under **Registration details**.
 2. Choose **Publish to index**. Nothing is sent before that. "Registered in the index" appears only after a valid acknowledgment for the same registration ID, with the server's receipt time and reported timestamp state.
 3. Publishing again sends the same signed manifest byte for byte: no new signature and no new time. This is the retry path after a failure, and also how to refresh the reported timestamp state.
-4. A registration is saved in the browser before it is sent. If the attempt fails, for example in airplane mode, it stays under **Waiting to be published**, survives a reload, and is sent again when the connection returns, every minute, or with **Send now**. It leaves the list once the server acknowledges that registration ID; **Remove** drops it without sending.
+4. A registration is saved in the browser before it is sent. If the attempt fails, for example in airplane mode, it stays under **Waiting to be published**, survives a reload, and is sent again when the connection returns, every minute, or with **Send now**. It leaves the list once the server acknowledges that registration ID; **Remove** drops it without sending, also in other open tabs. An entry signed with comparison settings the page no longer uses stays in the list, marked, and can still be published.
 5. **Download bundle** exports the signed manifest as JSON for verification without the server.
 
 ### Check

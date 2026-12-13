@@ -24,9 +24,9 @@ function fingerprints(red: number): FingerprintSet {
   };
 }
 
-async function signed(red: number): Promise<Manifest> {
+async function signed(red: number, policy = APP_POLICY): Promise<Manifest> {
   const key = await loadDeviceKey(undefined);
-  const result = await createManifest({ fingerprints: fingerprints(red), policy: APP_POLICY, signer: key.signer });
+  const result = await createManifest({ fingerprints: fingerprints(red), policy, signer: key.signer });
   assert.ok(result.ok);
   return result.value;
 }
@@ -201,4 +201,105 @@ test("a discarded entry is never sent again", async () => {
   assert.deepEqual(backend.received, []);
   assert.deepEqual(state().items, []);
   assert.deepEqual(await store.list(), []);
+});
+
+test("an entry removed in storage, here or in another tab, is never sent", async () => {
+  const kept = await signed(12);
+  const removed = await signed(13);
+  const store = createMemoryPendingStore();
+  const backend = server();
+  const tab = queueOn(store, backend.submit);
+  await tab.queue.send(kept, serializeBundle({ manifest: kept }), "kept.jpg");
+  await tab.queue.send(removed, serializeBundle({ manifest: removed }), "removed.jpg");
+
+  const otherTab = queueOn(store, backend.submit);
+  await otherTab.queue.load();
+  await otherTab.queue.discard(removed.registrationId);
+
+  backend.setOnline(true);
+  backend.received.length = 0;
+  await tab.queue.retryAll();
+  assert.deepEqual(backend.received, [JSON.stringify(kept)]);
+  assert.deepEqual(tab.state().items, []);
+});
+
+test("an entry removed while another is being sent is skipped", async () => {
+  const first = await signed(14);
+  const second = await signed(15);
+  const store = createMemoryPendingStore();
+  const sent: string[] = [];
+  let online = false;
+  const { queue } = queueOn(store, async (manifest) => {
+    sent.push(manifest.registrationId);
+    if (online && manifest.registrationId === first.registrationId) await store.remove(second.registrationId);
+    return online ? { ok: true, value: receiptFor(manifest) } : offline;
+  });
+  await queue.send(first, serializeBundle({ manifest: first }), "1.jpg");
+  await queue.send(second, serializeBundle({ manifest: second }), "2.jpg");
+  online = true;
+  sent.length = 0;
+  await queue.retryAll();
+  assert.deepEqual(sent, [first.registrationId]);
+});
+
+test("an entry signed with an earlier policy is kept, marked and still sent", async () => {
+  const manifest = await signed(16, { ...APP_POLICY, structureMaxHamming: APP_POLICY.structureMaxHamming + 1 });
+  const store = createMemoryPendingStore();
+  await store.put({
+    registrationId: manifest.registrationId,
+    bundleText: serializeBundle({ manifest }),
+    label: "old.jpg",
+    queuedAt: "2026-12-13T18:00:00.000Z",
+  });
+  const backend = server();
+  backend.setOnline(true);
+  const { queue, state, receipts } = queueOn(store, backend.submit);
+  await queue.load();
+  assert.equal(state().dropped, 0);
+  assert.equal(state().items[0]?.outdated, true);
+  await queue.retryAll();
+  assert.deepEqual(receipts.map(({ registrationId }) => registrationId), [manifest.registrationId]);
+});
+
+test("publishing during a retry sends the registration once", async () => {
+  const manifest = await signed(17);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let calls = 0;
+  const store = createMemoryPendingStore();
+  await store.put({
+    registrationId: manifest.registrationId,
+    bundleText: serializeBundle({ manifest }),
+    label: "a.jpg",
+    queuedAt: "2026-12-13T18:00:00.000Z",
+  });
+  const { queue } = queueOn(store, async (sent) => {
+    calls++;
+    await held;
+    return { ok: true, value: receiptFor(sent) };
+  });
+  await queue.load();
+  const retry = queue.retryAll();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const direct = queue.send(manifest, serializeBundle({ manifest }), "a.jpg");
+  release();
+  const [, result] = await Promise.all([retry, direct]);
+  assert.equal(result.ok, true);
+  assert.equal(calls, 1);
+});
+
+test("an entry that cannot be removed from storage stays on screen", async () => {
+  const manifest = await signed(18);
+  const memory = createMemoryPendingStore();
+  const stuck: PendingStore = { ...memory, remove: async () => Promise.reject(new Error("Storage is read-only")) };
+  const backend = server();
+  const { queue, state } = queueOn(stuck, backend.submit);
+  await queue.send(manifest, serializeBundle({ manifest }), "a.jpg");
+  await queue.discard(manifest.registrationId);
+  assert.equal(state().items.length, 1, "a failed removal is not hidden");
+  assert.equal(state().problem, "Storage is read-only");
+
+  backend.setOnline(true);
+  await queue.retryAll();
+  assert.equal(state().items.length, 1, "acknowledged but still stored, so still listed");
 });
