@@ -117,6 +117,26 @@ test("publishes only on request, uploading nothing but the manifest", async () =
   assert.equal(last().receipt?.registrationId, flow.current()!.manifest.registrationId);
 });
 
+test("an acknowledgment from a retry updates only the registration it names", async () => {
+  const { flow, last } = await publisher(offline);
+  await flow.select(photo(1));
+  await flow.publish();
+  assert.equal(last().receipt, null);
+  const id = flow.current()!.manifest.registrationId;
+  const receipt = {
+    status: "registered",
+    registrationId: id,
+    disposition: "already_exists",
+    receivedAt: "2026-12-13T19:00:00.000Z",
+    reportedTimestamp: { status: "pending" },
+  } as const;
+
+  flow.acknowledge({ ...receipt, registrationId: "f".repeat(64) });
+  assert.equal(last().receipt, null);
+  flow.acknowledge(receipt);
+  assert.deepEqual(last(), { publishing: false, receipt, error: null });
+});
+
 test("a double click sends one request", async () => {
   const held = gate();
   const { flow, bodies, last } = await publisher(async (body) => {
