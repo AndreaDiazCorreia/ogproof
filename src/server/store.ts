@@ -178,12 +178,18 @@ export class ManifestStore {
   }
 
   entries(profileId: string, profileVersion: number, gridSize: number): IndexEntry[] {
+    return Array.from(this.iterateEntries(profileId, profileVersion, gridSize));
+  }
+
+  *iterateEntries(profileId: string, profileVersion: number, gridSize: number): Generator<IndexEntry> {
     const rows = this.#db
       .prepare(
         "SELECT registration_id, global_hash FROM manifests WHERE profile_id = ? AND profile_version = ? AND grid_size = ?",
       )
-      .all(profileId, profileVersion, gridSize) as { registration_id: string; global_hash: string }[];
-    return rows.map((row) => ({ registrationId: row.registration_id, globalHash: row.global_hash }));
+      .iterate(profileId, profileVersion, gridSize);
+    for (const row of rows) {
+      yield { registrationId: row.registration_id as string, globalHash: row.global_hash as string };
+    }
   }
 
   close(): void {

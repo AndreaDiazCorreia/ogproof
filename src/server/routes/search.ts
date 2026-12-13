@@ -41,13 +41,24 @@ export function search(url: URL, response: ServerResponse, store: ManifestStore)
   const maxDistance = readInteger(params, "maxDistance", 0, 64);
   const limit = readInteger(params, "limit", 1, MAX_LIMIT);
 
-  const eligible = store
-    .entries(profileId, profileVersion, gridSize)
-    .map((entry) => ({ ...entry, distance: hamming(entry.globalHash, globalHash) }))
-    .filter((entry) => entry.distance <= maxDistance)
-    .sort((a, b) => a.distance - b.distance || (a.registrationId < b.registrationId ? -1 : 1));
+  // The API caps the list at 20, even when an entire profile is eligible.
+  const nearest: { registrationId: string; distance: number }[] = [];
+  let truncated = false;
+  for (const { registrationId, globalHash: hash } of store.iterateEntries(profileId, profileVersion, gridSize)) {
+    const distance = hamming(hash, globalHash);
+    if (distance > maxDistance) continue;
+    const position = nearest.findIndex(
+      (other) => distance < other.distance || (distance === other.distance && registrationId < other.registrationId),
+    );
+    if (position < 0) nearest.push({ registrationId, distance });
+    else nearest.splice(position, 0, { registrationId, distance });
+    if (nearest.length > limit) {
+      nearest.pop();
+      truncated = true;
+    }
+  }
 
-  const candidates: SearchCandidate[] = eligible.slice(0, limit).map((entry) => {
+  const candidates: SearchCandidate[] = nearest.map((entry) => {
     const record = store.get(entry.registrationId);
     if (!record) throw new Error(`Record ${entry.registrationId} disappeared during search`);
     return {
@@ -56,7 +67,7 @@ export function search(url: URL, response: ServerResponse, store: ManifestStore)
       reportedGlobalDistance: entry.distance,
     };
   });
-  const value: SearchResponse = { candidates, truncated: eligible.length > limit };
+  const value: SearchResponse = { candidates, truncated };
   send(response, 200, { ok: true, value });
 }
 
