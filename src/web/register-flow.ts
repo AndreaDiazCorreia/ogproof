@@ -1,5 +1,6 @@
 // Register screen logic, without the DOM. Only the latest selection may change the state.
 import type { ContractError, FingerprintSet, Manifest, RegistrationReceipt, Result } from "#contract";
+import type { DecodedImage } from "#engine";
 import { createManifest } from "#registry";
 import { serializeBundle, verifyBundle } from "./bundle.ts";
 import type { DeviceKey } from "./key-store.ts";
@@ -31,7 +32,13 @@ export interface Publication {
 export const NOT_PUBLISHED: Publication = { publishing: false, receipt: null, error: null };
 
 export interface RegisterPorts {
-  readonly fingerprint: (photo: Uint8Array) => Promise<Result<FingerprintSet>>;
+  /** preview may be called with the decoded pixels, for display on this device only. */
+  readonly fingerprint: (
+    photo: Uint8Array,
+    preview: (image: DecodedImage) => void,
+  ) => Promise<Result<FingerprintSet>>;
+  /** Null removes the earlier photo from the screen. */
+  readonly showPreview?: (image: DecodedImage | null) => void;
   readonly loadKey: () => Promise<DeviceKey>;
   readonly now: () => Date;
   readonly show: (state: RegisterState) => void;
@@ -45,6 +52,7 @@ export function createRegisterFlow({
   loadKey,
   now,
   show,
+  showPreview,
   submit,
   showPublication,
 }: RegisterPorts) {
@@ -63,9 +71,12 @@ export function createRegisterFlow({
     const fail = (message: string) => show({ status: "error", message });
     registration = null;
     update(NOT_PUBLISHED);
+    showPreview?.(null);
     show({ status: "working", message: "Fingerprinting the photo on this device..." });
     try {
-      const fingerprints = await fingerprint(new Uint8Array(await file.arrayBuffer()));
+      const fingerprints = await fingerprint(new Uint8Array(await file.arrayBuffer()), (image) => {
+        if (!stale()) showPreview?.(image);
+      });
       if (stale()) return;
       if (!fingerprints.ok) return fail(fingerprints.error.message);
 

@@ -124,15 +124,15 @@ test("publishes, searches and compares against the real index server", async () 
     verify.setSource("search");
     await verify.selectPhoto(photo);
     const results = search as SearchState | null;
-    assert.equal(query?.status, "searched");
+    // The only reference found is compared without a further choice.
+    assert.equal(query?.status, "compared");
+    assert.equal(results?.selected, receipt.registrationId);
     assert.deepEqual(results?.rejected, []);
     assert.equal(results?.candidates.length, 1);
     assert.equal(results.candidates[0]!.globalDistance, 0);
     // The server attached its proof; this page cannot check it.
     assert.equal(results.candidates[0]!.bundle.hasTimestampProof, true);
     assert.equal(results.candidates[0]!.bundle.timestamp.status, "not_checked");
-    verify.selectCandidate(receipt.registrationId);
-    assert.equal((query as QueryState).status, "compared");
 
     // A record with a signed policy is indexed and found beside the new one, unchanged.
     const older = await signLegacyManifest(fingerprints, key.signer);

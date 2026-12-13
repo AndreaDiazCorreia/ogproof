@@ -183,7 +183,13 @@ test("the single count is the union of both kinds, not their sum", () => {
   assert.deepEqual(modeCounts(overlapping), { structure: 2, color: 2, combined: 3 });
   const summary = summarizeResult(overlapping);
   assert.equal(summary.headline, "Differences detected");
-  assert.equal(summary.detail, "3 of 4 regions flagged relative to the reference");
+  assert.equal(summary.detail, "3 of 4 regions differ from the reference in structure or color");
+  // Each view counts what it outlines, without changing the verdict.
+  for (const [mode, signal] of [["structure", "structure"], ["color", "color"]] as const) {
+    const view = summarizeResult(overlapping, mode);
+    assert.equal(view.headline, "Differences detected");
+    assert.equal(view.detail, `2 of 4 regions differ from the reference in ${signal}. 3 flagged in all: see Combined`);
+  }
   assert.equal(summary.coverage, "");
   assert.equal(
     summary.note,
@@ -197,7 +203,8 @@ test("structure that could not be assessed anywhere is not reported as zero", ()
   assert.deepEqual(modeCounts(allFlat), { structure: null, color: 0, combined: 0 });
   const summary = summarizeResult(allFlat);
   assert.equal(summary.headline, "Inconclusive");
-  assert.equal(summary.detail, "0 of 2 regions flagged relative to the reference");
+  assert.equal(summary.detail, "0 of 2 regions differ from the reference in structure or color");
+  assert.equal(summarizeResult(allFlat, "structure").detail, "Structure could not be assessed in any region");
   assert.equal(summary.coverage, "Structure not assessable in any region");
   assert.match(summary.note, /could not be assessed in any of 2 regions/);
 });
@@ -244,6 +251,7 @@ test("equal fingerprints read as a match, never hatched, with the limits kept in
   const summary = summarizeResult(exact);
   assert.deepEqual([summary.tone, summary.headline], ["match", "Fingerprint matches"]);
   assert.equal(summary.detail, "2 of 2 region descriptors match the reference");
+  for (const mode of VIEW_MODES) assert.equal(summarizeResult(exact, mode).detail, summary.detail);
   assert.equal(summary.coverage, "");
   assert.match(summary.explanation, /does not prove identical files or pixels/);
   assert.equal(summary.note, "Structure was assessable in 1 of 2 regions; 1 has too little texture.");

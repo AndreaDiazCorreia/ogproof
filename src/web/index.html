@@ -3,179 +3,165 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ogproof - check a photo against a reference</title>
+    <title>ogproof - check a photo</title>
     <style>
       :root {
         color-scheme: dark;
-        --canvas: #1b1c1e;
-        --stage: #111214;
-        --surface: #242628;
-        --line: #3a3d41;
-        --ink: #eceded;
-        --muted: #a6abb1;
-        --accent: #ff7a3d;
-        --on-accent: #16171a;
-        --error: #ff8f88;
-        --warning: #efc15c;
+        --canvas: #081214;
+        /* Neutral on purpose, so the surround does not shift how photo colors are judged. */
+        --stage: #0b0b0b;
+        --surface: #0f1d20;
+        --line: #213639;
+        --line-strong: #3b5558;
+        --ink: #f3eee4;
+        --muted: #a3b2b0;
+        --accent: #45dccd;
+        --on-accent: #04201d;
+        --blue: #7cb4ff;
+        --coral: #ff9078;
+        /* Measured regions only. */
+        --measure: #ff7a3d;
+        --error: #ff9a90;
+        --warning: #f2c56b;
+        --bar-height: 5.5rem;
+        --stage-height: clamp(22rem, calc(100vh - 16rem), 60rem);
         font: 16px/1.5 system-ui, sans-serif;
       }
       * { box-sizing: border-box; }
       body { margin: 0; background: var(--canvas); color: var(--ink); font-size: 0.9375rem; }
-      .page { max-width: 75rem; margin: 0 auto; padding: 0 1rem 2.5rem; }
-      header { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
-      .brand { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.02em; }
-      nav { display: flex; gap: 1.5rem; }
-      nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 0.7rem 0.1rem 0.55rem; color: var(--muted); }
-      nav button[aria-current="page"] { border-bottom-color: var(--accent); color: var(--ink); }
+      .page { max-width: 92rem; margin: 0 auto; padding: 0 1.25rem 2rem; }
 
-      button { font: inherit; font-weight: 600; cursor: pointer; border: 1px solid var(--line); border-radius: 3px; background: transparent; color: var(--ink); padding: 0.4rem 0.8rem; }
-      button:hover:not(:disabled) { border-color: var(--muted); }
+      header { position: relative; display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; justify-content: space-between; padding: 0.6rem 0; }
+      header::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; opacity: 0.7; background: linear-gradient(90deg, var(--accent), var(--blue) 30%, var(--coral) 48%, var(--warning) 60%, var(--line) 85%); }
+      .brand { display: flex; align-items: center; gap: 0.6rem; font-size: 1.05rem; font-weight: 700; letter-spacing: 0.02em; }
+      .mark { width: 1.15rem; height: 1.15rem; border-radius: 50%; background: conic-gradient(var(--accent), var(--blue), var(--coral), var(--warning), var(--accent)); -webkit-mask: radial-gradient(farthest-side, transparent 56%, #000 60%); mask: radial-gradient(farthest-side, transparent 56%, #000 60%); }
+      nav button::after { content: " \2192"; content: " \2192" / ""; }
+
+      button { font: inherit; font-weight: 600; cursor: pointer; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--ink); padding: 0.45rem 0.9rem; }
+      button:hover:not(:disabled) { border-color: var(--accent); }
       button:disabled { opacity: 0.45; cursor: not-allowed; }
       button:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-      .secondary[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
 
-      input[type="checkbox"] { appearance: none; flex: none; display: inline-grid; place-content: center; width: 1rem; height: 1rem; margin: 0; border: 1px solid var(--muted); border-radius: 2px; background: transparent; cursor: pointer; }
+      input[type="checkbox"] { appearance: none; flex: none; display: inline-grid; place-content: center; width: 1rem; height: 1rem; margin: 0; border: 1px solid var(--muted); border-radius: 3px; background: transparent; cursor: pointer; }
       input[type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
       input[type="checkbox"]:checked::after { content: ""; width: 0.3rem; height: 0.55rem; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
       input[type="range"] { appearance: none; width: 100%; height: 1.5rem; margin: 0; background: transparent; cursor: pointer; }
-      input[type="range"]::-webkit-slider-runnable-track { height: 3px; background: var(--line); }
+      input[type="range"]::-webkit-slider-runnable-track { height: 3px; background: var(--line-strong); }
       input[type="range"]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5.5px; border-radius: 50%; background: var(--ink); }
-      input[type="range"]::-moz-range-track { height: 3px; background: var(--line); }
+      input[type="range"]::-moz-range-track { height: 3px; background: var(--line-strong); }
       input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--ink); }
 
-      h1 { font-size: clamp(1.5rem, 4vw, 2rem); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; margin: 1.75rem 0 0.25rem; }
-      h2 { font-size: 0.9375rem; font-weight: 600; margin: 0 0 0.6rem; }
-      p { margin: 0.4rem 0; }
-      .lead, .hint { color: var(--muted); }
-      .hint { font-size: 0.85rem; }
-      details { margin-top: 0.5rem; }
-      summary { cursor: pointer; font-size: 0.85rem; color: var(--muted); padding: 0.25rem 0; }
+      h1 { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 650; letter-spacing: -0.025em; line-height: 1.2; margin: 0; }
+      h1:focus { outline: none; }
+      h1:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+      h2 { font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.04em; margin: 0 0 0.5rem; }
+      p { margin: 0.35rem 0; }
+      .hint { color: var(--muted); font-size: 0.8125rem; }
+      details { margin-top: 0.4rem; }
+      summary { cursor: pointer; font-size: 0.8125rem; color: var(--muted); padding: 0.25rem 0; }
       summary:hover { color: var(--ink); }
       dl { margin: 0.25rem 0 0.5rem; }
-      dt { font-size: 0.8rem; color: var(--muted); margin-top: 0.6rem; }
+      dt { font-size: 0.78rem; color: var(--muted); margin-top: 0.6rem; }
       dd { margin: 0; overflow-wrap: anywhere; }
-      code { font-family: ui-monospace, monospace; font-size: 0.85rem; overflow-wrap: anywhere; }
-      .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.75rem; }
+      code { font-family: ui-monospace, monospace; font-size: 0.82rem; overflow-wrap: anywhere; }
+      .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
+      .wide { width: 100%; margin-top: 0.6rem; }
 
-      .segmented { display: inline-flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
-      .segmented button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); }
-      .segmented button[aria-pressed="true"] { border-bottom-color: var(--accent); color: var(--ink); }
-
-      #setup-summary { font-weight: 600; padding: 0.4rem 0; }
-      #setup-summary[data-alert="true"] { color: var(--error); }
-      .source { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; margin-top: 0.5rem; }
-      .source p { margin: 0; }
-      .setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 0 2rem; margin-top: 0.75rem; }
-      .step { min-width: 0; border-top: 1px solid var(--line); padding: 1rem 0; }
-      .picker { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; min-height: 9rem; padding: 0.75rem; border: 1px dashed #5a5f66; border-radius: 3px; background: var(--surface); }
-      .picker strong { color: var(--ink); }
-      .picker small { color: var(--muted); }
-      .picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-      .picker:hover, .picker:focus-within { border-color: var(--accent); }
-      .picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-      .picker:has(input:disabled) { opacity: 0.5; border-color: var(--line); }
-      .picker input:disabled { cursor: not-allowed; }
-      /* With a result on screen the photo takes the room. The title stays for screen readers. */
-      #screen-verify:has(#result:not([hidden])) .picker { min-height: 0; }
-      #screen-verify:has(#result:not([hidden])) h1 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-      #screen-verify:has(#result:not([hidden])) .lead { display: none; }
-      .status { font-size: 0.85rem; font-weight: 600; margin: 0.5rem 0 0; }
+      .screen-head { padding: 0.9rem 0 0.6rem; }
+      .purpose { margin: 0.15rem 0 0; color: var(--muted); }
+      .purpose span { font-size: 0.8125rem; white-space: nowrap; margin-left: 0.5rem; }
+      .status { font-size: 0.875rem; font-weight: 600; margin: 0; }
       .status:empty { display: none; }
       .status[data-state="idle"] { color: var(--muted); font-weight: 400; }
       .status[data-state="working"] { color: var(--accent); }
       .status[data-state="error"] { color: var(--error); }
 
-      #search { border-top: 1px solid var(--line); padding: 0.75rem 0; }
-      #search-headline { font-size: 1.15rem; font-weight: 600; }
-      #candidates { list-style: none; margin: 0.5rem 0 0; padding: 0; max-height: 22rem; overflow-y: auto; }
-      #candidates li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 0.75rem; border-top: 1px solid var(--line); padding: 0.5rem 0.25rem; }
-      #candidates li p { margin: 0; overflow-wrap: anywhere; }
-      #candidates details { grid-column: 1 / -1; margin: 0; }
+      /* The stage has its final size before there is a photo, so nothing jumps. */
+      .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 1.25rem; align-items: start; }
+      .stage { position: relative; display: grid; place-items: center; height: var(--stage-height); min-width: 0; padding: 14px; overflow: hidden; border: 1px solid #222; border-radius: 10px; background: var(--stage); container-type: size; }
+      .stage[data-dragging="true"] { outline: 2px dashed var(--accent); outline-offset: -8px; }
+      .empty { position: absolute; inset: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; padding: 1.5rem; text-align: center; border: 1px dashed #3a4446; border-radius: 6px; }
+      .empty p { margin: 0; max-width: 28rem; }
+      .empty-title { font-size: clamp(1.25rem, 3vw, 1.6rem); font-weight: 600; letter-spacing: -0.015em; }
+      .empty button { margin: 0.5rem 0; padding: 0.7rem 1.6rem; font-size: 1rem; }
+      /* Fits the whole photo in the stage. Regions are positioned in percent of it. */
+      .frame { position: relative; line-height: 0; width: min(100cqw, calc(100cqh * var(--ratio, 1)), var(--natural, 100cqw)); }
+      .frame canvas { display: block; width: 100%; height: auto; background: #fff; }
 
-      #result { border-top: 1px solid var(--line); }
-      .verdict { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 2rem; padding: 0.65rem 0; }
-      .verdict p { margin: 0; }
+      .photo-column { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; min-width: 0; }
+      .stage-bar { display: flex; flex-direction: column; justify-content: flex-end; height: var(--bar-height); overflow-y: auto; }
+      /* Keeps the first line reachable when a long message overflows. */
+      .stage-bar > :first-child { margin-top: auto; }
+      .rail { display: flex; flex-direction: column; min-width: 0; height: calc(var(--stage-height) + var(--bar-height) + 0.5rem); overflow-y: auto; padding: 0 0.35rem 0.5rem 0.2rem; }
+      .rail > * { flex: none; }
+      .panel { border-top: 1px solid var(--line); margin-top: 0.9rem; padding-top: 0.9rem; }
+      /* No rule above whichever panel is at the top. */
+      .rail > .panel:first-child, .rail > #result[hidden] + #selected-reference:not([hidden]), .rail > #result[hidden] + #selected-reference[hidden] + #reference-box { border-top: 0; margin-top: 0; padding-top: 0.25rem; }
+
+      .alerts { border-left: 3px solid var(--warning); margin-bottom: 0.75rem; padding: 0.1rem 0 0.1rem 0.7rem; color: var(--warning); font-size: 0.8125rem; overflow-wrap: anywhere; }
+      .alerts p { margin: 0.2rem 0; }
+
+      .segmented { display: flex; border: 1px solid var(--line); border-radius: 7px; padding: 2px; gap: 2px; }
+      .segmented button { flex: 1; border: 1px solid transparent; border-radius: 5px; color: var(--muted); padding: 0.35rem 0.3rem; font-size: 0.8125rem; }
+      .segmented button[aria-pressed="true"] { background: var(--surface); border-color: var(--line-strong); box-shadow: inset 0 -2px 0 var(--accent); color: var(--ink); }
+
       /* The rule style repeats what the words say, so color is never the only cue. */
       .finding { border-left: 4px solid var(--muted); padding-left: 0.85rem; }
-      #headline { font-size: 1.75rem; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; margin: 0; }
-      #verdict-detail { color: var(--muted); font-variant-numeric: tabular-nums; }
-      #result[data-tone="match"] .finding { border-left: 6px double var(--ink); }
-      #result[data-tone="different"] .finding { border-left-color: var(--accent); }
-      #result[data-tone="neutral"] .finding { border-left: 4px dashed var(--warning); }
-      .coverage { display: flex; flex-direction: column; align-items: flex-end; gap: 0.2rem; font-size: 0.85rem; }
-      #coverage { color: var(--warning); }
-      .coverage label, .menu label { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }
-
-      .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 0rem; align-items: start; transition: grid-template-columns 160ms ease; }
-      .workspace.inspecting { grid-template-columns: minmax(0, 1fr) 19rem; }
-      .viewer, .side { min-width: 0; }
-      .toolbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; padding: 0.3rem 0; border-top: 1px solid var(--line); font-size: 0.85rem; }
-      .toolbar .segmented { border: 0; }
-      .toolbar .segmented button { padding: 0.35rem 0.75rem; font-variant-numeric: tabular-nums; }
-      .count { color: var(--muted); font-weight: 400; }
-      .tools { display: flex; align-items: center; gap: 0.75rem; }
-      #overlay-hold { padding: 0.25rem 0.7rem; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+      .finding p { margin: 0; }
+      #headline { font-size: 1.5rem; font-weight: 650; letter-spacing: -0.025em; line-height: 1.2; margin: 0; }
+      #verdict-detail { font-variant-numeric: tabular-nums; }
+      #verdict[data-tone="match"] { border-left: 6px double var(--ink); }
+      #verdict[data-tone="different"] { border-left-color: var(--measure); }
+      #verdict[data-tone="neutral"] { border-left: 4px dashed var(--warning); }
+      #coverage { color: var(--warning); font-size: 0.8125rem; }
+      #coverage:empty { display: none; }
+      label { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+      #hatch-option { font-size: 0.8125rem; margin-bottom: 0.6rem; }
+      #compared-with { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+      #selected-reference p.hint { margin: 0.2rem 0 0.6rem; }
+      #reference-box > summary { padding: 0.45rem 0.75rem; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); font-weight: 600; }
+      #reference-box > summary:not([hidden]) + h2 { margin-top: 0.8rem; }
+      #record { margin-top: 0.6rem; }
+      .count { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+      .tools { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; margin-top: 0.5rem; }
+      #overlay-hold { font-size: 0.8125rem; padding: 0.3rem 0.75rem; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
       #overlay-hold[data-held="true"] { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
-      #view-options { margin: 0; }
-      .menu { position: absolute; top: 100%; right: 0; z-index: 5; display: grid; gap: 0.75rem; width: min(17rem, 100%); padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); box-shadow: 0 10px 30px rgb(0 0 0 / 0.5); }
+      #view-options { margin: 0; flex: 1; text-align: right; }
+      .menu { display: grid; gap: 0.6rem; margin-top: 0.4rem; text-align: left; font-size: 0.8125rem; }
       .menu .slider { display: grid; grid-template-columns: auto minmax(0, 1fr) 2.75rem; }
       #overlay-opacity-value { text-align: right; font-variant-numeric: tabular-nums; }
 
-      .stage { padding: 12px; background: var(--stage); }
-      /* Regions are positioned in percent of the frame, which matches the canvas. */
-      #frame { position: relative; margin: 0 auto; line-height: 0; }
-      #frame canvas { display: block; width: 100%; height: auto; background: #fff; }
-      #regions { position: absolute; inset: 0; --overlay-opacity: 0.35; }
-      .region { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
-      .region::before, .region::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
-      .region::before { background-color: var(--shade, transparent); opacity: var(--overlay-opacity); }
-      .region.differs::after { box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px rgb(0 0 0 / 0.4); }
-      .region.no-structure::after { background-image: repeating-linear-gradient(45deg, rgb(0 0 0 / 0.45) 0 1px, rgb(255 255 255 / 0.45) 1px 2px, transparent 2px 8px); }
-      .region:hover:not(:disabled) { box-shadow: 0 0 0 1px #fff; z-index: 1; }
-      /* Selection is white and outside the region; differences are orange and inside it. */
-      .region[aria-pressed="true"] { z-index: 2; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #000; }
-      .region:focus-visible { z-index: 3; outline: 2px dashed #fff; outline-offset: 5px; }
-      /* A hidden overlay leaves the bare photo, but keyboard focus still shows. */
-      #regions.off .region::before, #regions.off .region::after { visibility: hidden; }
-      #regions.off .region:not(:focus-visible) { box-shadow: none; }
-      #stage-hint { margin: 0.4rem 0 0; text-align: center; }
-
-      .side { position: sticky; top: 0; max-height: 100vh; overflow: hidden auto; }
-      #inspector { width: 19rem; padding: 0.6rem 0.25rem 1rem 1.25rem; }
+      #inspector { margin-top: 0.9rem; padding: 0.75rem 0.85rem; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); }
       .inspector-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-      #region-title { margin: 0; color: var(--muted); font-size: 0.85rem; }
-      #inspector-close { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
-      #region-phrase { margin: 0.75rem 0 0.25rem; font-size: 1.2rem; font-weight: 600; line-height: 1.3; }
+      #region-title { margin: 0; color: var(--muted); font-size: 0.8125rem; }
+      #inspector-close { padding: 0.15rem 0.6rem; font-size: 0.8125rem; }
+      #region-phrase { margin: 0.5rem 0 0.25rem; font-size: 1.1rem; font-weight: 600; line-height: 1.3; }
       #region-limit { color: var(--muted); }
       #region-limit:empty, #count-note:empty { display: none; }
-      #region-details { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: 0.4rem; }
+      #region-details { margin-top: 0.6rem; border-top: 1px solid var(--line); padding-top: 0.25rem; }
       .reading { margin-top: 0.75rem; }
       .reading h4 { margin: 0; font-size: 0.85rem; }
       .reading p { margin: 0.15rem 0; }
-      .bar { position: relative; height: 3px; margin: 0.5rem 0; background: var(--line); }
+      .bar { position: relative; height: 3px; margin: 0.5rem 0; background: var(--line-strong); }
       .bar span { position: absolute; inset: 0 auto 0 0; background: var(--ink); }
-      .bar i { position: absolute; top: -0.25rem; bottom: -0.25rem; width: 2px; background: var(--accent); }
-      #technical { border-top: 1px solid var(--line); margin-top: 1rem; max-width: 40rem; }
+      .bar i { position: absolute; top: -0.25rem; bottom: -0.25rem; width: 2px; background: var(--measure); }
 
-      .register { max-width: 40rem; }
-      #registration, #key-panel { border-top: 1px solid var(--line); margin-top: 0.5rem; padding-top: 1rem; }
-      #key-panel { margin-top: 1.25rem; }
-      #pending { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1rem; }
-      #pending h2 { margin: 0; }
-      #pending-list { list-style: none; margin: 0.5rem 0 0; padding: 0; }
-      #pending-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.2rem 0.75rem; border-top: 1px solid var(--line); padding: 0.5rem 0; }
-      #pending-list li p { margin: 0; overflow-wrap: anywhere; }
-      #pending-list .error { grid-column: 1; color: var(--warning); font-size: 0.85rem; }
-      #registration-title, #key-title { margin: 0; }
-      #key-panel[data-mode="session"] #key-title, #key-panel[data-mode="session"] #key-warning { color: var(--warning); }
-      #key-panel[data-mode="error"] #key-title, #key-panel[data-mode="error"] #key-warning { color: var(--error); }
+      #search { margin-top: 0.75rem; }
+      #search-headline { font-weight: 600; font-size: 1.05rem; margin: 0; }
+      #candidates { list-style: none; margin: 0.6rem 0 0; padding: 0; }
+      #candidates li { margin-top: 0.5rem; }
+      .candidate { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 0.5rem; width: 100%; padding: 0.55rem 0.7rem; text-align: left; font-weight: 400; border-color: var(--line); }
+      .candidate span { grid-column: 1 / -1; overflow-wrap: anywhere; }
+      .candidate .candidate-name { grid-column: 1; font-weight: 600; }
+      .candidate .candidate-state { grid-column: 2; grid-row: 1; color: var(--accent); font-size: 0.8125rem; font-weight: 600; }
+      /* A thicker edge and the word "Selected" mark the choice, not color alone. */
+      .candidate[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); background: var(--surface); }
+      #candidates details { margin-top: 0.1rem; }
 
-      #record { margin-top: 1.5rem; border-top: 1px solid var(--line); padding-top: 1rem; max-width: 40rem; }
-      #record h2 { margin: 0 0 0.75rem; }
       /* The mark's shape repeats the state, so color is never the only cue. */
-      .badge { display: inline-flex; align-items: center; gap: 0.55rem; margin: 0; padding: 0.3rem 0.8rem; border: 1px solid currentColor; border-radius: 3px; font-weight: 600; }
-      .badge::before { content: ""; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: currentColor; }
+      .badge { display: inline-flex; align-items: center; gap: 0.55rem; margin: 0; padding: 0.25rem 0.65rem; border: 1px solid currentColor; border-radius: 6px; font-size: 0.8125rem; font-weight: 600; }
+      .badge::before { content: ""; flex: none; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: currentColor; }
       .badge[data-state="confirmed"] { color: var(--ink); border-width: 2px; }
       .badge[data-state="pending"] { color: var(--warning); border-style: dashed; }
       .badge[data-state="pending"]::before { background: none; border: 2px solid currentColor; }
@@ -185,125 +171,102 @@
       .badge[data-state="error"] { color: var(--error); }
       .badge[data-state="error"]::before { border-radius: 0; transform: rotate(45deg); }
 
-      footer { margin-top: 2.5rem; border-top: 1px solid var(--line); }
-      footer p { font-size: 0.85rem; color: var(--muted); max-width: 40rem; }
+      #registration-title { font-size: 1.15rem; letter-spacing: -0.01em; }
+      .stacked { flex-direction: column; }
+      #pending h2 { margin: 0; }
+      #pending-list { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+      #pending-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.2rem 0.75rem; border-top: 1px solid var(--line); padding: 0.5rem 0; font-size: 0.8125rem; }
+      #pending-list li p { margin: 0; overflow-wrap: anywhere; }
+      #pending-list .error { grid-column: 1 / -1; color: var(--warning); }
+      #key-title { margin: 0; }
+      /* A key problem moves to the top of the rail. */
+      #key-panel[data-mode="session"], #key-panel[data-mode="error"] { order: -1; margin: 0 0 0.75rem; border: 0; padding: 0; }
+      #key-panel[data-mode="session"] #key-title, #key-panel[data-mode="session"] #key-warning { color: var(--warning); }
+      #key-panel[data-mode="error"] #key-title, #key-panel[data-mode="error"] #key-warning { color: var(--error); }
+
+      footer { margin-top: 1.5rem; border-top: 1px solid var(--line); }
+      footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
       [hidden] { display: none !important; }
 
+      /* Regions. */
+      #regions { position: absolute; inset: 0; --overlay-opacity: 0.35; }
+      .region { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+      .region::before, .region::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+      .region::before { background-color: var(--shade, transparent); opacity: var(--overlay-opacity); }
+      .region.differs::after { box-shadow: inset 0 0 0 1px var(--measure), inset 0 0 0 2px rgb(0 0 0 / 0.4); }
+      .region.no-structure::after { background-image: repeating-linear-gradient(45deg, rgb(0 0 0 / 0.45) 0 1px, rgb(255 255 255 / 0.45) 1px 2px, transparent 2px 8px); }
+      .region:hover:not(:disabled) { box-shadow: 0 0 0 1px #fff; z-index: 1; }
+      /* Selection is white and outside the region; differences are orange and inside it. */
+      .region[aria-pressed="true"] { z-index: 2; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #000; }
+      .region:focus-visible { z-index: 3; outline: 2px dashed #fff; outline-offset: 5px; }
+      /* A hidden overlay leaves the bare photo, but keyboard focus still shows. */
+      #regions.off .region::before, #regions.off .region::after { visibility: hidden; }
+      #regions.off .region:not(:focus-visible) { box-shadow: none; }
+
       @media (max-width: 52rem) {
-        .workspace, .workspace.inspecting { grid-template-columns: minmax(0, 1fr); }
-        .side { position: static; max-height: none; overflow: visible; }
-        #inspector { width: auto; padding: 0.75rem 0 0; border-top: 1px solid var(--line); margin-top: 0.75rem; }
-        .coverage { align-items: flex-start; }
-      }
-      @media (max-width: 30rem) {
-        #candidates li { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; justify-items: start; }
-        .toolbar .segmented { display: flex; width: 100%; }
-        .toolbar .segmented button { flex: 1; padding: 0.4rem 0.2rem; font-size: 0.8125rem; }
-        .tools { width: 100%; justify-content: space-between; }
+        :root { --stage-height: clamp(18rem, 55vh, 34rem); --bar-height: 7.5rem; }
+        .page { padding: 0 0.75rem 2rem; }
+        .workspace { grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
+        .rail { height: auto; overflow: visible; padding: 0; }
         .stage { padding: 8px; }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .workspace { transition: none; }
+        .empty { inset: 8px; padding: 1rem; }
       }
     </style>
   </head>
   <body>
     <div class="page">
       <header>
-        <div class="brand">ogproof</div>
+        <div class="brand"><span class="mark" aria-hidden="true"></span>ogproof</div>
+        <!-- Only the way to the other screen is offered; the heading names this one. -->
         <nav aria-label="Screens">
-          <button id="tab-verify" type="button" aria-current="page">Check</button>
-          <button id="tab-register" type="button" aria-current="false">Register</button>
+          <button id="tab-register" type="button">Register a photo</button>
+          <button id="tab-verify" type="button" hidden>Check a photo</button>
         </nav>
       </header>
 
       <main>
-        <section id="screen-verify">
-          <h1>Check a photo</h1>
-          <p class="lead">Compare it with a signed reference. The photo stays on this device.</p>
+        <section id="screen-verify" aria-labelledby="verify-title">
+          <div class="screen-head">
+            <h1 id="verify-title" tabindex="-1">Check a photo</h1>
+            <p class="purpose">See where a photo differs from its registered reference. <span>Calibrated for this demo.</span></p>
+          </div>
 
-          <!-- Closed after a comparison, so the photo comes first. main.ts reopens it. -->
-          <details id="setup" open>
-            <summary id="setup-summary">Photo and reference</summary>
-            <div class="source">
-              <div class="segmented" role="group" aria-label="Reference source">
-                <button id="source-bundle" type="button" aria-pressed="true">Bundle file</button>
-                <button id="source-search" type="button" aria-pressed="false">Search the index</button>
-              </div>
-              <p id="source-note" class="hint" hidden>
-                Searching sends only the photo's global hash and the processing settings
-                to the index server.
-              </p>
-            </div>
-
-            <div class="setup">
-              <div id="bundle-card" class="step">
-                <h2>Reference</h2>
-                <label class="picker">
-                  <strong>Choose a bundle</strong>
-                  <small>The JSON file from Register</small>
-                  <input id="verify-bundle" type="file" accept="application/json,.json" />
-                </label>
+          <div class="workspace">
+            <div class="photo-column">
+              <!-- The same height before and after a comparison, so the photo never moves. -->
+              <div id="stage-bar" class="stage-bar">
                 <p id="bundle-status" class="status" role="status"></p>
-                <div id="reference" hidden>
-                  <p class="hint">The signature does not identify a person.</p>
-                  <details id="reference-details">
-                    <summary>Reference details</summary>
-                    <dl>
-                      <dt>Registration ID</dt>
-                      <dd><code id="reference-id"></code></dd>
-                      <dt>Public key fingerprint (SHA-256)</dt>
-                      <dd><code id="reference-key"></code></dd>
-                      <dt>Device-declared time (signed, not a trusted timestamp)</dt>
-                      <dd id="reference-time"></dd>
-                    </dl>
-                    <p class="hint">
-                      A valid signature shows the bundle is unchanged since the holder of
-                      this key signed it. Anyone can sign a bundle with their own key.
-                    </p>
-                  </details>
+                <p id="query-status" class="status" role="status" data-state="idle"></p>
+                <div aria-live="polite">
+                  <div id="verdict" class="finding" hidden>
+                    <h2 id="headline"></h2>
+                    <p id="verdict-detail"></p>
+                    <p id="coverage"></p>
+                  </div>
                 </div>
               </div>
 
-              <div class="step">
-                <h2 id="query-title">Photo to check</h2>
-                <label class="picker">
-                  <strong>Choose a photo</strong>
-                  <small>JPEG, PNG or still WebP, same framing as the reference</small>
-                  <input id="verify-photo" type="file" accept="image/jpeg,image/png,image/webp" disabled />
-                </label>
-                <p id="query-status" class="status" role="status" data-state="idle">Verify a bundle first.</p>
+              <div id="verify-stage" class="stage">
+                <div id="stage-empty" class="empty">
+                  <p id="stage-title" class="empty-title"></p>
+                  <p id="stage-message" class="hint"></p>
+                  <button id="stage-action" class="primary" type="button" hidden></button>
+                  <p id="stage-formats" class="hint"></p>
+                </div>
+                <div id="frame" class="frame" hidden>
+                  <canvas id="query-canvas" width="0" height="0" role="img" aria-label="Photo being checked"></canvas>
+                  <div id="regions" role="group" aria-label="Photo regions. Arrow keys move, Enter inspects."></div>
+                </div>
               </div>
             </div>
 
-            <div id="search" hidden>
-              <div aria-live="polite">
-                <p id="search-headline"></p>
-                <div id="search-notes" class="hint"></div>
-              </div>
-              <ul id="candidates"></ul>
-              <div id="candidate-actions" class="actions" hidden>
-                <button id="candidate-download" class="secondary" type="button">Download the selected bundle</button>
-                <button id="candidate-import" class="secondary" type="button">Use it as the imported bundle</button>
-              </div>
-            </div>
-          </details>
+            <div id="verify-rail" class="rail">
+              <div id="alerts" class="alerts" role="status" hidden></div>
 
-          <div id="result" hidden>
-            <div class="verdict">
-              <div class="finding" aria-live="polite">
-                <h2 id="headline"></h2>
-                <p id="verdict-detail"></p>
-              </div>
-              <div id="coverage-block" class="coverage">
-                <p id="coverage"></p>
+              <div id="result" hidden>
                 <label id="hatch-option"><input id="show-unassessable" type="checkbox" /> Show unassessable structure</label>
-              </div>
-            </div>
 
-            <div id="workspace" class="workspace">
-              <div class="viewer">
-                <div id="toolbar" class="toolbar">
+                <div id="toolbar">
                   <div class="segmented" role="group" aria-label="Overlay view">
                     <button id="view-structure" type="button" aria-pressed="true">Structure <span id="count-structure" class="count"></span></button>
                     <button id="view-color" type="button" aria-pressed="false">Color <span id="count-color" class="count"></span></button>
@@ -324,139 +287,199 @@
                     </details>
                   </div>
                 </div>
-                <div class="stage">
-                  <div id="frame" hidden>
-                    <canvas id="query-canvas" width="0" height="0" role="img" aria-label="Photo being checked"></canvas>
-                    <div id="regions" role="group" aria-label="Photo regions. Arrow keys move, Enter inspects."></div>
-                  </div>
+                <p id="stage-hint" class="hint">Select a region on the photo to inspect it.</p>
+
+                <div aria-live="polite">
+                  <aside id="inspector" aria-labelledby="region-phrase" hidden>
+                    <div class="inspector-head">
+                      <p id="region-title"></p>
+                      <button id="inspector-close" type="button">Close</button>
+                    </div>
+                    <h3 id="region-phrase"></h3>
+                    <p id="region-limit"></p>
+                    <details id="region-details">
+                      <summary>Measurements</summary>
+                      <div id="region-readings"></div>
+                      <dl id="region-values"></dl>
+                    </details>
+                  </aside>
                 </div>
-                <p id="stage-hint" class="hint">Select a region to inspect it.</p>
+
+                <details id="technical">
+                  <summary>Result details</summary>
+                  <p id="explanation" class="hint"></p>
+                  <p id="count-note" class="hint"></p>
+                  <p id="marks-note" class="hint">
+                    An outline marks a region above a threshold in the selected view, with
+                    stronger shading for larger measurements on a scale fixed for every
+                    photo. Unmarked does not mean unchanged. Regions are grid squares, not
+                    object outlines.
+                  </p>
+                  <p class="hint">A valid signature does not identify a person.</p>
+                  <dl id="global-values"></dl>
+                  <p id="global-note" class="hint"></p>
+                </details>
               </div>
 
-              <div class="side" aria-live="polite">
-                <aside id="inspector" aria-labelledby="region-phrase" hidden>
-                  <div class="inspector-head">
-                    <p id="region-title"></p>
-                    <button id="inspector-close" type="button">Close</button>
+              <!-- The reference in use. Its integrity and its timestamp are stated apart. -->
+              <section id="selected-reference" class="panel" aria-label="Reference in use" hidden>
+                <p id="compared-with"></p>
+                <p class="hint">Signature verified. Similarity is not proof of origin.</p>
+                <div aria-live="polite">
+                  <p id="record-timestamp" class="badge" data-state="unchecked"></p>
+                </div>
+              </section>
+
+              <!-- Open while choosing a reference, folded once the photo is compared. -->
+              <details id="reference-box" class="panel" open>
+                <summary id="reference-summary" hidden>Reference details</summary>
+                <h2>Reference</h2>
+                <div class="segmented" role="group" aria-label="Reference source">
+                  <button id="source-search" type="button" aria-pressed="true">Index search</button>
+                  <button id="source-bundle" type="button" aria-pressed="false">Bundle file</button>
+                </div>
+                <details id="source-details">
+                  <summary id="source-summary">What search sends</summary>
+                  <p id="source-note" class="hint"></p>
+                </details>
+
+                <div id="bundle-card">
+                  <input id="verify-bundle" type="file" accept="application/json,.json" hidden />
+                  <button id="bundle-choose" class="wide" type="button">Import a bundle</button>
+                </div>
+
+                <div id="search" hidden>
+                  <div aria-live="polite">
+                    <p id="search-headline"></p>
+                    <div id="search-notes" class="hint"></div>
                   </div>
-                  <h3 id="region-phrase"></h3>
-                  <p id="region-limit"></p>
-                  <details id="region-details">
-                    <summary>Measurements</summary>
-                    <div id="region-readings"></div>
-                    <dl id="region-values"></dl>
+                  <ul id="candidates"></ul>
+                  <details id="candidate-actions" hidden>
+                    <summary>Keep the selected reference</summary>
+                    <div class="actions">
+                      <button id="candidate-download" type="button">Download the selected bundle</button>
+                      <button id="candidate-import" type="button">Use it as the imported bundle</button>
+                    </div>
                   </details>
-                </aside>
-              </div>
-            </div>
+                </div>
+                <button id="search-again" class="wide primary" type="button" hidden>Search the index with this photo</button>
 
-            <details id="technical">
-              <summary>Result details</summary>
-              <p id="explanation" class="hint"></p>
-              <p id="count-note" class="hint"></p>
-              <p id="marks-note" class="hint">
-                An outline marks a region above a threshold in the selected view, with
-                stronger shading for larger measurements on a scale fixed for every
-                photo. Unmarked does not mean unchanged. Regions are grid squares, not
-                object outlines.
-              </p>
-              <p class="hint">A valid signature does not identify a person.</p>
-              <dl id="global-values"></dl>
-              <p id="global-note" class="hint"></p>
-            </details>
+                <section id="record" aria-label="Reference record" hidden>
+                  <details id="record-details">
+                    <summary>Timestamp, key and signature</summary>
+                    <p id="record-timestamp-note" class="hint"></p>
+                    <dl>
+                      <dt>Registration ID</dt>
+                      <dd><code id="record-id"></code></dd>
+                      <dt>Signature</dt>
+                      <dd id="record-signature"></dd>
+                      <dt>Signing key fingerprint (SHA-256)</dt>
+                      <dd><code id="record-key"></code></dd>
+                      <dt>Device-declared time (signed, not a trusted timestamp)</dt>
+                      <dd id="record-time"></dd>
+                    </dl>
+                    <p class="hint">
+                      A valid signature shows the record is unchanged since the holder of
+                      this key signed it. The key fingerprint identifies a key, not a
+                      person, and anyone can sign a record with their own key.
+                    </p>
+                  </details>
+                </section>
+              </details>
+
+              <input id="verify-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden disabled />
+              <button id="photo-replace" class="wide" type="button" hidden>Choose another photo</button>
+            </div>
           </div>
-
-          <section id="record" aria-labelledby="record-title" hidden>
-            <h2 id="record-title">Reference record</h2>
-            <div aria-live="polite">
-              <p id="record-timestamp" class="badge" data-state="unchecked"></p>
-              <p id="record-timestamp-note" class="hint"></p>
-            </div>
-            <dl>
-              <dt>Registration ID</dt>
-              <dd><code id="record-id"></code></dd>
-              <dt>Signature</dt>
-              <dd id="record-signature"></dd>
-              <dt>Signing key fingerprint (SHA-256)</dt>
-              <dd><code id="record-key"></code></dd>
-              <dt>Device-declared time (signed, not a trusted timestamp)</dt>
-              <dd id="record-time"></dd>
-            </dl>
-            <p class="hint">
-              A valid signature shows the record is unchanged since the holder of
-              this key signed it. The key fingerprint identifies a key, not a
-              person, and anyone can sign a record with their own key.
-            </p>
-          </section>
         </section>
 
-        <section id="screen-register" class="register" hidden>
-          <h1>Register a photo</h1>
-          <p class="lead">Sign its fingerprints on this device. Nothing is sent until you publish.</p>
-
-          <div class="step">
-            <label class="picker">
-              <strong>Choose a photo</strong>
-              <small>JPEG, PNG or still WebP</small>
-              <input id="register-photo" type="file" accept="image/jpeg,image/png,image/webp" />
-            </label>
-            <p id="register-status" class="status" role="status"></p>
+        <section id="screen-register" aria-labelledby="register-title" hidden>
+          <div class="screen-head">
+            <h1 id="register-title" tabindex="-1">Register a photo</h1>
+            <p class="purpose">Sign a reference for this photo. Nothing is sent until you publish.</p>
           </div>
 
-          <div id="registration" hidden>
-            <h2 id="registration-title">Created locally, not published</h2>
-            <p>Manifest integrity verified on this device.</p>
-            <div class="actions">
-              <button id="download" class="primary" type="button">Download bundle</button>
-              <button id="publish" class="secondary" type="button" disabled>Publish to index</button>
+          <div class="workspace">
+            <div class="photo-column">
+              <div class="stage-bar">
+                <p id="register-status" class="status" role="status"></p>
+              </div>
+              <div id="register-stage" class="stage">
+                <div id="register-empty" class="empty">
+                  <p id="register-empty-title" class="empty-title">Drop the photo to register</p>
+                  <p class="hint">Your photo stays on this device.</p>
+                  <button id="register-choose" class="primary" type="button">Choose a photo</button>
+                  <p class="hint">JPEG, PNG or still WebP</p>
+                </div>
+                <div id="register-frame" class="frame" hidden>
+                  <canvas id="register-canvas" width="0" height="0" role="img" aria-label="Photo being registered"></canvas>
+                </div>
+              </div>
             </div>
-            <p id="publish-status" class="status" role="status"></p>
-            <dl id="receipt" hidden></dl>
-            <p class="hint">
-              The bundle can be downloaded until another photo is chosen. A registration
-              that is published but not yet acknowledged is kept in this browser only to
-              be sent again. Publishing sends the signed manifest, never the photo.
-              Others can find it, and fingerprints can reveal information about the photo.
-            </p>
-            <details>
-              <summary>Registration details</summary>
-              <dl>
-                <dt>Registration ID</dt>
-                <dd><code id="registration-id"></code></dd>
-                <dt>Public key fingerprint (SHA-256)</dt>
-                <dd><code id="registration-key"></code></dd>
-                <dt>Device-declared time (signed, not a trusted timestamp)</dt>
-                <dd id="registration-time"></dd>
-                <dt>Photo file (not included in the bundle)</dt>
-                <dd id="registration-file"></dd>
-              </dl>
-              <p class="hint">
-                The manifest holds fingerprints of 64 regions, the signature, the public
-                key and the declared time. The file name and private key are never sent.
-                After publishing, the server asks OpenTimestamps calendars to stamp the
-                registration ID.
-              </p>
-            </details>
-          </div>
 
-          <div id="pending" hidden>
-            <h2 id="pending-title">Waiting to be published</h2>
-            <p id="pending-note" class="hint"></p>
-            <ul id="pending-list"></ul>
-            <div class="actions">
-              <button id="pending-send" class="secondary" type="button">Send now</button>
+            <div id="register-rail" class="rail">
+              <div id="registration" class="panel" hidden>
+                <h2 id="registration-title">Created locally, not published</h2>
+                <p class="hint">Manifest integrity verified on this device.</p>
+                <div class="actions stacked">
+                  <button id="publish" class="primary" type="button" disabled>Publish to index</button>
+                  <button id="download" type="button">Download bundle</button>
+                </div>
+                <p id="publish-status" class="status" role="status"></p>
+                <dl id="receipt" hidden></dl>
+                <p class="hint">
+                  Publishing sends the signed manifest, never the photo. Others can find
+                  it, and fingerprints can reveal information about the photo.
+                </p>
+                <details>
+                  <summary>Registration details</summary>
+                  <dl>
+                    <dt>Registration ID</dt>
+                    <dd><code id="registration-id"></code></dd>
+                    <dt>Public key fingerprint (SHA-256)</dt>
+                    <dd><code id="registration-key"></code></dd>
+                    <dt>Device-declared time (signed, not a trusted timestamp)</dt>
+                    <dd id="registration-time"></dd>
+                    <dt>Photo file (not included in the bundle)</dt>
+                    <dd id="registration-file"></dd>
+                  </dl>
+                  <p class="hint">
+                    The manifest holds fingerprints of 64 regions, the signature, the public
+                    key and the declared time. The file name and private key are never sent.
+                    After publishing, the server asks OpenTimestamps calendars to stamp the
+                    registration ID.
+                  </p>
+                  <p class="hint">
+                    The bundle can be downloaded until another photo is chosen. A
+                    registration that is published but not yet acknowledged is kept in this
+                    browser only to be sent again.
+                  </p>
+                </details>
+              </div>
+
+              <input id="register-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden />
+              <button id="register-replace" class="wide" type="button" hidden>Choose another photo</button>
+
+              <div id="pending" class="panel" hidden>
+                <h2 id="pending-title">Waiting to be published</h2>
+                <p id="pending-note" class="hint"></p>
+                <ul id="pending-list"></ul>
+                <div class="actions">
+                  <button id="pending-send" type="button">Send now</button>
+                </div>
+                <p id="pending-status" class="status" role="status"></p>
+              </div>
+
+              <div id="key-panel" class="panel">
+                <h2 id="key-title">Preparing the signing key...</h2>
+                <p id="key-warning" class="hint" role="status" hidden></p>
+                <details>
+                  <summary>Signing key details</summary>
+                  <p id="key-note" class="hint"></p>
+                  <p><code id="key-id"></code></p>
+                </details>
+              </div>
             </div>
-            <p id="pending-status" class="status" role="status"></p>
-          </div>
-
-          <div id="key-panel">
-            <h2 id="key-title">Preparing the signing key...</h2>
-            <p id="key-warning" class="hint" role="status" hidden></p>
-            <details>
-              <summary>Signing key details</summary>
-              <p id="key-note" class="hint"></p>
-              <p><code id="key-id"></code></p>
-            </details>
           </div>
         </section>
       </main>

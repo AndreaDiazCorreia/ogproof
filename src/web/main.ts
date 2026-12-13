@@ -7,10 +7,17 @@ import { APP_PROFILE, SEARCH_MAX_HAMMING } from "./app-config.ts";
 import { createBlockHeaderLookup } from "./block-source.ts";
 import { serializeBundle } from "./bundle.ts";
 import type { VerifiedBundle } from "./bundle.ts";
+import { bindDrop } from "./drop-target.ts";
 import { bindHold } from "./hold-button.ts";
-import { computeFingerprint, decodeImage } from "./image-decoder.ts";
+import { decodeImage } from "./image-decoder.ts";
 import { createIndexClient } from "./index-client.ts";
-import { describePublication, describeRecordTimestamp, describeSearch, OFFLINE_NOTE } from "./index-view.ts";
+import {
+  describeCandidate,
+  describePublication,
+  describeRecordTimestamp,
+  describeSearch,
+  OFFLINE_NOTE,
+} from "./index-view.ts";
 import type { RecordTimestampState, RecordTimestampView } from "./index-view.ts";
 import { createKeyLoader, keyFingerprint } from "./key-store.ts";
 import { openPendingStore } from "./pending-store.ts";
@@ -34,8 +41,9 @@ import {
 } from "./region-view.ts";
 import type { Reading, RegionViewState } from "./region-view.ts";
 import type { Candidate } from "./search.ts";
+import { describeEmptyStage } from "./stage-view.ts";
 import { createVerifyFlow } from "./verify-flow.ts";
-import type { BundleState, QueryState, SearchState, VerifySource } from "./verify-flow.ts";
+import type { BundleState, QueryPhoto, QueryState, SearchState, VerifySource } from "./verify-flow.ts";
 
 const MAX_DISPLAY_SIDE = 1600;
 const SCREENS = ["verify", "register"] as const;
@@ -57,9 +65,16 @@ const overlayShown = element("overlay-shown", HTMLInputElement);
 const holdButton = element("overlay-hold", HTMLButtonElement);
 const hatchToggle = element("show-unassessable", HTMLInputElement);
 const viewOptions = element("view-options", HTMLDetailsElement);
-const setup = element("setup", HTMLDetailsElement);
-/** The timestamp state on screen, named on the closed setup when it is an error. */
+const searchAgain = element("search-again", HTMLButtonElement);
+const bundleChoose = element("bundle-choose", HTMLButtonElement);
+const photoReplace = element("photo-replace", HTMLButtonElement);
+const referenceBox = element("reference-box", HTMLDetailsElement);
+/** The timestamp state on screen, listed with the alerts when it is an error. */
 let recordTimestampState: RecordTimestampState | null = null;
+let shownSource: VerifySource = "bundle";
+let shownStatus: QueryState["status"] = "locked";
+/** The photo drawn on the Check stage, so it is not redrawn for every state. */
+let stagedImage: DecodedImage | null = null;
 
 const regionView = createRegionView(showRegions);
 /** One button per region of the inspection on screen, in row-major order. */
@@ -81,13 +96,16 @@ let shownSearch: SearchState | null = null;
 let latestRecordCheck = 0;
 
 const register = createRegisterFlow({
-  fingerprint: async (bytes) => {
-    await paintStatus();
-    return computeFingerprint({ image: { bytes }, profile: APP_PROFILE });
+  fingerprint: async (bytes, preview) => {
+    const read = await readPhoto(bytes);
+    if (!read.ok) return read;
+    preview(read.value.image);
+    return { ok: true, value: read.value.fingerprints };
   },
   loadKey,
   now: () => new Date(),
   show: showRegistration,
+  showPreview,
   submit: index ? publishThroughQueue : null,
   showPublication,
 });
@@ -114,15 +132,7 @@ const queue = index
   : null;
 
 const verify = createVerifyFlow({
-  readPhoto: async (bytes) => {
-    await paintStatus();
-    const decoded = await decodeImage({ bytes });
-    if (!decoded.ok) return decoded;
-    const { image } = decoded.value;
-    const fingerprints = fingerprintImage({ image, profile: APP_PROFILE });
-    if (!fingerprints.ok) return fingerprints;
-    return { ok: true, value: { image, fingerprints: fingerprints.value } };
-  },
+  readPhoto,
   showBundle,
   showQuery,
   search: index ? index.search : null,
@@ -132,16 +142,21 @@ const verify = createVerifyFlow({
 });
 
 for (const screen of SCREENS) {
-  byId(`tab-${screen}`).addEventListener("click", () => {
-    for (const other of SCREENS) {
-      byId(`screen-${other}`).hidden = other !== screen;
-      byId(`tab-${other}`).setAttribute("aria-current", other === screen ? "page" : "false");
-    }
-  });
+  byId(`tab-${screen}`).addEventListener("click", () => showScreen(screen));
 }
 onPick(registerPhoto, register.select);
 onPick(bundlePicker, verify.selectBundle);
 onPick(queryPicker, verify.selectPhoto);
+byId("stage-action").addEventListener("click", () => {
+  (byId("stage-action").dataset["action"] === "bundle" ? bundlePicker : queryPicker).click();
+});
+bundleChoose.addEventListener("click", () => bundlePicker.click());
+photoReplace.addEventListener("click", () => queryPicker.click());
+byId("register-choose").addEventListener("click", () => registerPhoto.click());
+byId("register-replace").addEventListener("click", () => registerPhoto.click());
+searchAgain.addEventListener("click", () => void verify.searchCurrent());
+bindDrop(byId("verify-stage"), window, dropOnVerify, highlight("verify-stage"));
+bindDrop(byId("register-stage"), window, (file) => void register.select(file), highlight("register-stage"));
 byId("download").addEventListener("click", download);
 byId("publish").addEventListener("click", () => void register.publish());
 byId("pending-send").addEventListener("click", () => void queue?.then((pending) => pending.retryAll()));
@@ -163,16 +178,71 @@ document.addEventListener("keydown", (event) => {
   viewOptions.open = false;
   viewOptions.querySelector("summary")?.focus();
 });
-document.addEventListener("pointerdown", ({ target }) => {
-  if (target instanceof Node && !viewOptions.contains(target)) viewOptions.open = false;
-});
 if (!index) {
   element("source-search", HTMLButtonElement).disabled = true;
-  byId("source-note").textContent = OFFLINE_NOTE;
-  byId("source-note").hidden = false;
+  // Without a server, saving the bundle is the main thing left to do.
+  byId("download").classList.add("primary");
+  byId("publish").classList.remove("primary");
 }
+// Added here because the standalone file's policy blocks every image source.
+if (!standalone) addIcon();
+verify.start();
 showPublication(NOT_PUBLISHED);
 void showKey();
+
+/** The brand ring, inline so that no file is requested. */
+function addIcon(): void {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="#45dccd" stroke-width="3"/></svg>';
+  const link = document.createElement("link");
+  link.rel = "icon";
+  link.href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  document.head.append(link);
+}
+
+/** Each screen names itself in its heading and offers only the way to the other. */
+function showScreen(screen: (typeof SCREENS)[number]): void {
+  for (const other of SCREENS) {
+    byId(`screen-${other}`).hidden = other !== screen;
+    byId(`tab-${other}`).hidden = other === screen;
+  }
+  document.title = screen === "verify" ? "ogproof - check a photo" : "ogproof - register a photo";
+  // The button just used is gone, so focus moves to where the user arrived.
+  byId(screen === "verify" ? "verify-title" : "register-title").focus();
+}
+
+function dropOnVerify(file: File): void {
+  if (file.type === "application/json" || file.name.toLowerCase().endsWith(".json")) {
+    verify.setSource("bundle");
+    void verify.selectBundle(file);
+  } else if (queryPicker.disabled) {
+    setStatus("query-status", "error", "Import a reference bundle before choosing a photo.");
+  } else {
+    void verify.selectPhoto(file);
+  }
+}
+
+function highlight(id: string): (active: boolean) => void {
+  return (active) => {
+    byId(id).dataset["dragging"] = String(active);
+  };
+}
+
+/** Decodes and fingerprints on this device; both screens show the same pixels they measure. */
+async function readPhoto(bytes: Uint8Array): Promise<Result<QueryPhoto>> {
+  await paintStatus();
+  const decoded = await decodeImage({ bytes });
+  if (!decoded.ok) return decoded;
+  const { image } = decoded.value;
+  try {
+    const fingerprints = fingerprintImage({ image, profile: APP_PROFILE });
+    if (!fingerprints.ok) return fingerprints;
+    return { ok: true, value: { image, fingerprints: fingerprints.value } };
+  } catch {
+    const message = "The image could not be processed. It may be too large for this device.";
+    return { ok: false, error: { code: "invalid_image", message } };
+  }
+}
 
 function onPick(input: HTMLInputElement, handle: (file: File) => Promise<void>): void {
   input.addEventListener("change", () => {
@@ -211,8 +281,29 @@ async function showKey(): Promise<void> {
   }
 }
 
+/** The photo being registered, shown from memory only. */
+function showPreview(image: DecodedImage | null): void {
+  const target = element("register-canvas", HTMLCanvasElement);
+  try {
+    paintPhoto(byId("register-frame"), target, image);
+  } catch (error) {
+    console.error(error);
+    paintPhoto(byId("register-frame"), target, null);
+  }
+  const shown = !byId("register-frame").hidden;
+  if (shown && byId("register-empty").contains(document.activeElement)) byId("register-title").focus();
+  byId("register-empty").hidden = shown;
+  byId("register-replace").hidden = !shown;
+}
+
 function showRegistration(state: RegisterState): void {
   byId("registration").hidden = state.status !== "created";
+  const working = state.status === "working";
+  byId("register-empty-title").textContent = working ? "Reading the photo..." : "Drop the photo to register";
+  if (working && document.activeElement === byId("register-choose")) {
+    byId("register-title").focus({ preventScroll: true });
+  }
+  byId("register-choose").hidden = working;
   if (state.status !== "created") {
     for (const id of ["registration-id", "registration-key", "registration-time", "registration-file"]) {
       byId(id).textContent = "";
@@ -295,6 +386,8 @@ function showPublication(publication: Publication): void {
   const button = element("publish", HTMLButtonElement);
   button.textContent = view.button;
   button.disabled = view.disabled;
+  // Once acknowledged, sending again is a rare action and no longer the main one.
+  button.classList.toggle("primary", index !== null && !view.receipt);
   setStatus("publish-status", view.tone, view.message);
   byId("receipt").hidden = !view.receipt;
   showTerms("receipt", view.receipt ?? []);
@@ -335,13 +428,19 @@ function termNodes(rows: readonly (readonly [label: string, value: string])[]): 
 }
 
 function showSource(source: VerifySource): void {
+  shownSource = source;
   for (const each of ["bundle", "search"] as const) {
     byId(`source-${each}`).setAttribute("aria-pressed", String(each === source));
   }
   byId("bundle-card").hidden = source !== "bundle";
-  // Only reached with a server: without one the source cannot change.
-  byId("source-note").hidden = source !== "search";
-  byId("query-title").textContent = source === "bundle" ? "Photo to check" : "Photo to search for";
+  // An error about an import says nothing about the other source.
+  setStatus("bundle-status", "idle", "");
+  // Only a search sends anything, and only a build without a server needs to say why not.
+  byId("source-details").hidden = index !== null && source !== "search";
+  byId("source-summary").textContent = index ? "What search sends" : "Why index search is off";
+  byId("source-note").textContent = index
+    ? "Searching sends only the photo's global hash and the processing settings to the index server."
+    : OFFLINE_NOTE;
 }
 
 function showSearch(state: SearchState | null): void {
@@ -355,37 +454,82 @@ function showSearch(state: SearchState | null): void {
   byId("candidate-actions").hidden = !state?.selected;
   const summary = state && describeSearch(state, SEARCH_MAX_HAMMING);
   byId("search-headline").textContent = summary?.headline ?? "";
-  byId("search-notes").replaceChildren(
-    ...(summary?.notes ?? []).map((note) => {
-      const paragraph = document.createElement("p");
-      paragraph.textContent = note;
-      return paragraph;
-    }),
-  );
-  for (const button of list.querySelectorAll("button")) {
-    button.setAttribute("aria-pressed", String(button.dataset["id"] === state?.selected));
-  }
+  byId("search-notes").replaceChildren(...paragraphs(summary?.notes ?? []));
+  showCandidateList();
+  showAlerts();
 }
 
-function createCandidate({ bundle, globalDistance }: Candidate): HTMLLIElement {
+/** Marks the selection, and names on the folded box what opening it offers. */
+function showCandidateList(): void {
+  const selected = shownSearch?.selected ?? null;
+  const count = shownSearch?.candidates.length ?? 0;
+  for (const button of byId("candidates").querySelectorAll<HTMLButtonElement>(".candidate")) {
+    const chosen = button.dataset["id"] === selected;
+    button.setAttribute("aria-pressed", String(chosen));
+    button.querySelector(".candidate-state")!.textContent = chosen ? "Selected" : "Compare";
+  }
+  byId("reference-summary").textContent =
+    count > 1 ? `Change reference (${count} found) and details` : "Reference details and source";
+}
+
+/** Folds the choice away once a photo is compared, and keeps it open until then. */
+function foldReference(folded: boolean): void {
+  const summary = byId("reference-summary");
+  summary.hidden = !folded;
+  // Focus must not be left inside the part that closes.
+  const hadFocus = folded && referenceBox.contains(document.activeElement);
+  referenceBox.open = !folded;
+  if (hadFocus) summary.focus({ preventScroll: true });
+}
+
+/** What limits the answer stays at the top of the rail, above the result. */
+function showAlerts(): void {
+  const alerts = [
+    ...(shownSearch ? describeSearch(shownSearch, SEARCH_MAX_HAMMING).warnings : []),
+    ...(recordTimestampState === "error" ? ["Reference timestamp error. See Reference details."] : []),
+  ];
+  const region = byId("alerts");
+  region.hidden = alerts.length === 0;
+  // Unchanged alerts are left alone, so they are not announced again.
+  if (region.textContent !== alerts.join("")) region.replaceChildren(...paragraphs(alerts));
+}
+
+function paragraphs(texts: readonly string[]): HTMLParagraphElement[] {
+  return texts.map((text) => {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = text;
+    return paragraph;
+  });
+}
+
+function createCandidate(candidate: Candidate, position: number): HTMLLIElement {
+  const { bundle, globalDistance } = candidate;
   const { registrationId, payload } = bundle.reference.manifest;
+  const view = describeCandidate(candidate, position);
   const item = document.createElement("li");
-  const summary = document.createElement("p");
-  summary.id = `candidate-${registrationId}`;
-  summary.textContent = `Reference ${registrationId.slice(0, 12)}: ${globalDistance} of 64 bits global distance, integrity verified`;
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "secondary";
+  button.className = "candidate";
   button.dataset["id"] = registrationId;
-  button.textContent = "Compare";
-  button.setAttribute("aria-describedby", summary.id);
+  const span = (className: string, text: string) => {
+    const part = document.createElement("span");
+    part.className = className;
+    part.textContent = text;
+    return part;
+  };
+  button.append(
+    span("candidate-name", `${view.name} · ${view.shortId}`),
+    span("candidate-state", "Compare"),
+    span("", view.agreement),
+    span("hint", view.claimed),
+  );
   button.addEventListener("click", () => verify.selectCandidate(registrationId));
 
   const details = document.createElement("details");
   // A timestamp problem must not stay folded away.
   details.open = bundle.timestamp.status === "error";
   const toggle = document.createElement("summary");
-  toggle.textContent = "Technical info";
+  toggle.textContent = "Key and integrity";
   const terms = document.createElement("dl");
   terms.append(
     ...termNodes([
@@ -397,7 +541,7 @@ function createCandidate({ bundle, globalDistance }: Candidate): HTMLLIElement {
     ]),
   );
   details.append(toggle, terms);
-  item.append(summary, button, details);
+  item.append(button, details);
   return item;
 }
 
@@ -405,11 +549,17 @@ function createCandidate({ bundle, globalDistance }: Candidate): HTMLLIElement {
 function showRecord(record: VerifiedBundle | null): void {
   const check = ++latestRecordCheck;
   byId("record").hidden = !record;
+  byId("selected-reference").hidden = !record;
+  element("record-details", HTMLDetailsElement).open = false;
   if (!record) {
     recordTimestampState = null;
-    return;
+    return showAlerts();
   }
   const { registrationId, payload } = record.reference.manifest;
+  const position = shownSearch?.candidates.findIndex(({ bundle }) => bundle === record) ?? -1;
+  const chosen = shownSearch?.candidates[position];
+  const name = chosen ? describeCandidate(chosen, position).name : "Imported bundle";
+  byId("compared-with").textContent = `${name} · ${registrationId.slice(0, 12)}`;
   byId("record-id").textContent = registrationId;
   byId("record-signature").textContent =
     "Valid. The ML-DSA-44 signature, Merkle root and registration ID were checked on this device.";
@@ -438,98 +588,109 @@ function paintTimestamp({ state, label, note }: RecordTimestampView): void {
   badge.textContent = label;
   byId("record-timestamp-note").textContent = note;
   recordTimestampState = state;
-  // A check can end after the comparison closed the setup.
-  if (!setup.open) labelClosedSetup();
+  // A timestamp problem must not stay folded away.
+  if (state === "error") {
+    referenceBox.open = true;
+    element("record-details", HTMLDetailsElement).open = true;
+  }
+  showAlerts();
 }
 
 function showBundle(state: BundleState): void {
-  byId("reference").hidden = state.status !== "verified";
-  if (state.status === "error") openSetup();
+  bundleChoose.textContent = state.status === "verified" ? "Replace the bundle" : "Import a bundle";
   if (state.status === "working") return setStatus("bundle-status", "working", "Verifying the bundle...");
   if (state.status === "error") {
     return setStatus("bundle-status", "error", `Bundle rejected. ${state.message}`);
   }
-  const { registrationId, payload } = state.bundle.reference.manifest;
-  byId("reference-id").textContent = registrationId;
-  byId("reference-key").textContent = keyFingerprint(payload.publicKey);
-  byId("reference-time").textContent = payload.claimedAt ?? "Not declared";
-  // A timestamp problem must not stay folded away.
-  element("reference-details", HTMLDetailsElement).open = state.bundle.timestamp.status === "error";
-  setStatus("bundle-status", "done", "Manifest integrity verified on this device.");
+  setStatus("bundle-status", "idle", "");
 }
 
 function showQuery(state: QueryState): void {
-  clearResult();
-  // Without a comparison on screen, the setup and its messages are what matter.
-  if (state.status !== "compared") openSetup();
+  shownStatus = state.status;
+  regionView.clear();
+  byId("result").hidden = true;
+  byId("verdict").hidden = true;
+  if (state.status !== "compared") foldReference(false);
   queryPicker.disabled = state.status === "locked";
+  try {
+    showStagedPhoto(state.image ?? null);
+  } catch (error) {
+    showStagedPhoto(null);
+    return setStatus("query-status", "error", error instanceof Error ? error.message : "Display failed.");
+  }
   switch (state.status) {
     case "locked":
-      return setStatus("query-status", "idle", "Verify a bundle first.");
+      return setStatus(
+        "query-status",
+        "idle",
+        state.image ? "Import a reference bundle to compare this photo." : "Import a reference bundle to start.",
+      );
     case "ready":
       return setStatus("query-status", "idle", "Choose the copy to check.");
     case "search-ready":
-      return setStatus("query-status", "idle", "Choose a photo to search for.");
+      return setStatus("query-status", "idle", state.image ? "Not searched yet." : "Choose a photo to search for.");
     case "working":
       return setStatus("query-status", "working", "Fingerprinting and comparing on this device...");
     case "searching":
       return setStatus("query-status", "working", "Fingerprinting on this device and searching the index...");
     case "searched":
-      return setStatus("query-status", "done", "Search finished. Candidates were checked on this device.");
+      return setStatus(
+        "query-status",
+        "done",
+        shownSearch?.candidates.length ? "Search finished. Choose a reference to compare." : "Search finished: no match found.",
+      );
     case "error":
       return setStatus("query-status", "error", state.message);
     case "compared":
-      try {
-        paint(state.image);
-      } catch (error) {
-        clearResult();
-        openSetup();
-        return setStatus("query-status", "error", error instanceof Error ? error.message : "Display failed.");
-      }
+      // The verdict takes the status line's place above the photo.
+      setStatus("query-status", "done", "");
       render(state.result);
-      setStatus("query-status", "done", "Compared on this device.");
-      return closeSetup();
+      foldReference(recordTimestampState !== "error");
+      // The view controls are at the top of the rail, wherever it was scrolled to.
+      byId("verify-rail").scrollTop = 0;
+      return;
   }
 }
 
-function openSetup(): void {
-  setup.open = true;
-  labelSetup("Photo and reference", []);
-}
-
-/** Makes room for the photo. Problems hidden inside are named on the closed section. */
-function closeSetup(): void {
-  labelClosedSetup();
+/** Draws the photo, or the words for an empty stage, and offers the actions that fit. */
+function showStagedPhoto(image: DecodedImage | null): void {
+  if (image !== stagedImage) {
+    stagedImage = null;
+    paintPhoto(byId("frame"), canvas, image);
+    stagedImage = image;
+  }
+  const empty = byId("stage-empty");
+  const view = describeEmptyStage(shownStatus, shownSource, { canSearch: index !== null });
   // Focus must not be left on a control that is about to disappear.
-  const hadFocus = setup.contains(document.activeElement);
-  setup.open = false;
-  if (hadFocus) byId("setup-summary").focus({ preventScroll: true });
-}
-
-function labelClosedSetup(): void {
-  const alerts: string[] = [];
-  if (recordTimestampState === "error") alerts.push("Reference timestamp error");
-  if (shownSearch?.rejected.length) {
-    alerts.push(`Records rejected by local checks: ${shownSearch.rejected.length}`);
+  if ((image || view.action === null) && empty.contains(document.activeElement)) {
+    byId("verify-title").focus({ preventScroll: true });
   }
-  labelSetup(shownSearch ? "Change photo or candidate" : "Change photo or reference", alerts);
+  empty.hidden = !!image;
+  byId("stage-title").textContent = view.title;
+  byId("stage-message").textContent = view.message;
+  byId("stage-formats").textContent = view.formats;
+  const action = byId("stage-action");
+  action.hidden = view.action === null;
+  action.textContent = view.actionLabel;
+  action.dataset["action"] = view.action ?? "";
+
+  const locked = shownStatus === "locked";
+  // The empty stage already offers the import, so the rail does not repeat it.
+  bundleChoose.hidden = locked && !image;
+  bundleChoose.classList.toggle("primary", locked);
+  photoReplace.hidden = !image;
+  photoReplace.disabled = locked;
+  searchAgain.hidden =
+    !image || shownSource !== "search" || (shownStatus !== "search-ready" && shownStatus !== "error");
 }
 
-function labelSetup(label: string, alerts: readonly string[]): void {
-  byId("setup-summary").textContent = [label, ...alerts].join(". ");
-  byId("setup-summary").dataset["alert"] = String(alerts.length > 0);
-}
-
-function clearResult(): void {
-  byId("frame").hidden = true;
-  canvas.width = 0;
-  canvas.height = 0;
-  regionView.clear();
-  byId("result").hidden = true;
-}
-
-/** Draws the upright copy, scaled down when large. Boxes are relative, so they still fit. */
-function paint({ data, width, height }: DecodedImage): void {
+/** Draws the upright photo, scaled down when large. Boxes are relative, so they still fit. */
+function paintPhoto(frame: HTMLElement, target: HTMLCanvasElement, image: DecodedImage | null): void {
+  frame.hidden = true;
+  target.width = 0;
+  target.height = 0;
+  if (!image) return;
+  const { data, width, height } = image;
   const full = document.createElement("canvas");
   full.width = width;
   full.height = height;
@@ -537,16 +698,16 @@ function paint({ data, width, height }: DecodedImage): void {
   pixels.data.set(data);
   context(full).putImageData(pixels, 0, 0);
   const scale = Math.min(1, MAX_DISPLAY_SIDE / Math.max(width, height));
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
-  context(canvas).drawImage(full, 0, 0, canvas.width, canvas.height);
+  target.width = Math.max(1, Math.round(width * scale));
+  target.height = Math.max(1, Math.round(height * scale));
+  context(target).drawImage(full, 0, 0, target.width, target.height);
   full.width = 0;
   full.height = 0;
-  // The frame matches the canvas at every size, so percentage boxes line up.
-  // The height leaves room for what is above, so the whole photo fits a desktop window.
-  byId("frame").style.width =
-    `min(100%, ${canvas.width}px, calc(max(20rem, 100vh - 15rem) * ${canvas.width / canvas.height}))`;
-  byId("frame").hidden = false;
+  // The stylesheet fits the frame inside the stage from these, at the canvas's shape,
+  // so percentage boxes line up at every size.
+  frame.style.setProperty("--ratio", String(target.width / target.height));
+  frame.style.setProperty("--natural", `${target.width}px`);
+  frame.hidden = false;
 }
 
 function context(target: HTMLCanvasElement): CanvasRenderingContext2D {
@@ -558,9 +719,7 @@ function context(target: HTMLCanvasElement): CanvasRenderingContext2D {
 function render(inspection: RegionalInspection): void {
   const summary = summarizeResult(inspection);
   byId("headline").textContent = summary.headline;
-  byId("verdict-detail").textContent = summary.detail;
   byId("coverage").textContent = summary.coverage;
-  byId("coverage-block").hidden = !summary.coverage;
   byId("explanation").textContent = summary.explanation;
   byId("count-note").textContent = summary.note;
   const global = describeGlobal(inspection);
@@ -581,7 +740,8 @@ function render(inspection: RegionalInspection): void {
   element("region-details", HTMLDetailsElement).open = false;
 
   regionView.load(inspection);
-  byId("result").dataset["tone"] = summary.tone;
+  byId("verdict").dataset["tone"] = summary.tone;
+  byId("verdict").hidden = false;
   byId("result").hidden = false;
 }
 
@@ -596,6 +756,9 @@ function showRegions(state: RegionViewState): void {
   holdButton.dataset["held"] = String(held);
   regionLayer.style.setProperty("--overlay-opacity", String(opacity / 100));
   regionLayer.classList.toggle("off", !shown || held);
+  // The count above the photo follows the view, so it matches the outlines shown.
+  const detail = inspection ? summarizeResult(inspection, mode).detail : "";
+  if (byId("verdict-detail").textContent !== detail) byId("verdict-detail").textContent = detail;
 
   const previous = drawn;
   drawn = state;
@@ -620,12 +783,11 @@ function showRegions(state: RegionViewState): void {
   if (!previous || replaced || reselected) showInspector(inspection, selected);
 }
 
-/** Open only while a region is selected, so the photo otherwise has the whole width. */
+/** Open in the rail only while a region is selected; the photo keeps its size. */
 function showInspector(inspection: RegionalInspection | null, selected: number | null): void {
   const region = selected === null ? undefined : inspection?.regions[selected];
   byId("inspector").hidden = !region;
   byId("stage-hint").hidden = !!region;
-  byId("workspace").classList.toggle("inspecting", !!region);
   if (!inspection || !region) return;
   const { phrase, limit } = regionVerdict(region, inspection.fingerprintsEqual);
   byId("region-title").textContent = regionName(region);

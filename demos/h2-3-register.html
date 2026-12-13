@@ -5,179 +5,165 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
     <meta name="ogproof-build" content="standalone" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ogproof - check a photo against a reference</title>
+    <title>ogproof - check a photo</title>
     <style>
       :root {
         color-scheme: dark;
-        --canvas: #1b1c1e;
-        --stage: #111214;
-        --surface: #242628;
-        --line: #3a3d41;
-        --ink: #eceded;
-        --muted: #a6abb1;
-        --accent: #ff7a3d;
-        --on-accent: #16171a;
-        --error: #ff8f88;
-        --warning: #efc15c;
+        --canvas: #081214;
+        /* Neutral on purpose, so the surround does not shift how photo colors are judged. */
+        --stage: #0b0b0b;
+        --surface: #0f1d20;
+        --line: #213639;
+        --line-strong: #3b5558;
+        --ink: #f3eee4;
+        --muted: #a3b2b0;
+        --accent: #45dccd;
+        --on-accent: #04201d;
+        --blue: #7cb4ff;
+        --coral: #ff9078;
+        /* Measured regions only. */
+        --measure: #ff7a3d;
+        --error: #ff9a90;
+        --warning: #f2c56b;
+        --bar-height: 5.5rem;
+        --stage-height: clamp(22rem, calc(100vh - 16rem), 60rem);
         font: 16px/1.5 system-ui, sans-serif;
       }
       * { box-sizing: border-box; }
       body { margin: 0; background: var(--canvas); color: var(--ink); font-size: 0.9375rem; }
-      .page { max-width: 75rem; margin: 0 auto; padding: 0 1rem 2.5rem; }
-      header { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
-      .brand { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.02em; }
-      nav { display: flex; gap: 1.5rem; }
-      nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 0.7rem 0.1rem 0.55rem; color: var(--muted); }
-      nav button[aria-current="page"] { border-bottom-color: var(--accent); color: var(--ink); }
+      .page { max-width: 92rem; margin: 0 auto; padding: 0 1.25rem 2rem; }
 
-      button { font: inherit; font-weight: 600; cursor: pointer; border: 1px solid var(--line); border-radius: 3px; background: transparent; color: var(--ink); padding: 0.4rem 0.8rem; }
-      button:hover:not(:disabled) { border-color: var(--muted); }
+      header { position: relative; display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; justify-content: space-between; padding: 0.6rem 0; }
+      header::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; opacity: 0.7; background: linear-gradient(90deg, var(--accent), var(--blue) 30%, var(--coral) 48%, var(--warning) 60%, var(--line) 85%); }
+      .brand { display: flex; align-items: center; gap: 0.6rem; font-size: 1.05rem; font-weight: 700; letter-spacing: 0.02em; }
+      .mark { width: 1.15rem; height: 1.15rem; border-radius: 50%; background: conic-gradient(var(--accent), var(--blue), var(--coral), var(--warning), var(--accent)); -webkit-mask: radial-gradient(farthest-side, transparent 56%, #000 60%); mask: radial-gradient(farthest-side, transparent 56%, #000 60%); }
+      nav button::after { content: " \2192"; content: " \2192" / ""; }
+
+      button { font: inherit; font-weight: 600; cursor: pointer; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--ink); padding: 0.45rem 0.9rem; }
+      button:hover:not(:disabled) { border-color: var(--accent); }
       button:disabled { opacity: 0.45; cursor: not-allowed; }
       button:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-      .secondary[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
 
-      input[type="checkbox"] { appearance: none; flex: none; display: inline-grid; place-content: center; width: 1rem; height: 1rem; margin: 0; border: 1px solid var(--muted); border-radius: 2px; background: transparent; cursor: pointer; }
+      input[type="checkbox"] { appearance: none; flex: none; display: inline-grid; place-content: center; width: 1rem; height: 1rem; margin: 0; border: 1px solid var(--muted); border-radius: 3px; background: transparent; cursor: pointer; }
       input[type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
       input[type="checkbox"]:checked::after { content: ""; width: 0.3rem; height: 0.55rem; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
       input[type="range"] { appearance: none; width: 100%; height: 1.5rem; margin: 0; background: transparent; cursor: pointer; }
-      input[type="range"]::-webkit-slider-runnable-track { height: 3px; background: var(--line); }
+      input[type="range"]::-webkit-slider-runnable-track { height: 3px; background: var(--line-strong); }
       input[type="range"]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5.5px; border-radius: 50%; background: var(--ink); }
-      input[type="range"]::-moz-range-track { height: 3px; background: var(--line); }
+      input[type="range"]::-moz-range-track { height: 3px; background: var(--line-strong); }
       input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--ink); }
 
-      h1 { font-size: clamp(1.5rem, 4vw, 2rem); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; margin: 1.75rem 0 0.25rem; }
-      h2 { font-size: 0.9375rem; font-weight: 600; margin: 0 0 0.6rem; }
-      p { margin: 0.4rem 0; }
-      .lead, .hint { color: var(--muted); }
-      .hint { font-size: 0.85rem; }
-      details { margin-top: 0.5rem; }
-      summary { cursor: pointer; font-size: 0.85rem; color: var(--muted); padding: 0.25rem 0; }
+      h1 { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 650; letter-spacing: -0.025em; line-height: 1.2; margin: 0; }
+      h1:focus { outline: none; }
+      h1:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+      h2 { font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.04em; margin: 0 0 0.5rem; }
+      p { margin: 0.35rem 0; }
+      .hint { color: var(--muted); font-size: 0.8125rem; }
+      details { margin-top: 0.4rem; }
+      summary { cursor: pointer; font-size: 0.8125rem; color: var(--muted); padding: 0.25rem 0; }
       summary:hover { color: var(--ink); }
       dl { margin: 0.25rem 0 0.5rem; }
-      dt { font-size: 0.8rem; color: var(--muted); margin-top: 0.6rem; }
+      dt { font-size: 0.78rem; color: var(--muted); margin-top: 0.6rem; }
       dd { margin: 0; overflow-wrap: anywhere; }
-      code { font-family: ui-monospace, monospace; font-size: 0.85rem; overflow-wrap: anywhere; }
-      .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.75rem; }
+      code { font-family: ui-monospace, monospace; font-size: 0.82rem; overflow-wrap: anywhere; }
+      .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
+      .wide { width: 100%; margin-top: 0.6rem; }
 
-      .segmented { display: inline-flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
-      .segmented button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); }
-      .segmented button[aria-pressed="true"] { border-bottom-color: var(--accent); color: var(--ink); }
-
-      #setup-summary { font-weight: 600; padding: 0.4rem 0; }
-      #setup-summary[data-alert="true"] { color: var(--error); }
-      .source { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; margin-top: 0.5rem; }
-      .source p { margin: 0; }
-      .setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 0 2rem; margin-top: 0.75rem; }
-      .step { min-width: 0; border-top: 1px solid var(--line); padding: 1rem 0; }
-      .picker { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; min-height: 9rem; padding: 0.75rem; border: 1px dashed #5a5f66; border-radius: 3px; background: var(--surface); }
-      .picker strong { color: var(--ink); }
-      .picker small { color: var(--muted); }
-      .picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-      .picker:hover, .picker:focus-within { border-color: var(--accent); }
-      .picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-      .picker:has(input:disabled) { opacity: 0.5; border-color: var(--line); }
-      .picker input:disabled { cursor: not-allowed; }
-      /* With a result on screen the photo takes the room. The title stays for screen readers. */
-      #screen-verify:has(#result:not([hidden])) .picker { min-height: 0; }
-      #screen-verify:has(#result:not([hidden])) h1 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-      #screen-verify:has(#result:not([hidden])) .lead { display: none; }
-      .status { font-size: 0.85rem; font-weight: 600; margin: 0.5rem 0 0; }
+      .screen-head { padding: 0.9rem 0 0.6rem; }
+      .purpose { margin: 0.15rem 0 0; color: var(--muted); }
+      .purpose span { font-size: 0.8125rem; white-space: nowrap; margin-left: 0.5rem; }
+      .status { font-size: 0.875rem; font-weight: 600; margin: 0; }
       .status:empty { display: none; }
       .status[data-state="idle"] { color: var(--muted); font-weight: 400; }
       .status[data-state="working"] { color: var(--accent); }
       .status[data-state="error"] { color: var(--error); }
 
-      #search { border-top: 1px solid var(--line); padding: 0.75rem 0; }
-      #search-headline { font-size: 1.15rem; font-weight: 600; }
-      #candidates { list-style: none; margin: 0.5rem 0 0; padding: 0; max-height: 22rem; overflow-y: auto; }
-      #candidates li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 0.75rem; border-top: 1px solid var(--line); padding: 0.5rem 0.25rem; }
-      #candidates li p { margin: 0; overflow-wrap: anywhere; }
-      #candidates details { grid-column: 1 / -1; margin: 0; }
+      /* The stage has its final size before there is a photo, so nothing jumps. */
+      .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 1.25rem; align-items: start; }
+      .stage { position: relative; display: grid; place-items: center; height: var(--stage-height); min-width: 0; padding: 14px; overflow: hidden; border: 1px solid #222; border-radius: 10px; background: var(--stage); container-type: size; }
+      .stage[data-dragging="true"] { outline: 2px dashed var(--accent); outline-offset: -8px; }
+      .empty { position: absolute; inset: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; padding: 1.5rem; text-align: center; border: 1px dashed #3a4446; border-radius: 6px; }
+      .empty p { margin: 0; max-width: 28rem; }
+      .empty-title { font-size: clamp(1.25rem, 3vw, 1.6rem); font-weight: 600; letter-spacing: -0.015em; }
+      .empty button { margin: 0.5rem 0; padding: 0.7rem 1.6rem; font-size: 1rem; }
+      /* Fits the whole photo in the stage. Regions are positioned in percent of it. */
+      .frame { position: relative; line-height: 0; width: min(100cqw, calc(100cqh * var(--ratio, 1)), var(--natural, 100cqw)); }
+      .frame canvas { display: block; width: 100%; height: auto; background: #fff; }
 
-      #result { border-top: 1px solid var(--line); }
-      .verdict { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 2rem; padding: 0.65rem 0; }
-      .verdict p { margin: 0; }
+      .photo-column { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; min-width: 0; }
+      .stage-bar { display: flex; flex-direction: column; justify-content: flex-end; height: var(--bar-height); overflow-y: auto; }
+      /* Keeps the first line reachable when a long message overflows. */
+      .stage-bar > :first-child { margin-top: auto; }
+      .rail { display: flex; flex-direction: column; min-width: 0; height: calc(var(--stage-height) + var(--bar-height) + 0.5rem); overflow-y: auto; padding: 0 0.35rem 0.5rem 0.2rem; }
+      .rail > * { flex: none; }
+      .panel { border-top: 1px solid var(--line); margin-top: 0.9rem; padding-top: 0.9rem; }
+      /* No rule above whichever panel is at the top. */
+      .rail > .panel:first-child, .rail > #result[hidden] + #selected-reference:not([hidden]), .rail > #result[hidden] + #selected-reference[hidden] + #reference-box { border-top: 0; margin-top: 0; padding-top: 0.25rem; }
+
+      .alerts { border-left: 3px solid var(--warning); margin-bottom: 0.75rem; padding: 0.1rem 0 0.1rem 0.7rem; color: var(--warning); font-size: 0.8125rem; overflow-wrap: anywhere; }
+      .alerts p { margin: 0.2rem 0; }
+
+      .segmented { display: flex; border: 1px solid var(--line); border-radius: 7px; padding: 2px; gap: 2px; }
+      .segmented button { flex: 1; border: 1px solid transparent; border-radius: 5px; color: var(--muted); padding: 0.35rem 0.3rem; font-size: 0.8125rem; }
+      .segmented button[aria-pressed="true"] { background: var(--surface); border-color: var(--line-strong); box-shadow: inset 0 -2px 0 var(--accent); color: var(--ink); }
+
       /* The rule style repeats what the words say, so color is never the only cue. */
       .finding { border-left: 4px solid var(--muted); padding-left: 0.85rem; }
-      #headline { font-size: 1.75rem; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; margin: 0; }
-      #verdict-detail { color: var(--muted); font-variant-numeric: tabular-nums; }
-      #result[data-tone="match"] .finding { border-left: 6px double var(--ink); }
-      #result[data-tone="different"] .finding { border-left-color: var(--accent); }
-      #result[data-tone="neutral"] .finding { border-left: 4px dashed var(--warning); }
-      .coverage { display: flex; flex-direction: column; align-items: flex-end; gap: 0.2rem; font-size: 0.85rem; }
-      #coverage { color: var(--warning); }
-      .coverage label, .menu label { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }
-
-      .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 0rem; align-items: start; transition: grid-template-columns 160ms ease; }
-      .workspace.inspecting { grid-template-columns: minmax(0, 1fr) 19rem; }
-      .viewer, .side { min-width: 0; }
-      .toolbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; padding: 0.3rem 0; border-top: 1px solid var(--line); font-size: 0.85rem; }
-      .toolbar .segmented { border: 0; }
-      .toolbar .segmented button { padding: 0.35rem 0.75rem; font-variant-numeric: tabular-nums; }
-      .count { color: var(--muted); font-weight: 400; }
-      .tools { display: flex; align-items: center; gap: 0.75rem; }
-      #overlay-hold { padding: 0.25rem 0.7rem; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+      .finding p { margin: 0; }
+      #headline { font-size: 1.5rem; font-weight: 650; letter-spacing: -0.025em; line-height: 1.2; margin: 0; }
+      #verdict-detail { font-variant-numeric: tabular-nums; }
+      #verdict[data-tone="match"] { border-left: 6px double var(--ink); }
+      #verdict[data-tone="different"] { border-left-color: var(--measure); }
+      #verdict[data-tone="neutral"] { border-left: 4px dashed var(--warning); }
+      #coverage { color: var(--warning); font-size: 0.8125rem; }
+      #coverage:empty { display: none; }
+      label { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+      #hatch-option { font-size: 0.8125rem; margin-bottom: 0.6rem; }
+      #compared-with { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+      #selected-reference p.hint { margin: 0.2rem 0 0.6rem; }
+      #reference-box > summary { padding: 0.45rem 0.75rem; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); font-weight: 600; }
+      #reference-box > summary:not([hidden]) + h2 { margin-top: 0.8rem; }
+      #record { margin-top: 0.6rem; }
+      .count { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+      .tools { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; margin-top: 0.5rem; }
+      #overlay-hold { font-size: 0.8125rem; padding: 0.3rem 0.75rem; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
       #overlay-hold[data-held="true"] { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
-      #view-options { margin: 0; }
-      .menu { position: absolute; top: 100%; right: 0; z-index: 5; display: grid; gap: 0.75rem; width: min(17rem, 100%); padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); box-shadow: 0 10px 30px rgb(0 0 0 / 0.5); }
+      #view-options { margin: 0; flex: 1; text-align: right; }
+      .menu { display: grid; gap: 0.6rem; margin-top: 0.4rem; text-align: left; font-size: 0.8125rem; }
       .menu .slider { display: grid; grid-template-columns: auto minmax(0, 1fr) 2.75rem; }
       #overlay-opacity-value { text-align: right; font-variant-numeric: tabular-nums; }
 
-      .stage { padding: 12px; background: var(--stage); }
-      /* Regions are positioned in percent of the frame, which matches the canvas. */
-      #frame { position: relative; margin: 0 auto; line-height: 0; }
-      #frame canvas { display: block; width: 100%; height: auto; background: #fff; }
-      #regions { position: absolute; inset: 0; --overlay-opacity: 0.35; }
-      .region { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
-      .region::before, .region::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
-      .region::before { background-color: var(--shade, transparent); opacity: var(--overlay-opacity); }
-      .region.differs::after { box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px rgb(0 0 0 / 0.4); }
-      .region.no-structure::after { background-image: repeating-linear-gradient(45deg, rgb(0 0 0 / 0.45) 0 1px, rgb(255 255 255 / 0.45) 1px 2px, transparent 2px 8px); }
-      .region:hover:not(:disabled) { box-shadow: 0 0 0 1px #fff; z-index: 1; }
-      /* Selection is white and outside the region; differences are orange and inside it. */
-      .region[aria-pressed="true"] { z-index: 2; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #000; }
-      .region:focus-visible { z-index: 3; outline: 2px dashed #fff; outline-offset: 5px; }
-      /* A hidden overlay leaves the bare photo, but keyboard focus still shows. */
-      #regions.off .region::before, #regions.off .region::after { visibility: hidden; }
-      #regions.off .region:not(:focus-visible) { box-shadow: none; }
-      #stage-hint { margin: 0.4rem 0 0; text-align: center; }
-
-      .side { position: sticky; top: 0; max-height: 100vh; overflow: hidden auto; }
-      #inspector { width: 19rem; padding: 0.6rem 0.25rem 1rem 1.25rem; }
+      #inspector { margin-top: 0.9rem; padding: 0.75rem 0.85rem; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); }
       .inspector-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-      #region-title { margin: 0; color: var(--muted); font-size: 0.85rem; }
-      #inspector-close { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
-      #region-phrase { margin: 0.75rem 0 0.25rem; font-size: 1.2rem; font-weight: 600; line-height: 1.3; }
+      #region-title { margin: 0; color: var(--muted); font-size: 0.8125rem; }
+      #inspector-close { padding: 0.15rem 0.6rem; font-size: 0.8125rem; }
+      #region-phrase { margin: 0.5rem 0 0.25rem; font-size: 1.1rem; font-weight: 600; line-height: 1.3; }
       #region-limit { color: var(--muted); }
       #region-limit:empty, #count-note:empty { display: none; }
-      #region-details { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: 0.4rem; }
+      #region-details { margin-top: 0.6rem; border-top: 1px solid var(--line); padding-top: 0.25rem; }
       .reading { margin-top: 0.75rem; }
       .reading h4 { margin: 0; font-size: 0.85rem; }
       .reading p { margin: 0.15rem 0; }
-      .bar { position: relative; height: 3px; margin: 0.5rem 0; background: var(--line); }
+      .bar { position: relative; height: 3px; margin: 0.5rem 0; background: var(--line-strong); }
       .bar span { position: absolute; inset: 0 auto 0 0; background: var(--ink); }
-      .bar i { position: absolute; top: -0.25rem; bottom: -0.25rem; width: 2px; background: var(--accent); }
-      #technical { border-top: 1px solid var(--line); margin-top: 1rem; max-width: 40rem; }
+      .bar i { position: absolute; top: -0.25rem; bottom: -0.25rem; width: 2px; background: var(--measure); }
 
-      .register { max-width: 40rem; }
-      #registration, #key-panel { border-top: 1px solid var(--line); margin-top: 0.5rem; padding-top: 1rem; }
-      #key-panel { margin-top: 1.25rem; }
-      #pending { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1rem; }
-      #pending h2 { margin: 0; }
-      #pending-list { list-style: none; margin: 0.5rem 0 0; padding: 0; }
-      #pending-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.2rem 0.75rem; border-top: 1px solid var(--line); padding: 0.5rem 0; }
-      #pending-list li p { margin: 0; overflow-wrap: anywhere; }
-      #pending-list .error { grid-column: 1; color: var(--warning); font-size: 0.85rem; }
-      #registration-title, #key-title { margin: 0; }
-      #key-panel[data-mode="session"] #key-title, #key-panel[data-mode="session"] #key-warning { color: var(--warning); }
-      #key-panel[data-mode="error"] #key-title, #key-panel[data-mode="error"] #key-warning { color: var(--error); }
+      #search { margin-top: 0.75rem; }
+      #search-headline { font-weight: 600; font-size: 1.05rem; margin: 0; }
+      #candidates { list-style: none; margin: 0.6rem 0 0; padding: 0; }
+      #candidates li { margin-top: 0.5rem; }
+      .candidate { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 0.5rem; width: 100%; padding: 0.55rem 0.7rem; text-align: left; font-weight: 400; border-color: var(--line); }
+      .candidate span { grid-column: 1 / -1; overflow-wrap: anywhere; }
+      .candidate .candidate-name { grid-column: 1; font-weight: 600; }
+      .candidate .candidate-state { grid-column: 2; grid-row: 1; color: var(--accent); font-size: 0.8125rem; font-weight: 600; }
+      /* A thicker edge and the word "Selected" mark the choice, not color alone. */
+      .candidate[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); background: var(--surface); }
+      #candidates details { margin-top: 0.1rem; }
 
-      #record { margin-top: 1.5rem; border-top: 1px solid var(--line); padding-top: 1rem; max-width: 40rem; }
-      #record h2 { margin: 0 0 0.75rem; }
       /* The mark's shape repeats the state, so color is never the only cue. */
-      .badge { display: inline-flex; align-items: center; gap: 0.55rem; margin: 0; padding: 0.3rem 0.8rem; border: 1px solid currentColor; border-radius: 3px; font-weight: 600; }
-      .badge::before { content: ""; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: currentColor; }
+      .badge { display: inline-flex; align-items: center; gap: 0.55rem; margin: 0; padding: 0.25rem 0.65rem; border: 1px solid currentColor; border-radius: 6px; font-size: 0.8125rem; font-weight: 600; }
+      .badge::before { content: ""; flex: none; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: currentColor; }
       .badge[data-state="confirmed"] { color: var(--ink); border-width: 2px; }
       .badge[data-state="pending"] { color: var(--warning); border-style: dashed; }
       .badge[data-state="pending"]::before { background: none; border: 2px solid currentColor; }
@@ -187,125 +173,102 @@
       .badge[data-state="error"] { color: var(--error); }
       .badge[data-state="error"]::before { border-radius: 0; transform: rotate(45deg); }
 
-      footer { margin-top: 2.5rem; border-top: 1px solid var(--line); }
-      footer p { font-size: 0.85rem; color: var(--muted); max-width: 40rem; }
+      #registration-title { font-size: 1.15rem; letter-spacing: -0.01em; }
+      .stacked { flex-direction: column; }
+      #pending h2 { margin: 0; }
+      #pending-list { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+      #pending-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.2rem 0.75rem; border-top: 1px solid var(--line); padding: 0.5rem 0; font-size: 0.8125rem; }
+      #pending-list li p { margin: 0; overflow-wrap: anywhere; }
+      #pending-list .error { grid-column: 1 / -1; color: var(--warning); }
+      #key-title { margin: 0; }
+      /* A key problem moves to the top of the rail. */
+      #key-panel[data-mode="session"], #key-panel[data-mode="error"] { order: -1; margin: 0 0 0.75rem; border: 0; padding: 0; }
+      #key-panel[data-mode="session"] #key-title, #key-panel[data-mode="session"] #key-warning { color: var(--warning); }
+      #key-panel[data-mode="error"] #key-title, #key-panel[data-mode="error"] #key-warning { color: var(--error); }
+
+      footer { margin-top: 1.5rem; border-top: 1px solid var(--line); }
+      footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
       [hidden] { display: none !important; }
 
+      /* Regions. */
+      #regions { position: absolute; inset: 0; --overlay-opacity: 0.35; }
+      .region { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+      .region::before, .region::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+      .region::before { background-color: var(--shade, transparent); opacity: var(--overlay-opacity); }
+      .region.differs::after { box-shadow: inset 0 0 0 1px var(--measure), inset 0 0 0 2px rgb(0 0 0 / 0.4); }
+      .region.no-structure::after { background-image: repeating-linear-gradient(45deg, rgb(0 0 0 / 0.45) 0 1px, rgb(255 255 255 / 0.45) 1px 2px, transparent 2px 8px); }
+      .region:hover:not(:disabled) { box-shadow: 0 0 0 1px #fff; z-index: 1; }
+      /* Selection is white and outside the region; differences are orange and inside it. */
+      .region[aria-pressed="true"] { z-index: 2; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #000; }
+      .region:focus-visible { z-index: 3; outline: 2px dashed #fff; outline-offset: 5px; }
+      /* A hidden overlay leaves the bare photo, but keyboard focus still shows. */
+      #regions.off .region::before, #regions.off .region::after { visibility: hidden; }
+      #regions.off .region:not(:focus-visible) { box-shadow: none; }
+
       @media (max-width: 52rem) {
-        .workspace, .workspace.inspecting { grid-template-columns: minmax(0, 1fr); }
-        .side { position: static; max-height: none; overflow: visible; }
-        #inspector { width: auto; padding: 0.75rem 0 0; border-top: 1px solid var(--line); margin-top: 0.75rem; }
-        .coverage { align-items: flex-start; }
-      }
-      @media (max-width: 30rem) {
-        #candidates li { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; justify-items: start; }
-        .toolbar .segmented { display: flex; width: 100%; }
-        .toolbar .segmented button { flex: 1; padding: 0.4rem 0.2rem; font-size: 0.8125rem; }
-        .tools { width: 100%; justify-content: space-between; }
+        :root { --stage-height: clamp(18rem, 55vh, 34rem); --bar-height: 7.5rem; }
+        .page { padding: 0 0.75rem 2rem; }
+        .workspace { grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
+        .rail { height: auto; overflow: visible; padding: 0; }
         .stage { padding: 8px; }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .workspace { transition: none; }
+        .empty { inset: 8px; padding: 1rem; }
       }
     </style>
   </head>
   <body>
     <div class="page">
       <header>
-        <div class="brand">ogproof</div>
+        <div class="brand"><span class="mark" aria-hidden="true"></span>ogproof</div>
+        <!-- Only the way to the other screen is offered; the heading names this one. -->
         <nav aria-label="Screens">
-          <button id="tab-verify" type="button" aria-current="page">Check</button>
-          <button id="tab-register" type="button" aria-current="false">Register</button>
+          <button id="tab-register" type="button">Register a photo</button>
+          <button id="tab-verify" type="button" hidden>Check a photo</button>
         </nav>
       </header>
 
       <main>
-        <section id="screen-verify">
-          <h1>Check a photo</h1>
-          <p class="lead">Compare it with a signed reference. The photo stays on this device.</p>
+        <section id="screen-verify" aria-labelledby="verify-title">
+          <div class="screen-head">
+            <h1 id="verify-title" tabindex="-1">Check a photo</h1>
+            <p class="purpose">See where a photo differs from its registered reference. <span>Calibrated for this demo.</span></p>
+          </div>
 
-          <!-- Closed after a comparison, so the photo comes first. main.ts reopens it. -->
-          <details id="setup" open>
-            <summary id="setup-summary">Photo and reference</summary>
-            <div class="source">
-              <div class="segmented" role="group" aria-label="Reference source">
-                <button id="source-bundle" type="button" aria-pressed="true">Bundle file</button>
-                <button id="source-search" type="button" aria-pressed="false">Search the index</button>
-              </div>
-              <p id="source-note" class="hint" hidden>
-                Searching sends only the photo's global hash and the processing settings
-                to the index server.
-              </p>
-            </div>
-
-            <div class="setup">
-              <div id="bundle-card" class="step">
-                <h2>Reference</h2>
-                <label class="picker">
-                  <strong>Choose a bundle</strong>
-                  <small>The JSON file from Register</small>
-                  <input id="verify-bundle" type="file" accept="application/json,.json" />
-                </label>
+          <div class="workspace">
+            <div class="photo-column">
+              <!-- The same height before and after a comparison, so the photo never moves. -->
+              <div id="stage-bar" class="stage-bar">
                 <p id="bundle-status" class="status" role="status"></p>
-                <div id="reference" hidden>
-                  <p class="hint">The signature does not identify a person.</p>
-                  <details id="reference-details">
-                    <summary>Reference details</summary>
-                    <dl>
-                      <dt>Registration ID</dt>
-                      <dd><code id="reference-id"></code></dd>
-                      <dt>Public key fingerprint (SHA-256)</dt>
-                      <dd><code id="reference-key"></code></dd>
-                      <dt>Device-declared time (signed, not a trusted timestamp)</dt>
-                      <dd id="reference-time"></dd>
-                    </dl>
-                    <p class="hint">
-                      A valid signature shows the bundle is unchanged since the holder of
-                      this key signed it. Anyone can sign a bundle with their own key.
-                    </p>
-                  </details>
+                <p id="query-status" class="status" role="status" data-state="idle"></p>
+                <div aria-live="polite">
+                  <div id="verdict" class="finding" hidden>
+                    <h2 id="headline"></h2>
+                    <p id="verdict-detail"></p>
+                    <p id="coverage"></p>
+                  </div>
                 </div>
               </div>
 
-              <div class="step">
-                <h2 id="query-title">Photo to check</h2>
-                <label class="picker">
-                  <strong>Choose a photo</strong>
-                  <small>JPEG, PNG or still WebP, same framing as the reference</small>
-                  <input id="verify-photo" type="file" accept="image/jpeg,image/png,image/webp" disabled />
-                </label>
-                <p id="query-status" class="status" role="status" data-state="idle">Verify a bundle first.</p>
+              <div id="verify-stage" class="stage">
+                <div id="stage-empty" class="empty">
+                  <p id="stage-title" class="empty-title"></p>
+                  <p id="stage-message" class="hint"></p>
+                  <button id="stage-action" class="primary" type="button" hidden></button>
+                  <p id="stage-formats" class="hint"></p>
+                </div>
+                <div id="frame" class="frame" hidden>
+                  <canvas id="query-canvas" width="0" height="0" role="img" aria-label="Photo being checked"></canvas>
+                  <div id="regions" role="group" aria-label="Photo regions. Arrow keys move, Enter inspects."></div>
+                </div>
               </div>
             </div>
 
-            <div id="search" hidden>
-              <div aria-live="polite">
-                <p id="search-headline"></p>
-                <div id="search-notes" class="hint"></div>
-              </div>
-              <ul id="candidates"></ul>
-              <div id="candidate-actions" class="actions" hidden>
-                <button id="candidate-download" class="secondary" type="button">Download the selected bundle</button>
-                <button id="candidate-import" class="secondary" type="button">Use it as the imported bundle</button>
-              </div>
-            </div>
-          </details>
+            <div id="verify-rail" class="rail">
+              <div id="alerts" class="alerts" role="status" hidden></div>
 
-          <div id="result" hidden>
-            <div class="verdict">
-              <div class="finding" aria-live="polite">
-                <h2 id="headline"></h2>
-                <p id="verdict-detail"></p>
-              </div>
-              <div id="coverage-block" class="coverage">
-                <p id="coverage"></p>
+              <div id="result" hidden>
                 <label id="hatch-option"><input id="show-unassessable" type="checkbox" /> Show unassessable structure</label>
-              </div>
-            </div>
 
-            <div id="workspace" class="workspace">
-              <div class="viewer">
-                <div id="toolbar" class="toolbar">
+                <div id="toolbar">
                   <div class="segmented" role="group" aria-label="Overlay view">
                     <button id="view-structure" type="button" aria-pressed="true">Structure <span id="count-structure" class="count"></span></button>
                     <button id="view-color" type="button" aria-pressed="false">Color <span id="count-color" class="count"></span></button>
@@ -326,139 +289,199 @@
                     </details>
                   </div>
                 </div>
-                <div class="stage">
-                  <div id="frame" hidden>
-                    <canvas id="query-canvas" width="0" height="0" role="img" aria-label="Photo being checked"></canvas>
-                    <div id="regions" role="group" aria-label="Photo regions. Arrow keys move, Enter inspects."></div>
-                  </div>
+                <p id="stage-hint" class="hint">Select a region on the photo to inspect it.</p>
+
+                <div aria-live="polite">
+                  <aside id="inspector" aria-labelledby="region-phrase" hidden>
+                    <div class="inspector-head">
+                      <p id="region-title"></p>
+                      <button id="inspector-close" type="button">Close</button>
+                    </div>
+                    <h3 id="region-phrase"></h3>
+                    <p id="region-limit"></p>
+                    <details id="region-details">
+                      <summary>Measurements</summary>
+                      <div id="region-readings"></div>
+                      <dl id="region-values"></dl>
+                    </details>
+                  </aside>
                 </div>
-                <p id="stage-hint" class="hint">Select a region to inspect it.</p>
+
+                <details id="technical">
+                  <summary>Result details</summary>
+                  <p id="explanation" class="hint"></p>
+                  <p id="count-note" class="hint"></p>
+                  <p id="marks-note" class="hint">
+                    An outline marks a region above a threshold in the selected view, with
+                    stronger shading for larger measurements on a scale fixed for every
+                    photo. Unmarked does not mean unchanged. Regions are grid squares, not
+                    object outlines.
+                  </p>
+                  <p class="hint">A valid signature does not identify a person.</p>
+                  <dl id="global-values"></dl>
+                  <p id="global-note" class="hint"></p>
+                </details>
               </div>
 
-              <div class="side" aria-live="polite">
-                <aside id="inspector" aria-labelledby="region-phrase" hidden>
-                  <div class="inspector-head">
-                    <p id="region-title"></p>
-                    <button id="inspector-close" type="button">Close</button>
+              <!-- The reference in use. Its integrity and its timestamp are stated apart. -->
+              <section id="selected-reference" class="panel" aria-label="Reference in use" hidden>
+                <p id="compared-with"></p>
+                <p class="hint">Signature verified. Similarity is not proof of origin.</p>
+                <div aria-live="polite">
+                  <p id="record-timestamp" class="badge" data-state="unchecked"></p>
+                </div>
+              </section>
+
+              <!-- Open while choosing a reference, folded once the photo is compared. -->
+              <details id="reference-box" class="panel" open>
+                <summary id="reference-summary" hidden>Reference details</summary>
+                <h2>Reference</h2>
+                <div class="segmented" role="group" aria-label="Reference source">
+                  <button id="source-search" type="button" aria-pressed="true">Index search</button>
+                  <button id="source-bundle" type="button" aria-pressed="false">Bundle file</button>
+                </div>
+                <details id="source-details">
+                  <summary id="source-summary">What search sends</summary>
+                  <p id="source-note" class="hint"></p>
+                </details>
+
+                <div id="bundle-card">
+                  <input id="verify-bundle" type="file" accept="application/json,.json" hidden />
+                  <button id="bundle-choose" class="wide" type="button">Import a bundle</button>
+                </div>
+
+                <div id="search" hidden>
+                  <div aria-live="polite">
+                    <p id="search-headline"></p>
+                    <div id="search-notes" class="hint"></div>
                   </div>
-                  <h3 id="region-phrase"></h3>
-                  <p id="region-limit"></p>
-                  <details id="region-details">
-                    <summary>Measurements</summary>
-                    <div id="region-readings"></div>
-                    <dl id="region-values"></dl>
+                  <ul id="candidates"></ul>
+                  <details id="candidate-actions" hidden>
+                    <summary>Keep the selected reference</summary>
+                    <div class="actions">
+                      <button id="candidate-download" type="button">Download the selected bundle</button>
+                      <button id="candidate-import" type="button">Use it as the imported bundle</button>
+                    </div>
                   </details>
-                </aside>
-              </div>
-            </div>
+                </div>
+                <button id="search-again" class="wide primary" type="button" hidden>Search the index with this photo</button>
 
-            <details id="technical">
-              <summary>Result details</summary>
-              <p id="explanation" class="hint"></p>
-              <p id="count-note" class="hint"></p>
-              <p id="marks-note" class="hint">
-                An outline marks a region above a threshold in the selected view, with
-                stronger shading for larger measurements on a scale fixed for every
-                photo. Unmarked does not mean unchanged. Regions are grid squares, not
-                object outlines.
-              </p>
-              <p class="hint">A valid signature does not identify a person.</p>
-              <dl id="global-values"></dl>
-              <p id="global-note" class="hint"></p>
-            </details>
+                <section id="record" aria-label="Reference record" hidden>
+                  <details id="record-details">
+                    <summary>Timestamp, key and signature</summary>
+                    <p id="record-timestamp-note" class="hint"></p>
+                    <dl>
+                      <dt>Registration ID</dt>
+                      <dd><code id="record-id"></code></dd>
+                      <dt>Signature</dt>
+                      <dd id="record-signature"></dd>
+                      <dt>Signing key fingerprint (SHA-256)</dt>
+                      <dd><code id="record-key"></code></dd>
+                      <dt>Device-declared time (signed, not a trusted timestamp)</dt>
+                      <dd id="record-time"></dd>
+                    </dl>
+                    <p class="hint">
+                      A valid signature shows the record is unchanged since the holder of
+                      this key signed it. The key fingerprint identifies a key, not a
+                      person, and anyone can sign a record with their own key.
+                    </p>
+                  </details>
+                </section>
+              </details>
+
+              <input id="verify-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden disabled />
+              <button id="photo-replace" class="wide" type="button" hidden>Choose another photo</button>
+            </div>
           </div>
-
-          <section id="record" aria-labelledby="record-title" hidden>
-            <h2 id="record-title">Reference record</h2>
-            <div aria-live="polite">
-              <p id="record-timestamp" class="badge" data-state="unchecked"></p>
-              <p id="record-timestamp-note" class="hint"></p>
-            </div>
-            <dl>
-              <dt>Registration ID</dt>
-              <dd><code id="record-id"></code></dd>
-              <dt>Signature</dt>
-              <dd id="record-signature"></dd>
-              <dt>Signing key fingerprint (SHA-256)</dt>
-              <dd><code id="record-key"></code></dd>
-              <dt>Device-declared time (signed, not a trusted timestamp)</dt>
-              <dd id="record-time"></dd>
-            </dl>
-            <p class="hint">
-              A valid signature shows the record is unchanged since the holder of
-              this key signed it. The key fingerprint identifies a key, not a
-              person, and anyone can sign a record with their own key.
-            </p>
-          </section>
         </section>
 
-        <section id="screen-register" class="register" hidden>
-          <h1>Register a photo</h1>
-          <p class="lead">Sign its fingerprints on this device. Nothing is sent until you publish.</p>
-
-          <div class="step">
-            <label class="picker">
-              <strong>Choose a photo</strong>
-              <small>JPEG, PNG or still WebP</small>
-              <input id="register-photo" type="file" accept="image/jpeg,image/png,image/webp" />
-            </label>
-            <p id="register-status" class="status" role="status"></p>
+        <section id="screen-register" aria-labelledby="register-title" hidden>
+          <div class="screen-head">
+            <h1 id="register-title" tabindex="-1">Register a photo</h1>
+            <p class="purpose">Sign a reference for this photo. Nothing is sent until you publish.</p>
           </div>
 
-          <div id="registration" hidden>
-            <h2 id="registration-title">Created locally, not published</h2>
-            <p>Manifest integrity verified on this device.</p>
-            <div class="actions">
-              <button id="download" class="primary" type="button">Download bundle</button>
-              <button id="publish" class="secondary" type="button" disabled>Publish to index</button>
+          <div class="workspace">
+            <div class="photo-column">
+              <div class="stage-bar">
+                <p id="register-status" class="status" role="status"></p>
+              </div>
+              <div id="register-stage" class="stage">
+                <div id="register-empty" class="empty">
+                  <p id="register-empty-title" class="empty-title">Drop the photo to register</p>
+                  <p class="hint">Your photo stays on this device.</p>
+                  <button id="register-choose" class="primary" type="button">Choose a photo</button>
+                  <p class="hint">JPEG, PNG or still WebP</p>
+                </div>
+                <div id="register-frame" class="frame" hidden>
+                  <canvas id="register-canvas" width="0" height="0" role="img" aria-label="Photo being registered"></canvas>
+                </div>
+              </div>
             </div>
-            <p id="publish-status" class="status" role="status"></p>
-            <dl id="receipt" hidden></dl>
-            <p class="hint">
-              The bundle can be downloaded until another photo is chosen. A registration
-              that is published but not yet acknowledged is kept in this browser only to
-              be sent again. Publishing sends the signed manifest, never the photo.
-              Others can find it, and fingerprints can reveal information about the photo.
-            </p>
-            <details>
-              <summary>Registration details</summary>
-              <dl>
-                <dt>Registration ID</dt>
-                <dd><code id="registration-id"></code></dd>
-                <dt>Public key fingerprint (SHA-256)</dt>
-                <dd><code id="registration-key"></code></dd>
-                <dt>Device-declared time (signed, not a trusted timestamp)</dt>
-                <dd id="registration-time"></dd>
-                <dt>Photo file (not included in the bundle)</dt>
-                <dd id="registration-file"></dd>
-              </dl>
-              <p class="hint">
-                The manifest holds fingerprints of 64 regions, the signature, the public
-                key and the declared time. The file name and private key are never sent.
-                After publishing, the server asks OpenTimestamps calendars to stamp the
-                registration ID.
-              </p>
-            </details>
-          </div>
 
-          <div id="pending" hidden>
-            <h2 id="pending-title">Waiting to be published</h2>
-            <p id="pending-note" class="hint"></p>
-            <ul id="pending-list"></ul>
-            <div class="actions">
-              <button id="pending-send" class="secondary" type="button">Send now</button>
+            <div id="register-rail" class="rail">
+              <div id="registration" class="panel" hidden>
+                <h2 id="registration-title">Created locally, not published</h2>
+                <p class="hint">Manifest integrity verified on this device.</p>
+                <div class="actions stacked">
+                  <button id="publish" class="primary" type="button" disabled>Publish to index</button>
+                  <button id="download" type="button">Download bundle</button>
+                </div>
+                <p id="publish-status" class="status" role="status"></p>
+                <dl id="receipt" hidden></dl>
+                <p class="hint">
+                  Publishing sends the signed manifest, never the photo. Others can find
+                  it, and fingerprints can reveal information about the photo.
+                </p>
+                <details>
+                  <summary>Registration details</summary>
+                  <dl>
+                    <dt>Registration ID</dt>
+                    <dd><code id="registration-id"></code></dd>
+                    <dt>Public key fingerprint (SHA-256)</dt>
+                    <dd><code id="registration-key"></code></dd>
+                    <dt>Device-declared time (signed, not a trusted timestamp)</dt>
+                    <dd id="registration-time"></dd>
+                    <dt>Photo file (not included in the bundle)</dt>
+                    <dd id="registration-file"></dd>
+                  </dl>
+                  <p class="hint">
+                    The manifest holds fingerprints of 64 regions, the signature, the public
+                    key and the declared time. The file name and private key are never sent.
+                    After publishing, the server asks OpenTimestamps calendars to stamp the
+                    registration ID.
+                  </p>
+                  <p class="hint">
+                    The bundle can be downloaded until another photo is chosen. A
+                    registration that is published but not yet acknowledged is kept in this
+                    browser only to be sent again.
+                  </p>
+                </details>
+              </div>
+
+              <input id="register-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden />
+              <button id="register-replace" class="wide" type="button" hidden>Choose another photo</button>
+
+              <div id="pending" class="panel" hidden>
+                <h2 id="pending-title">Waiting to be published</h2>
+                <p id="pending-note" class="hint"></p>
+                <ul id="pending-list"></ul>
+                <div class="actions">
+                  <button id="pending-send" type="button">Send now</button>
+                </div>
+                <p id="pending-status" class="status" role="status"></p>
+              </div>
+
+              <div id="key-panel" class="panel">
+                <h2 id="key-title">Preparing the signing key...</h2>
+                <p id="key-warning" class="hint" role="status" hidden></p>
+                <details>
+                  <summary>Signing key details</summary>
+                  <p id="key-note" class="hint"></p>
+                  <p><code id="key-id"></code></p>
+                </details>
+              </div>
             </div>
-            <p id="pending-status" class="status" role="status"></p>
-          </div>
-
-          <div id="key-panel">
-            <h2 id="key-title">Preparing the signing key...</h2>
-            <p id="key-warning" class="hint" role="status" hidden></p>
-            <details>
-              <summary>Signing key details</summary>
-              <p id="key-note" class="hint"></p>
-              <p><code id="key-id"></code></p>
-            </details>
           </div>
         </section>
       </main>
@@ -6332,6 +6355,45 @@
 			}
 		};
 	}
+	// src/web/drop-target.ts
+	function bindDrop(zone, page, receive, highlight) {
+		/** Null for drags of text or links, which are left to the browser. */
+		const transferOf = (event) => {
+			const { dataTransfer } = event;
+			return dataTransfer?.types.includes("Files") ? dataTransfer : null;
+		};
+		const over = (event) => {
+			const transfer = transferOf(event);
+			if (!transfer) return;
+			event.preventDefault();
+			transfer.dropEffect = "copy";
+			highlight(true);
+		};
+		zone.addEventListener("dragenter", over);
+		zone.addEventListener("dragover", over);
+		zone.addEventListener("dragleave", (event) => {
+			const next = event.relatedTarget;
+			if (next && zone.contains?.(next)) return;
+			highlight(false);
+		});
+		zone.addEventListener("drop", (event) => {
+			const transfer = transferOf(event);
+			if (!transfer) return;
+			event.preventDefault();
+			highlight(false);
+			const file = transfer.files[0];
+			if (file) receive(file);
+		});
+		page.addEventListener("dragover", (event) => {
+			const transfer = transferOf(event);
+			if (!transfer || event.defaultPrevented) return;
+			event.preventDefault();
+			transfer.dropEffect = "none";
+		});
+		page.addEventListener("drop", (event) => {
+			if (transferOf(event)) event.preventDefault();
+		});
+	}
 	// src/web/hold-button.ts
 	var HOLD_KEYS = [" ", "Enter"];
 	function bindHold(control, page, hold, release) {
@@ -9429,21 +9491,6 @@
 			]]]
 		}
 	];
-	/** The contract's computeFingerprint operation on encoded JPEG, PNG or still WebP bytes. */
-	var computeFingerprint = async (input) => {
-		const profile = validateProfile(input?.profile);
-		if (!profile.ok) return profile;
-		const decoded = await decodeImage(input.image);
-		if (!decoded.ok) return decoded;
-		try {
-			return fingerprintImage({
-				image: decoded.value.image,
-				profile: profile.value
-			});
-		} catch {
-			return failure("invalid_image", "The image could not be processed. It may be too large for this device.");
-		}
-	};
 	/** Decodes to upright sRGB RGBA. The media type hint is ignored in favor of the bytes. */
 	async function decodeImage(source) {
 		const bytes = source?.bytes;
@@ -9666,16 +9713,30 @@
 	function describeSearch({ candidates, rejected, truncated }, cutoff) {
 		const count = candidates.length;
 		const notes = [];
+		/** Shown up front: the list is not everything the index may hold. */
+		const warnings = [];
 		if (count === 0) notes.push(`No reference within ${cutoff} bits of global distance could be used. This does not show that the photo was never registered. An imported bundle can still be compared.`);
-		else notes.push("Each candidate passed the signature and integrity checks on this device. That does not make it the right reference: anyone can register a photo. Choose one to compare.");
-		if (truncated) notes.push("The server reports more eligible records than it returned, so some are missing here.");
+		else if (count === 1) notes.push("One returned reference passed the signature and integrity checks on this device, so it is selected. That does not make it the right or original reference: anyone can register a photo.");
+		else notes.push("Anyone can register a photo: passing the local checks does not make a candidate the right one.", "Bit agreement compares the global hashes only. It is not a confidence score or the share of the photo left unchanged.");
+		if (truncated) warnings.push("The server reports more eligible records than it returned, so some are missing here.");
 		if (rejected.length > 0) {
 			const reasons = [...new Set(rejected)].join(" ");
-			notes.push(`Records from the server rejected by local checks: ${rejected.length}. ${reasons}`);
+			warnings.push(`Records from the server rejected by local checks: ${rejected.length}. ${reasons}`);
 		}
 		return {
 			headline: count === 0 ? "No match found" : `${count} candidate ${count === 1 ? "reference" : "references"}`,
-			notes
+			notes,
+			warnings
+		};
+	}
+	/** One row of the candidate list. position counts from zero in distance order. */
+	function describeCandidate({ bundle, globalDistance }, position) {
+		const { registrationId, payload } = bundle.reference.manifest;
+		return {
+			name: `Reference ${position + 1}`,
+			shortId: registrationId.slice(0, 12),
+			agreement: `${64 - globalDistance} of 64 global hash bits agree`,
+			claimed: payload.claimedAt ? `Claimed time (device-declared, not verified): ${payload.claimedAt}` : "Claimed time: not declared"
 		};
 	}
 	// src/web/key-store.ts
@@ -10007,7 +10068,7 @@
 		receipt: null,
 		error: null
 	};
-	function createRegisterFlow({ fingerprint, loadKey, now, show, submit, showPublication }) {
+	function createRegisterFlow({ fingerprint, loadKey, now, show, showPreview, submit, showPublication }) {
 		let latest = 0;
 		let registration = null;
 		let publication = NOT_PUBLISHED;
@@ -10024,12 +10085,15 @@
 			});
 			registration = null;
 			update(NOT_PUBLISHED);
+			showPreview?.(null);
 			show({
 				status: "working",
 				message: "Fingerprinting the photo on this device..."
 			});
 			try {
-				const fingerprints = await fingerprint(new Uint8Array(await file.arrayBuffer()));
+				const fingerprints = await fingerprint(new Uint8Array(await file.arrayBuffer()), (image) => {
+					if (!stale()) showPreview?.(image);
+				});
 				if (stale()) return;
 				if (!fingerprints.ok) return fail(fingerprints.error.message);
 				show({
@@ -10242,10 +10306,26 @@
 		};
 	}
 	/**
-	* One verdict and one count: the regions above any threshold, each counted once.
+	* The regions the active view outlines. The verdict covers every signal, so a
+	* view that shows fewer also says how many are flagged in all.
+	*/
+	function describeViewCount(inspection, mode) {
+		const counts = modeCounts(inspection);
+		const total = inspection.regions.length;
+		const count = counts[mode];
+		const signal = {
+			structure: "structure",
+			color: "color",
+			combined: "structure or color"
+		}[mode];
+		const shown = count === null ? "Structure could not be assessed in any region" : `${count} of ${total} ${plural(total)} ${total === 1 ? "differs" : "differ"} from the reference in ${signal}`;
+		return counts.combined > (count ?? 0) ? `${shown}. ${counts.combined} flagged in all: see Combined` : shown;
+	}
+	/**
+	* One verdict, which does not depend on the view, and the count for one view.
 	* The count is not a share of pixels or a confidence.
 	*/
-	function summarizeResult(inspection) {
+	function summarizeResult(inspection, mode = "combined") {
 		const counts = regionCounts(inspection);
 		if (inspection.fingerprintsEqual) return summarizeMatch(counts);
 		const { total, structureUnavailable: flat } = counts;
@@ -10255,7 +10335,7 @@
 		if (both > 0) notes.push(`${both} ${plural(both)} in both ${both === 1 ? "is" : "are"} flagged once.`);
 		return {
 			...HEADLINES[inspection.status],
-			detail: `${modeCounts(inspection).combined} of ${total} ${plural(total)} flagged relative to the reference`,
+			detail: describeViewCount(inspection, mode),
 			/** Always visible when evidence is missing, so it is not read as no change. */
 			coverage: flat === 0 ? "" : flat === total ? "Structure not assessable in any region" : `Structure not assessable in ${flat} of ${total} regions`,
 			note: notes.join(" ")
@@ -10366,6 +10446,43 @@
 			}
 		};
 	}
+	// src/web/stage-view.ts
+	var PHOTO_FORMATS = "JPEG, PNG or still WebP, same framing as the reference";
+	function describeEmptyStage(status, source, { canSearch }) {
+		const photo = {
+			action: "photo",
+			actionLabel: "Choose a photo",
+			formats: PHOTO_FORMATS
+		};
+		const local = "Your photo stays on this device.";
+		switch (status) {
+			case "locked": return {
+				title: "Start with a reference bundle",
+				message: canSearch ? "Import the bundle (JSON) saved when the photo was registered. Then choose the copy to check." : "This standalone file has no network access, so it cannot search an index. Import the bundle (JSON) saved when the photo was registered, then choose the copy to check.",
+				action: "bundle",
+				actionLabel: "Import a bundle",
+				formats: ""
+			};
+			case "working":
+			case "searching": return {
+				title: "Reading the photo...",
+				message: "",
+				action: null,
+				actionLabel: "",
+				formats: ""
+			};
+			case "error": return {
+				...photo,
+				title: "No photo to show",
+				message: "Choose another file."
+			};
+			default: return {
+				...photo,
+				title: source === "search" ? "Drop a photo to check" : "Drop the copy to check",
+				message: local
+			};
+		}
+	}
 	/** Only the global hash and the configuration leave the device. */
 	function searchQueryFor({ profile, globalHash }) {
 		return {
@@ -10437,24 +10554,46 @@
 		].includes(key));
 	}
 	// src/web/verify-flow.ts
+	/** Starts on the index search when there is a server, otherwise on bundle import. */
 	function createVerifyFlow(ports) {
 		const { readPhoto, showBundle, showQuery, search, showSource, showSearch, showRecord } = ports;
 		let latestBundle = 0;
 		let latestQuery = 0;
-		let source = "bundle";
+		let source = search ? "search" : "bundle";
 		let imported = null;
-		let found = null;
+		/** The photo on screen; null while none has been read. */
+		let photo = null;
+		let results = null;
 		let shownRecord = null;
+		/** Shows the starting state. Nothing is read or sent. */
+		function start() {
+			showSource(source);
+			showSearch(null);
+			rest();
+		}
+		function report(state) {
+			showQuery(photo ? {
+				...state,
+				image: photo.image
+			} : state);
+		}
+		/** What the screen shows when nothing is in progress. */
+		function rest() {
+			if (source === "search") return report({ status: "search-ready" });
+			if (!imported) return report({ status: "locked" });
+			if (photo) return compare(photo, imported.reference);
+			report({ status: "ready" });
+		}
 		/** Choosing the same candidate again shows it again, which retries its timestamp check. */
 		function updateRecord(force = false) {
-			const record = source === "bundle" ? imported : (found && find(found.results, found.results.selected)?.bundle) ?? null;
+			const record = source === "bundle" ? imported : (results && find(results, results.selected)?.bundle) ?? null;
 			if (record === shownRecord && !force) return;
 			shownRecord = record;
 			showRecord(record);
 		}
 		/** Invalidates any request in progress and everything found by an earlier one. */
 		function discardSearch() {
-			found = null;
+			results = null;
 			showSearch(null);
 			updateRecord();
 			return ++latestQuery;
@@ -10465,7 +10604,7 @@
 			discardSearch();
 			showSource(source);
 			updateRecord();
-			showQuery({ status: source === "search" ? "search-ready" : imported ? "ready" : "locked" });
+			rest();
 		}
 		async function selectBundle(file) {
 			if (source !== "bundle") return;
@@ -10473,7 +10612,7 @@
 			discardSearch();
 			imported = null;
 			updateRecord();
-			showQuery({ status: "locked" });
+			report({ status: "locked" });
 			showBundle({ status: "working" });
 			try {
 				if (file.size > 262144) throw new Error("The bundle file is too large.");
@@ -10489,7 +10628,7 @@
 					bundle: verified.value
 				});
 				updateRecord();
-				if (source === "bundle") showQuery({ status: "ready" });
+				if (source === "bundle") rest();
 			} catch (error) {
 				if (selection === latestBundle) showBundle({
 					status: "error",
@@ -10502,17 +10641,19 @@
 			const verified = imported?.reference;
 			if (!verified) return;
 			const selection = ++latestQuery;
-			showQuery({ status: "working" });
+			photo = null;
+			report({ status: "working" });
 			try {
-				const photo = await readPhoto(new Uint8Array(await file.arrayBuffer()));
+				const read = await readPhoto(new Uint8Array(await file.arrayBuffer()));
 				if (selection !== latestQuery) return;
-				if (!photo.ok) return showQuery({
+				if (!read.ok) return report({
 					status: "error",
-					message: photo.error.message
+					message: read.error.message
 				});
-				compare(photo.value, verified);
+				photo = read.value;
+				compare(photo, verified);
 			} catch (error) {
-				if (selection === latestQuery) showQuery({
+				if (selection === latestQuery) report({
 					status: "error",
 					message: describe(error)
 				});
@@ -10521,63 +10662,75 @@
 		async function searchPhoto(file) {
 			if (!search) return;
 			const selection = discardSearch();
-			const stale = () => selection !== latestQuery;
-			showQuery({ status: "searching" });
+			photo = null;
+			report({ status: "searching" });
 			try {
-				const photo = await readPhoto(new Uint8Array(await file.arrayBuffer()));
-				if (stale()) return;
-				if (!photo.ok) return showQuery({
+				const read = await readPhoto(new Uint8Array(await file.arrayBuffer()));
+				if (selection !== latestQuery) return;
+				if (!read.ok) return report({
 					status: "error",
-					message: photo.error.message
+					message: read.error.message
 				});
-				const response = await search(searchQueryFor(photo.value.fingerprints));
-				if (stale()) return;
-				if (!response.ok) {
-					const message = `Search failed, so there is no result either way. ${response.error.message}`;
-					return showQuery({
-						status: "error",
-						message
-					});
-				}
-				const checked = await checkCandidates(response.value.candidates, photo.value.fingerprints);
-				if (stale()) return;
-				const results = {
-					...checked,
-					truncated: response.value.truncated,
-					selected: null
-				};
-				found = {
-					photo: photo.value,
-					results
-				};
-				showSearch(results);
-				showQuery({ status: "searched" });
+				photo = read.value;
+				report({ status: "searching" });
+				await findReferences(photo, selection);
 			} catch (error) {
-				if (!stale()) showQuery({
+				if (selection === latestQuery) report({
 					status: "error",
 					message: describe(error)
 				});
 			}
 		}
+		/** Searches with the photo already on screen, only on request. */
+		async function searchCurrent() {
+			if (source !== "search" || !photo) return;
+			const selection = discardSearch();
+			report({ status: "searching" });
+			try {
+				await findReferences(photo, selection);
+			} catch (error) {
+				if (selection === latestQuery) report({
+					status: "error",
+					message: describe(error)
+				});
+			}
+		}
+		async function findReferences(query, selection) {
+			if (!search) return;
+			const response = await search(searchQueryFor(query.fingerprints));
+			if (selection !== latestQuery) return;
+			if (!response.ok) return report({
+				status: "error",
+				message: `Search failed, so there is no result either way. ${response.error.message}`
+			});
+			const checked = await checkCandidates(response.value.candidates, query.fingerprints);
+			if (selection !== latestQuery) return;
+			results = {
+				...checked,
+				truncated: response.value.truncated,
+				selected: null
+			};
+			const [only, ...others] = checked.candidates;
+			if (only && others.length === 0) return selectCandidate(only.bundle.reference.manifest.registrationId);
+			showSearch(results);
+			report({ status: "searched" });
+		}
 		/** Compares the photo already read with the chosen candidate. */
 		function selectCandidate(registrationId) {
-			if (!found) return;
-			const candidate = find(found.results, registrationId);
+			if (!results || !photo) return;
+			const candidate = find(results, registrationId);
 			if (!candidate) return;
-			found = {
-				photo: found.photo,
-				results: {
-					...found.results,
-					selected: registrationId
-				}
+			results = {
+				...results,
+				selected: registrationId
 			};
-			showSearch(found.results);
+			showSearch(results);
 			updateRecord(true);
-			compare(found.photo, candidate.bundle.reference);
+			compare(photo, candidate.bundle.reference);
 		}
 		/** Loads the chosen candidate as if its downloaded bundle had been imported. */
 		async function importCandidate() {
-			const selected = found && find(found.results, found.results.selected);
+			const selected = results && find(results, results.selected);
 			if (!selected) return;
 			const bytes = new TextEncoder().encode(selected.bundleText);
 			imported = null;
@@ -10588,26 +10741,28 @@
 				arrayBuffer: async () => bytes.buffer
 			});
 		}
-		function compare(photo, verified) {
+		function compare(query, verified) {
 			const inspected = inspectRegions({
-				query: photo.fingerprints,
+				query: query.fingerprints,
 				reference: verified,
 				policy: APP_POLICY
 			});
-			if (!inspected.ok) return showQuery({
+			if (!inspected.ok) return report({
 				status: "error",
 				message: inspected.error.message
 			});
 			showQuery({
 				status: "compared",
 				result: inspected.value,
-				image: photo.image
+				image: query.image
 			});
 		}
 		return {
+			start,
 			setSource,
 			selectBundle,
 			selectPhoto,
+			searchCurrent,
 			selectCandidate,
 			importCandidate
 		};
@@ -10633,9 +10788,16 @@
 	var holdButton = element("overlay-hold", HTMLButtonElement);
 	var hatchToggle = element("show-unassessable", HTMLInputElement);
 	var viewOptions = element("view-options", HTMLDetailsElement);
-	var setup = element("setup", HTMLDetailsElement);
-	/** The timestamp state on screen, named on the closed setup when it is an error. */
+	var searchAgain = element("search-again", HTMLButtonElement);
+	var bundleChoose = element("bundle-choose", HTMLButtonElement);
+	var photoReplace = element("photo-replace", HTMLButtonElement);
+	var referenceBox = element("reference-box", HTMLDetailsElement);
+	/** The timestamp state on screen, listed with the alerts when it is an error. */
 	var recordTimestampState = null;
+	var shownSource = "bundle";
+	var shownStatus = "locked";
+	/** The photo drawn on the Check stage, so it is not redrawn for every state. */
+	var stagedImage = null;
 	var regionView = createRegionView(showRegions);
 	/** One button per region of the inspection on screen, in row-major order. */
 	var cells = [];
@@ -10650,16 +10812,19 @@
 	/** Only the latest timestamp check may paint the record detail. */
 	var latestRecordCheck = 0;
 	var register = createRegisterFlow({
-		fingerprint: async (bytes) => {
-			await paintStatus();
-			return computeFingerprint({
-				image: { bytes },
-				profile: APP_PROFILE
-			});
+		fingerprint: async (bytes, preview) => {
+			const read = await readPhoto(bytes);
+			if (!read.ok) return read;
+			preview(read.value.image);
+			return {
+				ok: true,
+				value: read.value.fingerprints
+			};
 		},
 		loadKey,
 		now: () => /* @__PURE__ */ new Date(),
 		show: showRegistration,
+		showPreview,
 		submit: index ? publishThroughQueue : null,
 		showPublication
 	});
@@ -10681,24 +10846,7 @@
 		return created;
 	}) : null;
 	var verify = createVerifyFlow({
-		readPhoto: async (bytes) => {
-			await paintStatus();
-			const decoded = await decodeImage({ bytes });
-			if (!decoded.ok) return decoded;
-			const { image } = decoded.value;
-			const fingerprints = fingerprintImage({
-				image,
-				profile: APP_PROFILE
-			});
-			if (!fingerprints.ok) return fingerprints;
-			return {
-				ok: true,
-				value: {
-					image,
-					fingerprints: fingerprints.value
-				}
-			};
-		},
+		readPhoto,
 		showBundle,
 		showQuery,
 		search: index ? index.search : null,
@@ -10706,15 +10854,20 @@
 		showSearch,
 		showRecord
 	});
-	for (const screen of SCREENS) byId(`tab-${screen}`).addEventListener("click", () => {
-		for (const other of SCREENS) {
-			byId(`screen-${other}`).hidden = other !== screen;
-			byId(`tab-${other}`).setAttribute("aria-current", other === screen ? "page" : "false");
-		}
-	});
+	for (const screen of SCREENS) byId(`tab-${screen}`).addEventListener("click", () => showScreen(screen));
 	onPick(registerPhoto, register.select);
 	onPick(bundlePicker, verify.selectBundle);
 	onPick(queryPicker, verify.selectPhoto);
+	byId("stage-action").addEventListener("click", () => {
+		(byId("stage-action").dataset["action"] === "bundle" ? bundlePicker : queryPicker).click();
+	});
+	bundleChoose.addEventListener("click", () => bundlePicker.click());
+	photoReplace.addEventListener("click", () => queryPicker.click());
+	byId("register-choose").addEventListener("click", () => registerPhoto.click());
+	byId("register-replace").addEventListener("click", () => registerPhoto.click());
+	searchAgain.addEventListener("click", () => void verify.searchCurrent());
+	bindDrop(byId("verify-stage"), window, dropOnVerify, highlight("verify-stage"));
+	bindDrop(byId("register-stage"), window, (file) => void register.select(file), highlight("register-stage"));
 	byId("download").addEventListener("click", download);
 	byId("publish").addEventListener("click", () => void register.publish());
 	byId("pending-send").addEventListener("click", () => void queue?.then((pending) => pending.retryAll()));
@@ -10734,16 +10887,73 @@
 		viewOptions.open = false;
 		viewOptions.querySelector("summary")?.focus();
 	});
-	document.addEventListener("pointerdown", ({ target }) => {
-		if (target instanceof Node && !viewOptions.contains(target)) viewOptions.open = false;
-	});
 	if (!index) {
 		element("source-search", HTMLButtonElement).disabled = true;
-		byId("source-note").textContent = OFFLINE_NOTE;
-		byId("source-note").hidden = false;
+		byId("download").classList.add("primary");
+		byId("publish").classList.remove("primary");
 	}
+	if (!standalone) addIcon();
+	verify.start();
 	showPublication(NOT_PUBLISHED);
 	showKey();
+	/** The brand ring, inline so that no file is requested. */
+	function addIcon() {
+		const svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"5.5\" fill=\"none\" stroke=\"#45dccd\" stroke-width=\"3\"/></svg>";
+		const link = document.createElement("link");
+		link.rel = "icon";
+		link.href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+		document.head.append(link);
+	}
+	/** Each screen names itself in its heading and offers only the way to the other. */
+	function showScreen(screen) {
+		for (const other of SCREENS) {
+			byId(`screen-${other}`).hidden = other !== screen;
+			byId(`tab-${other}`).hidden = other === screen;
+		}
+		document.title = screen === "verify" ? "ogproof - check a photo" : "ogproof - register a photo";
+		byId(screen === "verify" ? "verify-title" : "register-title").focus();
+	}
+	function dropOnVerify(file) {
+		if (file.type === "application/json" || file.name.toLowerCase().endsWith(".json")) {
+			verify.setSource("bundle");
+			verify.selectBundle(file);
+		} else if (queryPicker.disabled) setStatus("query-status", "error", "Import a reference bundle before choosing a photo.");
+		else verify.selectPhoto(file);
+	}
+	function highlight(id) {
+		return (active) => {
+			byId(id).dataset["dragging"] = String(active);
+		};
+	}
+	/** Decodes and fingerprints on this device; both screens show the same pixels they measure. */
+	async function readPhoto(bytes) {
+		await paintStatus();
+		const decoded = await decodeImage({ bytes });
+		if (!decoded.ok) return decoded;
+		const { image } = decoded.value;
+		try {
+			const fingerprints = fingerprintImage({
+				image,
+				profile: APP_PROFILE
+			});
+			if (!fingerprints.ok) return fingerprints;
+			return {
+				ok: true,
+				value: {
+					image,
+					fingerprints: fingerprints.value
+				}
+			};
+		} catch {
+			return {
+				ok: false,
+				error: {
+					code: "invalid_image",
+					message: "The image could not be processed. It may be too large for this device."
+				}
+			};
+		}
+	}
 	function onPick(input, handle) {
 		input.addEventListener("change", () => {
 			const file = input.files?.[0];
@@ -10769,8 +10979,26 @@
 			show("error", "Signing key unavailable", `${error instanceof Error ? error.message : "Unknown error."} Choosing a photo tries again.`, "", "");
 		}
 	}
+	/** The photo being registered, shown from memory only. */
+	function showPreview(image) {
+		const target = element("register-canvas", HTMLCanvasElement);
+		try {
+			paintPhoto(byId("register-frame"), target, image);
+		} catch (error) {
+			console.error(error);
+			paintPhoto(byId("register-frame"), target, null);
+		}
+		const shown = !byId("register-frame").hidden;
+		if (shown && byId("register-empty").contains(document.activeElement)) byId("register-title").focus();
+		byId("register-empty").hidden = shown;
+		byId("register-replace").hidden = !shown;
+	}
 	function showRegistration(state) {
 		byId("registration").hidden = state.status !== "created";
+		const working = state.status === "working";
+		byId("register-empty-title").textContent = working ? "Reading the photo..." : "Drop the photo to register";
+		if (working && document.activeElement === byId("register-choose")) byId("register-title").focus({ preventScroll: true });
+		byId("register-choose").hidden = working;
 		if (state.status !== "created") {
 			for (const id of [
 				"registration-id",
@@ -10846,6 +11074,7 @@
 		const button = element("publish", HTMLButtonElement);
 		button.textContent = view.button;
 		button.disabled = view.disabled;
+		button.classList.toggle("primary", index !== null && !view.receipt);
 		setStatus("publish-status", view.tone, view.message);
 		byId("receipt").hidden = !view.receipt;
 		showTerms("receipt", view.receipt ?? []);
@@ -10878,10 +11107,13 @@
 		});
 	}
 	function showSource(source) {
+		shownSource = source;
 		for (const each of ["bundle", "search"]) byId(`source-${each}`).setAttribute("aria-pressed", String(each === source));
 		byId("bundle-card").hidden = source !== "bundle";
-		byId("source-note").hidden = source !== "search";
-		byId("query-title").textContent = source === "bundle" ? "Photo to check" : "Photo to search for";
+		setStatus("bundle-status", "idle", "");
+		byId("source-details").hidden = index !== null && source !== "search";
+		byId("source-summary").textContent = index ? "What search sends" : "Why index search is off";
+		byId("source-note").textContent = index ? "Searching sends only the photo's global hash and the processing settings to the index server." : OFFLINE_NOTE;
 	}
 	function showSearch(state) {
 		const list = byId("candidates");
@@ -10891,30 +11123,64 @@
 		byId("candidate-actions").hidden = !state?.selected;
 		const summary = state && describeSearch(state, 16);
 		byId("search-headline").textContent = summary?.headline ?? "";
-		byId("search-notes").replaceChildren(...(summary?.notes ?? []).map((note) => {
-			const paragraph = document.createElement("p");
-			paragraph.textContent = note;
-			return paragraph;
-		}));
-		for (const button of list.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset["id"] === state?.selected));
+		byId("search-notes").replaceChildren(...paragraphs(summary?.notes ?? []));
+		showCandidateList();
+		showAlerts();
 	}
-	function createCandidate({ bundle, globalDistance }) {
+	/** Marks the selection, and names on the folded box what opening it offers. */
+	function showCandidateList() {
+		const selected = shownSearch?.selected ?? null;
+		const count = shownSearch?.candidates.length ?? 0;
+		for (const button of byId("candidates").querySelectorAll(".candidate")) {
+			const chosen = button.dataset["id"] === selected;
+			button.setAttribute("aria-pressed", String(chosen));
+			button.querySelector(".candidate-state").textContent = chosen ? "Selected" : "Compare";
+		}
+		byId("reference-summary").textContent = count > 1 ? `Change reference (${count} found) and details` : "Reference details and source";
+	}
+	/** Folds the choice away once a photo is compared, and keeps it open until then. */
+	function foldReference(folded) {
+		const summary = byId("reference-summary");
+		summary.hidden = !folded;
+		const hadFocus = folded && referenceBox.contains(document.activeElement);
+		referenceBox.open = !folded;
+		if (hadFocus) summary.focus({ preventScroll: true });
+	}
+	/** What limits the answer stays at the top of the rail, above the result. */
+	function showAlerts() {
+		const alerts = [...shownSearch ? describeSearch(shownSearch, 16).warnings : [], ...recordTimestampState === "error" ? ["Reference timestamp error. See Reference details."] : []];
+		const region = byId("alerts");
+		region.hidden = alerts.length === 0;
+		if (region.textContent !== alerts.join("")) region.replaceChildren(...paragraphs(alerts));
+	}
+	function paragraphs(texts) {
+		return texts.map((text) => {
+			const paragraph = document.createElement("p");
+			paragraph.textContent = text;
+			return paragraph;
+		});
+	}
+	function createCandidate(candidate, position) {
+		const { bundle, globalDistance } = candidate;
 		const { registrationId, payload } = bundle.reference.manifest;
+		const view = describeCandidate(candidate, position);
 		const item = document.createElement("li");
-		const summary = document.createElement("p");
-		summary.id = `candidate-${registrationId}`;
-		summary.textContent = `Reference ${registrationId.slice(0, 12)}: ${globalDistance} of 64 bits global distance, integrity verified`;
 		const button = document.createElement("button");
 		button.type = "button";
-		button.className = "secondary";
+		button.className = "candidate";
 		button.dataset["id"] = registrationId;
-		button.textContent = "Compare";
-		button.setAttribute("aria-describedby", summary.id);
+		const span = (className, text) => {
+			const part = document.createElement("span");
+			part.className = className;
+			part.textContent = text;
+			return part;
+		};
+		button.append(span("candidate-name", `${view.name} · ${view.shortId}`), span("candidate-state", "Compare"), span("", view.agreement), span("hint", view.claimed));
 		button.addEventListener("click", () => verify.selectCandidate(registrationId));
 		const details = document.createElement("details");
 		details.open = bundle.timestamp.status === "error";
 		const toggle = document.createElement("summary");
-		toggle.textContent = "Technical info";
+		toggle.textContent = "Key and integrity";
 		const terms = document.createElement("dl");
 		terms.append(...termNodes([
 			["Registration ID", registrationId],
@@ -10924,18 +11190,24 @@
 			["Device-declared time (signed, not a trusted timestamp)", payload.claimedAt ?? "Not declared"]
 		]));
 		details.append(toggle, terms);
-		item.append(summary, button, details);
+		item.append(button, details);
 		return item;
 	}
 	/** Each showing checks the timestamp again, so a failed or pending check can be retried. */
 	function showRecord(record) {
 		const check = ++latestRecordCheck;
 		byId("record").hidden = !record;
+		byId("selected-reference").hidden = !record;
+		element("record-details", HTMLDetailsElement).open = false;
 		if (!record) {
 			recordTimestampState = null;
-			return;
+			return showAlerts();
 		}
 		const { registrationId, payload } = record.reference.manifest;
+		const position = shownSearch?.candidates.findIndex(({ bundle }) => bundle === record) ?? -1;
+		const chosen = shownSearch?.candidates[position];
+		const name = chosen ? describeCandidate(chosen, position).name : "Imported bundle";
+		byId("compared-with").textContent = `${name} · ${registrationId.slice(0, 12)}`;
 		byId("record-id").textContent = registrationId;
 		byId("record-signature").textContent = "Valid. The ML-DSA-44 signature, Merkle root and registration ID were checked on this device.";
 		byId("record-key").textContent = keyFingerprint(payload.publicKey);
@@ -10970,75 +11242,79 @@
 		badge.textContent = label;
 		byId("record-timestamp-note").textContent = note;
 		recordTimestampState = state;
-		if (!setup.open) labelClosedSetup();
+		if (state === "error") {
+			referenceBox.open = true;
+			element("record-details", HTMLDetailsElement).open = true;
+		}
+		showAlerts();
 	}
 	function showBundle(state) {
-		byId("reference").hidden = state.status !== "verified";
-		if (state.status === "error") openSetup();
+		bundleChoose.textContent = state.status === "verified" ? "Replace the bundle" : "Import a bundle";
 		if (state.status === "working") return setStatus("bundle-status", "working", "Verifying the bundle...");
 		if (state.status === "error") return setStatus("bundle-status", "error", `Bundle rejected. ${state.message}`);
-		const { registrationId, payload } = state.bundle.reference.manifest;
-		byId("reference-id").textContent = registrationId;
-		byId("reference-key").textContent = keyFingerprint(payload.publicKey);
-		byId("reference-time").textContent = payload.claimedAt ?? "Not declared";
-		element("reference-details", HTMLDetailsElement).open = state.bundle.timestamp.status === "error";
-		setStatus("bundle-status", "done", "Manifest integrity verified on this device.");
+		setStatus("bundle-status", "idle", "");
 	}
 	function showQuery(state) {
-		clearResult();
-		if (state.status !== "compared") openSetup();
-		queryPicker.disabled = state.status === "locked";
-		switch (state.status) {
-			case "locked": return setStatus("query-status", "idle", "Verify a bundle first.");
-			case "ready": return setStatus("query-status", "idle", "Choose the copy to check.");
-			case "search-ready": return setStatus("query-status", "idle", "Choose a photo to search for.");
-			case "working": return setStatus("query-status", "working", "Fingerprinting and comparing on this device...");
-			case "searching": return setStatus("query-status", "working", "Fingerprinting on this device and searching the index...");
-			case "searched": return setStatus("query-status", "done", "Search finished. Candidates were checked on this device.");
-			case "error": return setStatus("query-status", "error", state.message);
-			case "compared":
-				try {
-					paint(state.image);
-				} catch (error) {
-					clearResult();
-					openSetup();
-					return setStatus("query-status", "error", error instanceof Error ? error.message : "Display failed.");
-				}
-				render(state.result);
-				setStatus("query-status", "done", "Compared on this device.");
-				return closeSetup();
-		}
-	}
-	function openSetup() {
-		setup.open = true;
-		labelSetup("Photo and reference", []);
-	}
-	/** Makes room for the photo. Problems hidden inside are named on the closed section. */
-	function closeSetup() {
-		labelClosedSetup();
-		const hadFocus = setup.contains(document.activeElement);
-		setup.open = false;
-		if (hadFocus) byId("setup-summary").focus({ preventScroll: true });
-	}
-	function labelClosedSetup() {
-		const alerts = [];
-		if (recordTimestampState === "error") alerts.push("Reference timestamp error");
-		if (shownSearch?.rejected.length) alerts.push(`Records rejected by local checks: ${shownSearch.rejected.length}`);
-		labelSetup(shownSearch ? "Change photo or candidate" : "Change photo or reference", alerts);
-	}
-	function labelSetup(label, alerts) {
-		byId("setup-summary").textContent = [label, ...alerts].join(". ");
-		byId("setup-summary").dataset["alert"] = String(alerts.length > 0);
-	}
-	function clearResult() {
-		byId("frame").hidden = true;
-		canvas.width = 0;
-		canvas.height = 0;
+		shownStatus = state.status;
 		regionView.clear();
 		byId("result").hidden = true;
+		byId("verdict").hidden = true;
+		if (state.status !== "compared") foldReference(false);
+		queryPicker.disabled = state.status === "locked";
+		try {
+			showStagedPhoto(state.image ?? null);
+		} catch (error) {
+			showStagedPhoto(null);
+			return setStatus("query-status", "error", error instanceof Error ? error.message : "Display failed.");
+		}
+		switch (state.status) {
+			case "locked": return setStatus("query-status", "idle", state.image ? "Import a reference bundle to compare this photo." : "Import a reference bundle to start.");
+			case "ready": return setStatus("query-status", "idle", "Choose the copy to check.");
+			case "search-ready": return setStatus("query-status", "idle", state.image ? "Not searched yet." : "Choose a photo to search for.");
+			case "working": return setStatus("query-status", "working", "Fingerprinting and comparing on this device...");
+			case "searching": return setStatus("query-status", "working", "Fingerprinting on this device and searching the index...");
+			case "searched": return setStatus("query-status", "done", shownSearch?.candidates.length ? "Search finished. Choose a reference to compare." : "Search finished: no match found.");
+			case "error": return setStatus("query-status", "error", state.message);
+			case "compared":
+				setStatus("query-status", "done", "");
+				render(state.result);
+				foldReference(recordTimestampState !== "error");
+				byId("verify-rail").scrollTop = 0;
+				return;
+		}
 	}
-	/** Draws the upright copy, scaled down when large. Boxes are relative, so they still fit. */
-	function paint({ data, width, height }) {
+	/** Draws the photo, or the words for an empty stage, and offers the actions that fit. */
+	function showStagedPhoto(image) {
+		if (image !== stagedImage) {
+			stagedImage = null;
+			paintPhoto(byId("frame"), canvas, image);
+			stagedImage = image;
+		}
+		const empty = byId("stage-empty");
+		const view = describeEmptyStage(shownStatus, shownSource, { canSearch: index !== null });
+		if ((image || view.action === null) && empty.contains(document.activeElement)) byId("verify-title").focus({ preventScroll: true });
+		empty.hidden = !!image;
+		byId("stage-title").textContent = view.title;
+		byId("stage-message").textContent = view.message;
+		byId("stage-formats").textContent = view.formats;
+		const action = byId("stage-action");
+		action.hidden = view.action === null;
+		action.textContent = view.actionLabel;
+		action.dataset["action"] = view.action ?? "";
+		const locked = shownStatus === "locked";
+		bundleChoose.hidden = locked && !image;
+		bundleChoose.classList.toggle("primary", locked);
+		photoReplace.hidden = !image;
+		photoReplace.disabled = locked;
+		searchAgain.hidden = !image || shownSource !== "search" || shownStatus !== "search-ready" && shownStatus !== "error";
+	}
+	/** Draws the upright photo, scaled down when large. Boxes are relative, so they still fit. */
+	function paintPhoto(frame, target, image) {
+		frame.hidden = true;
+		target.width = 0;
+		target.height = 0;
+		if (!image) return;
+		const { data, width, height } = image;
 		const full = document.createElement("canvas");
 		full.width = width;
 		full.height = height;
@@ -11046,13 +11322,14 @@
 		pixels.data.set(data);
 		context(full).putImageData(pixels, 0, 0);
 		const scale = Math.min(1, MAX_DISPLAY_SIDE / Math.max(width, height));
-		canvas.width = Math.max(1, Math.round(width * scale));
-		canvas.height = Math.max(1, Math.round(height * scale));
-		context(canvas).drawImage(full, 0, 0, canvas.width, canvas.height);
+		target.width = Math.max(1, Math.round(width * scale));
+		target.height = Math.max(1, Math.round(height * scale));
+		context(target).drawImage(full, 0, 0, target.width, target.height);
 		full.width = 0;
 		full.height = 0;
-		byId("frame").style.width = `min(100%, ${canvas.width}px, calc(max(20rem, 100vh - 15rem) * ${canvas.width / canvas.height}))`;
-		byId("frame").hidden = false;
+		frame.style.setProperty("--ratio", String(target.width / target.height));
+		frame.style.setProperty("--natural", `${target.width}px`);
+		frame.hidden = false;
 	}
 	function context(target) {
 		const found = target.getContext("2d", { colorSpace: "srgb" });
@@ -11062,9 +11339,7 @@
 	function render(inspection) {
 		const summary = summarizeResult(inspection);
 		byId("headline").textContent = summary.headline;
-		byId("verdict-detail").textContent = summary.detail;
 		byId("coverage").textContent = summary.coverage;
-		byId("coverage-block").hidden = !summary.coverage;
 		byId("explanation").textContent = summary.explanation;
 		byId("count-note").textContent = summary.note;
 		const global = describeGlobal(inspection);
@@ -11081,7 +11356,8 @@
 		viewOptions.open = false;
 		element("region-details", HTMLDetailsElement).open = false;
 		regionView.load(inspection);
-		byId("result").dataset["tone"] = summary.tone;
+		byId("verdict").dataset["tone"] = summary.tone;
+		byId("verdict").hidden = false;
 		byId("result").hidden = false;
 	}
 	function showRegions(state) {
@@ -11095,6 +11371,8 @@
 		holdButton.dataset["held"] = String(held);
 		regionLayer.style.setProperty("--overlay-opacity", String(opacity / 100));
 		regionLayer.classList.toggle("off", !shown || held);
+		const detail = inspection ? summarizeResult(inspection, mode).detail : "";
+		if (byId("verdict-detail").textContent !== detail) byId("verdict-detail").textContent = detail;
 		const previous = drawn;
 		drawn = state;
 		const replaced = inspection !== (previous?.inspection ?? null);
@@ -11120,12 +11398,11 @@
 		});
 		if (!previous || replaced || reselected) showInspector(inspection, selected);
 	}
-	/** Open only while a region is selected, so the photo otherwise has the whole width. */
+	/** Open in the rail only while a region is selected; the photo keeps its size. */
 	function showInspector(inspection, selected) {
 		const region = selected === null ? void 0 : inspection?.regions[selected];
 		byId("inspector").hidden = !region;
 		byId("stage-hint").hidden = !!region;
-		byId("workspace").classList.toggle("inspecting", !!region);
 		if (!inspection || !region) return;
 		const { phrase, limit } = regionVerdict(region, inspection.fingerprintsEqual);
 		byId("region-title").textContent = regionName(region);

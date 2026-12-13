@@ -190,10 +190,28 @@ function summarizeMatch({ total, structureUnavailable }: ReturnType<typeof regio
 }
 
 /**
- * One verdict and one count: the regions above any threshold, each counted once.
+ * The regions the active view outlines. The verdict covers every signal, so a
+ * view that shows fewer also says how many are flagged in all.
+ */
+function describeViewCount(inspection: RegionalInspection, mode: ViewMode): string {
+  const counts = modeCounts(inspection);
+  const total = inspection.regions.length;
+  const count = counts[mode];
+  const signal = { structure: "structure", color: "color", combined: "structure or color" }[mode];
+  const shown =
+    count === null
+      ? "Structure could not be assessed in any region"
+      : `${count} of ${total} ${plural(total)} ${total === 1 ? "differs" : "differ"} from the reference in ${signal}`;
+  return counts.combined > (count ?? 0)
+    ? `${shown}. ${counts.combined} flagged in all: see Combined`
+    : shown;
+}
+
+/**
+ * One verdict, which does not depend on the view, and the count for one view.
  * The count is not a share of pixels or a confidence.
  */
-export function summarizeResult(inspection: RegionalInspection) {
+export function summarizeResult(inspection: RegionalInspection, mode: ViewMode = "combined") {
   const counts = regionCounts(inspection);
   if (inspection.fingerprintsEqual) return summarizeMatch(counts);
   const { total, structureUnavailable: flat } = counts;
@@ -210,7 +228,7 @@ export function summarizeResult(inspection: RegionalInspection) {
   if (both > 0) notes.push(`${both} ${plural(both)} in both ${both === 1 ? "is" : "are"} flagged once.`);
   return {
     ...HEADLINES[inspection.status],
-    detail: `${modeCounts(inspection).combined} of ${total} ${plural(total)} flagged relative to the reference`,
+    detail: describeViewCount(inspection, mode),
     /** Always visible when evidence is missing, so it is not read as no change. */
     coverage:
       flat === 0
