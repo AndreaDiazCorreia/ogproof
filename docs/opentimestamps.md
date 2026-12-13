@@ -31,6 +31,8 @@ node scripts/ots.ts status <proof.ots> [file]
 
 `createTimestampVerifier` implements the contract's `verifyTimestamp`. Given a function that returns the block header for a height, it compares the header's merkle root with the one the proof commits to and returns `confirmed` with block hash and time, `error` on mismatch, or `not_checked` with `verification_unavailable` when the header cannot be fetched.
 
+`verifyBlockHeader` makes a header source safe to use for this: given the 80-byte header in hex and the block hash, it checks that the header hashes to that block, that the hash meets the header's target, and that the target carries at least `DEFAULT_MINIMUM_DIFFICULTY` (10^12, mainnet difficulty in 2017). The merkle root and time it returns are then bound to the block hash, so the source is only trusted for which block sits at a height. Older blocks fall below that floor and are reported as `not_checked`. The website looks headers up on mempool.space (`src/web/block-source.ts`) and caches them per height for the session.
+
 ## Limits
 
 - Only SHA-256 file digests and the `sha1`, `ripemd160`, `sha256`, `keccak256`, `append` and `prepend` operations are supported, which covers proofs produced by the public calendars.
