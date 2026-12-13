@@ -16,7 +16,7 @@ Node runs the TypeScript sources directly; there is no build step for the server
 
 1. Branch from an up-to-date `main`. Name the branch `<type>/<short-description>`, prefixed with the task id when one exists, for example `feat/h1-4-fingerprint` or `fix/search-limit`.
 2. Keep pull requests small and focused on one change.
-3. Run `npm run typecheck` and `npm test` before every push. CI runs both, plus `npm run build`, on every pull request.
+3. Run `npm run typecheck` and `npm test` before every push. CI runs both, plus `npm run test:browser` and `npm run build`, on every pull request.
 4. Merge once CI passes. Trivial fixes (typos, documentation, configuration) can go straight to `main`.
 
 Every push to `main` deploys the public instance once CI passes, so `main` must stay releasable.
@@ -42,11 +42,14 @@ A pull request description states what changed, why, and how it was tested. Impl
 src/
   contract/   types for the six shared operations
   engine/     normalization, fingerprints, comparison
+  image/      shared HEIC decoder and color conversion for web and CLI
   registry/   canonical bytes, Merkle tree, keys, manifest, OpenTimestamps
   server/     index API over node:http and node:sqlite, static website
   web/        Register and Verify screens, in React
   cli/        evaluation runner
-scripts/      build helpers and the OpenTimestamps CLI
+scripts/      build helpers, Chromium checks, tamper report and OpenTimestamps CLI
+tests/        shared fixtures, integration tests and browser tests
+evaluation/   historical H2.5 dataset metadata, policy and reports
 demos/        generated standalone demos and the demo photo set
 docs/         design documents and module documentation
 ```
@@ -56,7 +59,7 @@ Dependency rules:
 1. `contract` imports nothing. Changes to it affect every module and need agreement from the maintainers of both `engine` and `registry`.
 2. `engine` and `registry` import only `contract`, never each other. `engine` is pure and deterministic.
 3. `server` imports `contract` and `registry`, never `engine`. It is an untrusted index: it returns candidates by distance and never decides whether something matches.
-4. `web` and `cli` are the only modules that combine others.
+4. `image` uses the engine raster limits and types. Only `web` and `cli` combine the device adapters with the application modules.
 
 Import modules through the `package.json` aliases (`#contract`, `#engine`, `#registry`). Work only inside the module the change belongs to.
 
@@ -86,7 +89,10 @@ These hold across every module and are checked in review:
 
 ## Testing
 
-- Tests live next to the code as `*.test.ts` and use `node:test` and `node:assert`.
+`npm test` runs module and integration tests. `npm run test:browser` requires a local `chromium` executable or `CHROMIUM` set to the Chrome or Chromium path. `node scripts/tamper-report.ts` prints the results of the same tamper cases as the registry tests.
+
+- Cross-module tests live in `tests/integration/`, Chromium tests in `tests/browser/` and shared fixtures in `tests/fixtures/`.
+- Module tests live next to the code as `*.test.ts` and use `node:test` and `node:assert`.
 - `registry` keeps its tamper tests: flipping one bit of a regional fingerprint, a color descriptor, the global fingerprint or a profile parameter must make verification fail.
 - `engine` tests check determinism: the same image twice gives identical output.
 - Tests never call public services such as OpenTimestamps calendars. Use injected fakes.
@@ -99,7 +105,8 @@ Adding, removing or updating a dependency needs approval from the maintainers.
 | --- | --- |
 | ML-DSA-44 signatures | `@noble/post-quantum` |
 | SHA-256 and other hashes | `@noble/hashes` |
-| EXIF orientation | `exifr` |
+| EXIF orientation and ICC metadata | `exifr` |
+| Local HEIC decoding in the browser and CLI | `libheif-js` |
 | JPEG and PNG decoding in the CLI (dev) | `jpeg-js`, `pngjs` |
 | Website bundler and dev server (dev) | `vite` |
 | Website user interface, bundled into the site (dev) | `react`, `react-dom`, `@types/react`, `@types/react-dom` |
