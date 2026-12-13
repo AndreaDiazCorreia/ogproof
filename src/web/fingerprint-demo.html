@@ -62,15 +62,15 @@
 
     <main>
       <div class="panel">
-        <label for="picker">Image (JPEG or PNG)</label>
-        <input id="picker" type="file" accept="image/jpeg,image/png" />
+        <label for="picker">Image (JPEG, PNG or still WebP)</label>
+        <input id="picker" type="file" accept="image/jpeg,image/png,image/webp" />
         <label for="grid">Grid</label>
         <select id="grid">
           <option value="4">4 x 4</option>
           <option value="8" selected>8 x 8</option>
           <option value="16">16 x 16</option>
         </select>
-        <p id="status" role="status" data-state="idle">Choose a JPEG or PNG file to start.</p>
+        <p id="status" role="status" data-state="idle">Choose a JPEG, PNG or still WebP file to start.</p>
       </div>
 
       <section id="results" class="panel" aria-label="Fingerprint results" hidden>

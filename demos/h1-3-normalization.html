@@ -52,9 +52,9 @@
 
     <main>
       <div class="panel">
-        <label for="picker">Image (JPEG or PNG)</label>
-        <input id="picker" type="file" accept="image/jpeg,image/png" />
-        <p id="status" role="status" data-state="idle">Choose a JPEG or PNG file to start.</p>
+        <label for="picker">Image (JPEG, PNG or still WebP)</label>
+        <input id="picker" type="file" accept="image/jpeg,image/png,image/webp" />
+        <p id="status" role="status" data-state="idle">Choose a JPEG, PNG or still WebP file to start.</p>
       </div>
 
       <section id="results" class="panel" aria-label="Normalization results" hidden>
@@ -284,7 +284,7 @@
 		}
 		return upright;
 	}
-	// node_modules/exifr/dist/full.esm.mjs
+	// ../ogproof-h1-6/node_modules/exifr/dist/full.esm.mjs
 	var e = "undefined" != typeof self ? self : global;
 	var t = "undefined" != typeof navigator;
 	var i = t && "undefined" == typeof HTMLImageElement;
@@ -3314,37 +3314,63 @@
 		}]
 	]);
 	// src/web/image-decoder.ts
-	var FORMATS = [{
-		mediaType: "image/jpeg",
-		signature: [
-			255,
-			216,
-			255
-		]
-	}, {
-		mediaType: "image/png",
-		signature: [
-			137,
-			80,
-			78,
-			71,
-			13,
-			10,
-			26,
-			10
-		]
-	}];
+	/** Each signature part is the bytes expected at an offset. All parts must match. */
+	var FORMATS = [
+		{
+			mediaType: "image/jpeg",
+			signature: [[0, [
+				255,
+				216,
+				255
+			]]]
+		},
+		{
+			mediaType: "image/png",
+			signature: [[0, [
+				137,
+				80,
+				78,
+				71,
+				13,
+				10,
+				26,
+				10
+			]]]
+		},
+		{
+			mediaType: "image/webp",
+			signature: [[0, [
+				82,
+				73,
+				70,
+				70
+			]], [8, [
+				87,
+				69,
+				66,
+				80
+			]]]
+		}
+	];
 	/** Decodes to upright sRGB RGBA. The media type hint is ignored in favor of the bytes. */
 	async function decodeImage(source) {
 		const bytes = source?.bytes;
 		if (!(bytes instanceof Uint8Array) || bytes.length === 0) return failure("invalid_image", "Image bytes are missing or empty.");
-		const format = FORMATS.find(({ signature }) => signature.every((byte, i) => bytes[i] === byte));
-		if (!format) return failure("unsupported_image_format", "Unsupported format. Choose a JPEG or PNG file.");
+		const format = FORMATS.find(({ signature }) => signature.every(([offset, part]) => part.every((byte, i) => bytes[offset + i] === byte)));
+		if (!format) return failure("unsupported_image_format", "Unsupported format. Choose a JPEG, PNG or WebP file.");
+		const isWebp = format.mediaType === "image/webp";
+		if (isWebp) {
+			const container = checkWebp(bytes);
+			if (!container.ok) return container;
+		}
 		if (typeof createImageBitmap !== "function") return failure("unsupported_image_format", "This browser does not support createImageBitmap. Try a current browser.");
 		let bitmap;
 		try {
 			const blob = new Blob([new Uint8Array(bytes)], { type: format.mediaType });
-			const tag = await readOrientation(blob);
+			const tag = isWebp ? {
+				value: 1,
+				label: "Not read for WebP (left to the browser decoder)"
+			} : await readOrientation(blob);
 			try {
 				bitmap = await createImageBitmap(blob, { imageOrientation: "from-image" });
 			} catch (error) {
@@ -3381,6 +3407,39 @@
 				message
 			}
 		};
+	}
+	/**
+	* Walks the top-level RIFF chunks without looking inside pixel data. Rejects
+	* animations, which would otherwise be reduced to one frame without notice.
+	*/
+	function checkWebp(bytes) {
+		const corrupt = () => failure("invalid_image", "This WebP file is truncated or corrupt.");
+		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+		if (bytes.length < 12) return corrupt();
+		const end = 8 + view.getUint32(4, true);
+		if (end < 12 || end > bytes.length || end % 2 !== 0) return corrupt();
+		let animated = false;
+		let hasImage = false;
+		let offset = 12;
+		while (offset < end) {
+			if (offset + 8 > end) return corrupt();
+			const type = String.fromCharCode(...bytes.subarray(offset, offset + 4));
+			const size = view.getUint32(offset + 4, true);
+			const data = offset + 8;
+			if (data + size + size % 2 > end) return corrupt();
+			if (type === "VP8X") {
+				if (size < 10) return corrupt();
+				animated ||= (bytes[data] & 2) !== 0;
+			}
+			animated ||= type === "ANIM" || type === "ANMF";
+			hasImage ||= type === "VP8 " || type === "VP8L";
+			offset = data + size + size % 2;
+		}
+		if (animated) return failure("unsupported_image_format", "Animated WebP is not supported. Choose a still image.");
+		return hasImage ? {
+			ok: true,
+			value: null
+		} : corrupt();
 	}
 	/** For information only; the browser decoder is what applies the orientation. */
 	async function readOrientation(blob) {
@@ -3454,7 +3513,7 @@
 		const file = picker.files?.[0];
 		results.hidden = true;
 		if (!file) {
-			showStatus("idle", "Choose a JPEG or PNG file to start.");
+			showStatus("idle", "Choose a JPEG, PNG or still WebP file to start.");
 			return;
 		}
 		showStatus("working", "Decoding and normalizing...");

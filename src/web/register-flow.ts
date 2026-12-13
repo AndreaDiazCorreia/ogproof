@@ -1,5 +1,5 @@
 // Register screen logic, without the DOM. Only the latest selection may change the state.
-import type { FingerprintSet, Manifest, Result } from "#contract";
+import type { ContractError, FingerprintSet, Manifest, RegistrationReceipt, Result } from "#contract";
 import { createManifest } from "#registry";
 import { APP_POLICY } from "./app-config.ts";
 import { serializeBundle, verifyBundle } from "./bundle.ts";
@@ -20,22 +20,50 @@ export type RegisterState =
   | { readonly status: "created"; readonly registration: Registration }
   | { readonly status: "error"; readonly message: string };
 
+/** Publication of the current registration. It is registered only when there is a receipt. */
+export interface Publication {
+  readonly publishing: boolean;
+  /** The last valid acknowledgment, kept when a later attempt fails. */
+  readonly receipt: RegistrationReceipt | null;
+  /** Why the last attempt brought no acknowledgment. */
+  readonly error: ContractError | null;
+}
+
+export const NOT_PUBLISHED: Publication = { publishing: false, receipt: null, error: null };
+
 export interface RegisterPorts {
   readonly fingerprint: (photo: Uint8Array) => Promise<Result<FingerprintSet>>;
   readonly loadKey: () => Promise<DeviceKey>;
   readonly now: () => Date;
   readonly show: (state: RegisterState) => void;
+  /** Sends a manifest to the index. Null when this build has no server. */
+  readonly submit: ((manifest: Manifest) => Promise<Result<RegistrationReceipt>>) | null;
+  readonly showPublication: (publication: Publication) => void;
 }
 
-export function createRegisterFlow({ fingerprint, loadKey, now, show }: RegisterPorts) {
+export function createRegisterFlow({
+  fingerprint,
+  loadKey,
+  now,
+  show,
+  submit,
+  showPublication,
+}: RegisterPorts) {
   let latest = 0;
   let registration: Registration | null = null;
+  let publication = NOT_PUBLISHED;
+
+  function update(next: Publication): void {
+    publication = next;
+    showPublication(next);
+  }
 
   async function select(file: PickedFile): Promise<void> {
     const selection = ++latest;
     const stale = () => selection !== latest;
     const fail = (message: string) => show({ status: "error", message });
     registration = null;
+    update(NOT_PUBLISHED);
     show({ status: "working", message: "Fingerprinting the photo on this device..." });
     try {
       const fingerprints = await fingerprint(new Uint8Array(await file.arrayBuffer()));
@@ -72,5 +100,27 @@ export function createRegisterFlow({ fingerprint, loadKey, now, show }: Register
     }
   }
 
-  return { select, current: () => registration };
+  /** Only on request. Every attempt sends the manifest that was signed once. */
+  async function publish(): Promise<void> {
+    const target = registration;
+    if (!target || !submit || publication.publishing) return;
+    const { receipt } = publication;
+    update({ publishing: true, receipt, error: null });
+    let result: Result<RegistrationReceipt>;
+    try {
+      result = await submit(target.manifest);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The request failed.";
+      result = { ok: false, error: { code: "network_error", message } };
+    }
+    // An answer for an earlier photo says nothing about the current one.
+    if (registration !== target) return;
+    update(
+      result.ok
+        ? { publishing: false, receipt: result.value, error: null }
+        : { publishing: false, receipt, error: result.error },
+    );
+  }
+
+  return { select, publish, current: () => registration };
 }

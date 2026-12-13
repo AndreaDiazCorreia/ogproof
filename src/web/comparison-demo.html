@@ -63,8 +63,8 @@
           <option value="16">16 x 16</option>
         </select>
         <p>
-          <label for="reference-picker">Reference photo (JPEG or PNG)</label>
-          <input id="reference-picker" type="file" accept="image/jpeg,image/png" />
+          <label for="reference-picker">Reference photo (JPEG, PNG or still WebP)</label>
+          <input id="reference-picker" type="file" accept="image/jpeg,image/png,image/webp" />
         </p>
         <p>
           <label for="reference-import">or an UNSIGNED fingerprint JSON (also from the H1.4 demo)</label>
@@ -112,8 +112,8 @@
 
       <section class="panel">
         <h2>2. Copy to check</h2>
-        <label for="query-picker">Copy (JPEG or PNG)</label>
-        <input id="query-picker" type="file" accept="image/jpeg,image/png" disabled />
+        <label for="query-picker">Copy (JPEG, PNG or still WebP)</label>
+        <input id="query-picker" type="file" accept="image/jpeg,image/png,image/webp" disabled />
         <p id="query-status" class="status" role="status" data-state="idle">Set a reference first.</p>
 
         <div id="result" hidden>

@@ -1,6 +1,6 @@
 // Ingestion and export of the portable ManifestBundle. Imported files are untrusted.
 import type { ManifestBundle, ManifestVerification, Result } from "#contract";
-import { verifyManifest } from "#registry";
+import { parseJsonStrict, verifyManifest } from "#registry";
 import { APP_CONTEXT } from "./app-config.ts";
 
 /** A 64-region bundle is about 16 kB; the rest is room for a timestamp proof. */
@@ -25,11 +25,14 @@ export function parseBundle(text: string): Result<UnverifiedBundle> {
   if (text.length > MAX_BUNDLE_BYTES) return invalid("The bundle file is too large.");
   let data: unknown;
   try {
-    data = JSON.parse(text);
-  } catch {
-    return invalid("The file is not valid JSON.");
+    data = parseJsonStrict(text);
+  } catch (error) {
+    return invalid(
+      error instanceof Error && error.message.startsWith("Duplicate JSON key")
+        ? "The file repeats a JSON key, so it is rejected."
+        : "The file is not valid JSON.",
+    );
   }
-  if (hasDuplicateKey(text)) return invalid("The file repeats a JSON key, so it is rejected.");
   if (
     typeof data !== "object" ||
     data === null ||
@@ -52,23 +55,6 @@ export async function verifyBundle(text: string): Promise<Result<VerifiedBundle>
     ok: true,
     value: { ...verified.value, hasTimestampProof: parsed.value.timestampEvidence !== undefined },
   };
-}
-
-/** JSON.parse keeps only the last duplicate, so keys are checked on the text. Needs valid JSON. */
-function hasDuplicateKey(json: string): boolean {
-  const objects: Set<string>[] = [];
-  // Strings are matched whole, so braces inside them are ignored. A colon marks a key.
-  for (const [token, text, colon] of json.matchAll(/("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|[{}]/g)) {
-    if (token === "{") objects.push(new Set());
-    else if (token === "}") objects.pop();
-    else if (colon !== undefined) {
-      const key = JSON.parse(text!) as string;
-      const keys = objects.at(-1)!;
-      if (keys.has(key)) return true;
-      keys.add(key);
-    }
-  }
-  return false;
 }
 
 function invalid(message: string): Result<never> {

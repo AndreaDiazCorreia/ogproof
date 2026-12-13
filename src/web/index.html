@@ -54,6 +54,12 @@
       dd { margin: 0; overflow-wrap: anywhere; }
       code { font-family: ui-monospace, monospace; font-size: 0.875rem; overflow-wrap: anywhere; }
       .primary { width: 100%; border: 0; border-radius: 0.75rem; padding: 0.75rem 1rem; background: var(--accent); color: var(--accent-text); }
+      .secondary { width: 100%; margin-top: 0.5rem; border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.6rem 1rem; background: var(--card); color: var(--text); }
+      .secondary[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+      button:disabled { opacity: 0.5; cursor: not-allowed; }
+      #candidates { list-style: none; margin: 0.75rem 0 0; padding: 0; max-height: 24rem; overflow-y: auto; }
+      #candidates li { border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.25rem 0.75rem 0.75rem; margin-top: 0.5rem; }
+      #search-headline { font-weight: 800; font-size: 1.15rem; margin-top: 1rem; }
       #key-panel[data-mode="session"] { border-color: var(--warn); }
       #key-panel[data-mode="session"] h2 { color: var(--warn); }
       #key-panel[data-mode="error"] { border-color: var(--bad); }
@@ -63,12 +69,18 @@
       #result[data-tone="same"] #headline { color: var(--ok); }
       #frame { position: relative; margin: 1rem auto 0; line-height: 0; }
       #frame canvas { display: block; width: 100%; height: auto; background: #fff; }
-      .box { position: absolute; pointer-events: none; }
-      .box.difference { border: 2px solid #e00a1a; background: rgb(224 10 26 / 0.22); box-shadow: inset 0 0 0 1px #fff; }
-      .box.inconclusive { border: 1px dashed #555; background: rgb(128 128 128 / 0.35); }
-      #legend span { display: inline-block; width: 0.8rem; height: 0.8rem; margin: 0 0.35rem 0 0.75rem; vertical-align: -0.05rem; }
-      #legend span:first-child { margin-left: 0; background: #e00a1a; }
-      #legend span + span { background: #999; }
+      .modes { display: flex; gap: 0.25rem; width: fit-content; margin: 1rem 0 0.5rem; padding: 0.25rem; border: 1px solid var(--line); border-radius: 999px; }
+      .modes button { border: 0; background: none; color: var(--muted); border-radius: 999px; padding: 0.35rem 1rem; }
+      .modes button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+      #ramp { height: 0.75rem; border: 1px solid var(--line); border-radius: 0.25rem; }
+      .ticks { display: flex; justify-content: space-between; gap: 0.5rem; margin: 0; }
+      .region { position: absolute; margin: 0; padding: 0; border: 0; background-color: transparent; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28); }
+      .region.unavailable { background-color: rgb(128 128 128 / 0.6); }
+      .region.no-structure { background-image: repeating-linear-gradient(45deg, rgb(20 20 20 / 0.6) 0 1px, rgb(255 255 255 / 0.6) 1px 2px, transparent 2px 7px); }
+      .region[aria-pressed="true"] { z-index: 1; box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px #fff; }
+      .region:focus-visible { z-index: 2; outline: 3px solid var(--accent); outline-offset: 1px; }
+      #inspector { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+      #region-summary { font-weight: 600; }
       footer { margin-top: 1.5rem; font-size: 0.875rem; color: var(--muted); }
       [hidden] { display: none !important; }
     </style>
@@ -88,20 +100,21 @@
           <h1>Register a photo reference</h1>
           <p class="lead">
             Compact fingerprints of 64 regions are signed with a key held by this
-            browser. The photo never leaves your device.
+            browser. The photo never leaves your device. Nothing is sent until you
+            choose to publish.
           </p>
 
           <div class="card">
             <label class="picker">
               <strong>Choose a photo</strong>
-              <small>JPEG or PNG, processed on this device</small>
-              <input id="register-photo" type="file" accept="image/jpeg,image/png" />
+              <small>JPEG, PNG or still WebP, processed on this device</small>
+              <input id="register-photo" type="file" accept="image/jpeg,image/png,image/webp" />
             </label>
             <p id="register-status" class="status" role="status"></p>
           </div>
 
           <div id="registration" class="card" hidden>
-            <h2>Created locally, not published</h2>
+            <h2 id="registration-title">Created locally, not published</h2>
             <p>Manifest integrity verified on this device.</p>
             <dl>
               <dt>Registration ID</dt>
@@ -114,10 +127,17 @@
               <dd id="registration-file"></dd>
             </dl>
             <button id="download" class="primary" type="button">Download bundle</button>
+            <button id="publish" class="secondary" type="button" disabled>Publish to index</button>
+            <p id="publish-status" class="status" role="status"></p>
+            <dl id="receipt" hidden></dl>
             <p class="hint">
               The page does not keep the bundle: download it before choosing another
-              photo or closing the tab. Its fingerprints can reveal information about
-              the photo, so share it with that in mind. No timestamp was requested.
+              photo or closing the tab. Publishing sends only the signed manifest
+              (fingerprints, signature, public key and declared time), never the
+              photo, its file name or the private key. The server then asks
+              OpenTimestamps calendars to stamp the registration ID. Fingerprints can
+              reveal information about the photo, and others can find a published
+              manifest, so share it with that in mind.
             </p>
           </div>
 
@@ -131,10 +151,20 @@
         <section id="screen-verify" hidden>
           <h1>Check a copy against a reference</h1>
           <p class="lead">
-            Import a signed bundle, then choose a copy of the photo. Nothing is uploaded.
+            Import a signed bundle or search the index, then compare. The photo is
+            never uploaded.
           </p>
 
-          <div class="card">
+          <div class="modes" role="group" aria-label="Reference source">
+            <button id="source-bundle" type="button" aria-pressed="true">Imported bundle</button>
+            <button id="source-search" type="button" aria-pressed="false">Search the index</button>
+          </div>
+          <p id="source-note" class="hint">
+            Searching sends only the photo's global hash and the processing settings
+            to the index server.
+          </p>
+
+          <div id="bundle-card" class="card">
             <h2>1. Signed bundle</h2>
             <label class="picker">
               <strong>Choose a bundle</strong>
@@ -162,24 +192,54 @@
           </div>
 
           <div class="card">
-            <h2>2. Copy to check</h2>
+            <h2 id="query-title">2. Copy to check</h2>
             <label class="picker">
               <strong>Choose a copy</strong>
-              <small>JPEG or PNG, same framing as the reference</small>
-              <input id="verify-photo" type="file" accept="image/jpeg,image/png" disabled />
+              <small>JPEG, PNG or still WebP, same framing as the reference</small>
+              <input id="verify-photo" type="file" accept="image/jpeg,image/png,image/webp" disabled />
             </label>
             <p id="query-status" class="status" role="status" data-state="idle">Verify a bundle first.</p>
+            <div id="search" hidden>
+              <div aria-live="polite">
+                <p id="search-headline"></p>
+                <div id="search-notes" class="hint"></div>
+              </div>
+              <ul id="candidates"></ul>
+              <div id="candidate-actions" hidden>
+                <button id="candidate-download" class="secondary" type="button">Download the selected bundle</button>
+                <button id="candidate-import" class="secondary" type="button">Use it as the imported bundle</button>
+              </div>
+            </div>
             <div id="result" hidden>
               <div aria-live="polite">
                 <p id="headline"></p>
                 <p id="explanation"></p>
               </div>
+              <p id="global-note"></p>
               <p id="counts" class="hint"></p>
-              <p id="legend" class="hint"><span></span>Difference<span></span>Inconclusive</p>
-            </div>
-            <div id="frame" hidden>
-              <canvas id="query-canvas" width="0" height="0" role="img" aria-label="Copy being checked, with differing regions outlined"></canvas>
-              <div id="boxes"></div>
+              <div class="modes" role="group" aria-label="Heatmap view">
+                <button id="view-combined" type="button" aria-pressed="true">Combined</button>
+                <button id="view-structure" type="button" aria-pressed="false">Structure</button>
+                <button id="view-color" type="button" aria-pressed="false">Color</button>
+              </div>
+              <p id="mode-note" class="hint"></p>
+              <div id="ramp" aria-hidden="true"></div>
+              <p class="ticks hint"><span>0 (clear)</span><span>25% of full scale</span><span>full scale</span></p>
+              <p class="hint">
+                Square-root shading on a fixed scale, the same for every photo. It
+                shows the size of a measurement, not whether it is above a
+                threshold, and it is not a probability. Regions are grid squares,
+                not object outlines.
+              </p>
+              <div id="frame" hidden>
+                <canvas id="query-canvas" width="0" height="0" role="img" aria-label="Copy being checked"></canvas>
+                <div id="regions" role="group" aria-label="Photo regions"></div>
+              </div>
+              <div id="inspector" aria-live="polite">
+                <h2 id="region-title"></h2>
+                <p id="region-summary"></p>
+                <dl id="region-values"></dl>
+              </div>
             </div>
           </div>
         </section>

@@ -5,9 +5,21 @@ import type { ErrorCode, LocalImage, OgproofOperations, Result } from "#contract
 import { fingerprintImage, MAX_DIMENSION, MAX_PIXELS, validateProfile } from "#engine";
 import type { DecodedImage, ExifOrientation } from "#engine";
 
-const FORMATS = [
-  { mediaType: "image/jpeg", signature: [0xff, 0xd8, 0xff] },
-  { mediaType: "image/png", signature: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
+/** Each signature part is the bytes expected at an offset. All parts must match. */
+const FORMATS: readonly {
+  readonly mediaType: string;
+  readonly signature: readonly (readonly [number, readonly number[]])[];
+}[] = [
+  { mediaType: "image/jpeg", signature: [[0, [0xff, 0xd8, 0xff]]] },
+  { mediaType: "image/png", signature: [[0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]]] },
+  {
+    mediaType: "image/webp",
+    // "RIFF", a size, then "WEBP". RIFF alone is also WAV, AVI and others.
+    signature: [
+      [0, [0x52, 0x49, 0x46, 0x46]],
+      [8, [0x57, 0x45, 0x42, 0x50]],
+    ],
+  },
 ];
 
 export interface DecodedSource {
@@ -17,7 +29,7 @@ export interface DecodedSource {
   readonly orientationTag: string;
 }
 
-/** The contract's computeFingerprint operation on encoded JPEG or PNG bytes. */
+/** The contract's computeFingerprint operation on encoded JPEG, PNG or still WebP bytes. */
 export const computeFingerprint: OgproofOperations["computeFingerprint"] = async (input) => {
   const profile = validateProfile(input?.profile);
   if (!profile.ok) return profile;
@@ -36,9 +48,16 @@ export async function decodeImage(source: LocalImage): Promise<Result<DecodedSou
   if (!(bytes instanceof Uint8Array) || bytes.length === 0) {
     return failure("invalid_image", "Image bytes are missing or empty.");
   }
-  const format = FORMATS.find(({ signature }) => signature.every((byte, i) => bytes[i] === byte));
+  const format = FORMATS.find(({ signature }) =>
+    signature.every(([offset, part]) => part.every((byte, i) => bytes[offset + i] === byte)),
+  );
   if (!format) {
-    return failure("unsupported_image_format", "Unsupported format. Choose a JPEG or PNG file.");
+    return failure("unsupported_image_format", "Unsupported format. Choose a JPEG, PNG or WebP file.");
+  }
+  const isWebp = format.mediaType === "image/webp";
+  if (isWebp) {
+    const container = checkWebp(bytes);
+    if (!container.ok) return container;
   }
   if (typeof createImageBitmap !== "function") {
     return failure(
@@ -50,7 +69,10 @@ export async function decodeImage(source: LocalImage): Promise<Result<DecodedSou
   let bitmap: ImageBitmap | undefined;
   try {
     const blob = new Blob([new Uint8Array(bytes)], { type: format.mediaType });
-    const tag = await readOrientation(blob);
+    // exifr cannot read WebP.
+    const tag = isWebp
+      ? { value: 1 as const, label: "Not read for WebP (left to the browser decoder)" }
+      : await readOrientation(blob);
     try {
       bitmap = await createImageBitmap(blob, { imageOrientation: "from-image" });
     } catch (error) {
@@ -93,6 +115,42 @@ export async function decodeImage(source: LocalImage): Promise<Result<DecodedSou
 
 function failure(code: ErrorCode, message: string): Result<never> {
   return { ok: false, error: { code, message } };
+}
+
+/**
+ * Walks the top-level RIFF chunks without looking inside pixel data. Rejects
+ * animations, which would otherwise be reduced to one frame without notice.
+ */
+function checkWebp(bytes: Uint8Array): Result<null> {
+  const corrupt = () => failure("invalid_image", "This WebP file is truncated or corrupt.");
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 12) return corrupt();
+  // The RIFF size counts everything after itself. Bytes past it are ignored.
+  const end = 8 + view.getUint32(4, true);
+  if (end < 12 || end > bytes.length || end % 2 !== 0) return corrupt();
+
+  let animated = false;
+  let hasImage = false;
+  let offset = 12;
+  while (offset < end) {
+    if (offset + 8 > end) return corrupt();
+    const type = String.fromCharCode(...bytes.subarray(offset, offset + 4));
+    const size = view.getUint32(offset + 4, true);
+    const data = offset + 8;
+    if (data + size + (size % 2) > end) return corrupt();
+    if (type === "VP8X") {
+      if (size < 10) return corrupt();
+      animated ||= (bytes[data]! & 0x02) !== 0;
+    }
+    animated ||= type === "ANIM" || type === "ANMF";
+    hasImage ||= type === "VP8 " || type === "VP8L";
+    // Chunks are padded to an even length.
+    offset = data + size + (size % 2);
+  }
+  if (animated) {
+    return failure("unsupported_image_format", "Animated WebP is not supported. Choose a still image.");
+  }
+  return hasImage ? { ok: true, value: null } : corrupt();
 }
 
 /** For information only; the browser decoder is what applies the orientation. */

@@ -14,6 +14,14 @@ The engine is pure and contains no threshold values.
   `FingerprintSet` values under an explicit policy. It establishes no
   provenance, signature, timestamp, or eligibility beyond the visual global
   threshold. The contract operation delegates to it.
+- `inspectRegions({ query, reference, policy })` is for a verified reference the
+  user chose explicitly, as on the web app's Verify screen. It has the same
+  preconditions as `compareFingerprints` but measures every region at any global
+  distance, returning `globalDistance` and `exceedsGlobalThreshold` as context.
+  Each region adds `structureReliable` (both luminance variances above the flat
+  threshold, even when color already settles the status) and `exceeds`, which
+  says whether the structure, mean color and std color values are above their
+  thresholds. It is an engine operation, not part of the shared contract.
 - `validateFingerprintSet` and `validatePolicy` check unknown input.
 
 Errors: `invalid_fingerprint` for malformed descriptors, `unsupported_profile`

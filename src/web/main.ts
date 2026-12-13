@@ -1,14 +1,27 @@
 // The ogproof web app: Register and Verify screens. Everything runs in this browser.
-import type { ComparisonResult, RegionResult } from "#contract";
 import { fingerprintImage } from "#engine";
-import type { DecodedImage } from "#engine";
-import { APP_PROFILE } from "./app-config.ts";
+import type { DecodedImage, RegionalInspection, RegionMeasurement } from "#engine";
+import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
 import { computeFingerprint, decodeImage } from "./image-decoder.ts";
+import { createIndexClient } from "./index-client.ts";
+import { describePublication, describeSearch, describeTimestamp, OFFLINE_NOTE } from "./index-view.ts";
 import { createKeyLoader, keyFingerprint } from "./key-store.ts";
-import { createRegisterFlow } from "./register-flow.ts";
-import type { RegisterState } from "./register-flow.ts";
+import { createRegisterFlow, NOT_PUBLISHED } from "./register-flow.ts";
+import type { Publication, RegisterState } from "./register-flow.ts";
+import {
+  createRegionView,
+  describeRegion,
+  heatColor,
+  moveInGrid,
+  overlayFor,
+  regionCounts,
+  summarizeRegion,
+  VIEW_MODES,
+} from "./region-view.ts";
+import type { RegionViewState, ViewMode } from "./region-view.ts";
+import type { Candidate } from "./search.ts";
 import { createVerifyFlow } from "./verify-flow.ts";
-import type { BundleState, QueryState } from "./verify-flow.ts";
+import type { BundleState, QueryState, SearchState, VerifySource } from "./verify-flow.ts";
 
 const MAX_DISPLAY_SIDE = 1600;
 const SCREENS = ["register", "verify"] as const;
@@ -24,8 +37,20 @@ const registerPhoto = element("register-photo", HTMLInputElement);
 const bundlePicker = element("verify-bundle", HTMLInputElement);
 const queryPicker = element("verify-photo", HTMLInputElement);
 const canvas = element("query-canvas", HTMLCanvasElement);
+const regionLayer = element("regions", HTMLDivElement);
+
+const regionView = createRegionView(showRegions);
+/** One button per region of the inspection on screen, in row-major order. */
+let cells: HTMLButtonElement[] = [];
+let shownInspection: RegionalInspection | null = null;
 
 const loadKey = createKeyLoader(browserStorage());
+
+// The standalone build blocks all network access and says so in its head.
+const standalone = document.querySelector('meta[name="ogproof-build"][content="standalone"]') !== null;
+const index = standalone ? null : createIndexClient({ fetch: (url, init) => fetch(url, init) });
+/** The search on screen, for the actions on its selected candidate. */
+let shownSearch: SearchState | null = null;
 
 const register = createRegisterFlow({
   fingerprint: async (bytes) => {
@@ -35,6 +60,8 @@ const register = createRegisterFlow({
   loadKey,
   now: () => new Date(),
   show: showRegistration,
+  submit: index ? index.register : null,
+  showPublication,
 });
 
 const verify = createVerifyFlow({
@@ -49,6 +76,9 @@ const verify = createVerifyFlow({
   },
   showBundle,
   showQuery,
+  search: index ? index.search : null,
+  showSource,
+  showSearch,
 });
 
 for (const screen of SCREENS) {
@@ -63,6 +93,19 @@ onPick(registerPhoto, register.select);
 onPick(bundlePicker, verify.selectBundle);
 onPick(queryPicker, verify.selectPhoto);
 byId("download").addEventListener("click", download);
+byId("publish").addEventListener("click", () => void register.publish());
+byId("source-bundle").addEventListener("click", () => verify.setSource("bundle"));
+byId("source-search").addEventListener("click", () => verify.setSource("search"));
+byId("candidate-download").addEventListener("click", downloadCandidate);
+byId("candidate-import").addEventListener("click", () => void verify.importCandidate());
+for (const mode of VIEW_MODES) {
+  byId(`view-${mode}`).addEventListener("click", () => regionView.setMode(mode));
+}
+if (!index) {
+  element("source-search", HTMLButtonElement).disabled = true;
+  byId("source-note").textContent = OFFLINE_NOTE;
+}
+showPublication(NOT_PUBLISHED);
 void showKey();
 
 function onPick(input: HTMLInputElement, handle: (file: File) => Promise<void>): void {
@@ -110,18 +153,112 @@ function showRegistration(state: RegisterState): void {
     `${key.fingerprint}${key.mode === "session" ? " (session-only key)" : ""}`;
   byId("registration-time").textContent = manifest.payload.claimedAt ?? "Not declared";
   byId("registration-file").textContent = fileName;
-  setStatus("register-status", "done", "Created locally. Not published anywhere.");
+  setStatus("register-status", "done", "Signed and verified on this device.");
   void showKey();
+}
+
+function showPublication(publication: Publication): void {
+  const view = describePublication(publication, index !== null);
+  byId("registration-title").textContent = view.title;
+  const button = element("publish", HTMLButtonElement);
+  button.textContent = view.button;
+  button.disabled = view.disabled;
+  setStatus("publish-status", view.tone, view.message);
+  byId("receipt").hidden = !view.receipt;
+  showTerms("receipt", view.receipt ?? []);
 }
 
 function download(): void {
   const registration = register.current();
-  if (!registration) return;
+  if (registration) saveBundle(registration.bundleText, registration.manifest.registrationId);
+}
+
+function downloadCandidate(): void {
+  const selected = shownSearch?.candidates.find(
+    ({ bundle }) => bundle.reference.manifest.registrationId === shownSearch?.selected,
+  );
+  if (selected) saveBundle(selected.bundleText, selected.bundle.reference.manifest.registrationId);
+}
+
+function saveBundle(text: string, registrationId: string): void {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([registration.bundleText], { type: "application/json" }));
-  link.download = `ogproof-bundle-${registration.manifest.registrationId.slice(0, 12)}.json`;
+  link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  link.download = `ogproof-bundle-${registrationId.slice(0, 12)}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function showTerms(id: string, rows: readonly (readonly [label: string, value: string])[]): void {
+  byId(id).replaceChildren(
+    ...rows.flatMap(([label, value]) => {
+      const term = document.createElement("dt");
+      term.textContent = label;
+      const detail = document.createElement("dd");
+      detail.textContent = value;
+      return [term, detail];
+    }),
+  );
+}
+
+function showSource(source: VerifySource): void {
+  for (const each of ["bundle", "search"] as const) {
+    byId(`source-${each}`).setAttribute("aria-pressed", String(each === source));
+  }
+  byId("bundle-card").hidden = source !== "bundle";
+  byId("query-title").textContent = source === "bundle" ? "2. Copy to check" : "Photo to search for";
+}
+
+function showSearch(state: SearchState | null): void {
+  const list = byId("candidates");
+  // Buttons are kept across selections, so keyboard focus stays where it was.
+  if (state?.candidates !== shownSearch?.candidates) {
+    list.replaceChildren(...(state?.candidates.map(createCandidate) ?? []));
+  }
+  shownSearch = state;
+  byId("search").hidden = !state;
+  byId("candidate-actions").hidden = !state?.selected;
+  const summary = state && describeSearch(state, APP_POLICY.globalMaxHamming);
+  byId("search-headline").textContent = summary?.headline ?? "";
+  byId("search-notes").replaceChildren(
+    ...(summary?.notes ?? []).map((note) => {
+      const paragraph = document.createElement("p");
+      paragraph.textContent = note;
+      return paragraph;
+    }),
+  );
+  for (const button of list.querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.dataset["id"] === state?.selected));
+  }
+}
+
+function createCandidate({ bundle, globalDistance }: Candidate): HTMLLIElement {
+  const { registrationId, payload } = bundle.reference.manifest;
+  const item = document.createElement("li");
+  const details = document.createElement("dl");
+  details.id = `candidate-${registrationId}`;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "secondary";
+  button.dataset["id"] = registrationId;
+  button.textContent = "Compare with this candidate";
+  button.setAttribute("aria-describedby", details.id);
+  button.addEventListener("click", () => verify.selectCandidate(registrationId));
+  item.append(details, button);
+  for (const [label, value] of [
+    ["Registration ID", registrationId],
+    ["Global distance (computed here)", `${globalDistance} of 64 bits`],
+    ["Manifest integrity", "Verified on this device"],
+    ["Public key fingerprint (SHA-256)", keyFingerprint(payload.publicKey)],
+    ["Device-declared time (signed, not a trusted timestamp)", payload.claimedAt ?? "Not declared"],
+    ["Timestamp", describeTimestamp(bundle)],
+  ] as const) {
+    const term = document.createElement("dt");
+    term.textContent = label;
+    const detail = document.createElement("dd");
+    detail.textContent = value;
+    details.append(term, detail);
+  }
+  return item;
 }
 
 function showBundle(state: BundleState): void {
@@ -130,17 +267,11 @@ function showBundle(state: BundleState): void {
   if (state.status === "error") {
     return setStatus("bundle-status", "error", `Bundle rejected. ${state.message}`);
   }
-  const { reference, timestamp, hasTimestampProof } = state.bundle;
-  const { registrationId, payload } = reference.manifest;
+  const { registrationId, payload } = state.bundle.reference.manifest;
   byId("reference-id").textContent = registrationId;
   byId("reference-key").textContent = keyFingerprint(payload.publicKey);
   byId("reference-time").textContent = payload.claimedAt ?? "Not declared";
-  byId("reference-timestamp").textContent =
-    timestamp.status === "error"
-      ? `Error: ${timestamp.message}`
-      : hasTimestampProof
-        ? "Not checked. A proof is included, but this page has no Bitcoin chain verifier."
-        : "Not checked. The bundle includes no timestamp proof.";
+  byId("reference-timestamp").textContent = describeTimestamp(state.bundle);
   setStatus("bundle-status", "done", "Manifest integrity verified on this device.");
 }
 
@@ -152,8 +283,14 @@ function showQuery(state: QueryState): void {
       return setStatus("query-status", "idle", "Verify a bundle first.");
     case "ready":
       return setStatus("query-status", "idle", "Choose the copy to check.");
+    case "search-ready":
+      return setStatus("query-status", "idle", "Choose a photo to search for.");
     case "working":
       return setStatus("query-status", "working", "Fingerprinting and comparing on this device...");
+    case "searching":
+      return setStatus("query-status", "working", "Fingerprinting on this device and searching the index...");
+    case "searched":
+      return setStatus("query-status", "done", "Search finished. Candidates were checked on this device.");
     case "error":
       return setStatus("query-status", "error", state.message);
     case "compared":
@@ -172,7 +309,7 @@ function clearResult(): void {
   byId("frame").hidden = true;
   canvas.width = 0;
   canvas.height = 0;
-  byId("boxes").replaceChildren();
+  regionView.clear();
   byId("result").hidden = true;
 }
 
@@ -201,54 +338,120 @@ function context(target: HTMLCanvasElement): CanvasRenderingContext2D {
   return found;
 }
 
-function render({ visual, globalDistance }: ComparisonResult): void {
-  const regions = visual?.regions ?? [];
-  const count = (status: RegionResult["status"]) => regions.filter((region) => region.status === status).length;
-  const different = count("difference_detected");
-  const flat = count("inconclusive");
+const HEADLINES = {
+  differences_detected: {
+    tone: "different",
+    headline: "Differences detected relative to the reference",
+    explanation:
+      "At least one region is above a color or structure threshold. Recompression or color processing can also cause this.",
+  },
+  inconclusive: {
+    tone: "neutral",
+    headline: "Inconclusive",
+    explanation:
+      "No region is above a threshold, but some are too flat to compare structure, so a structural change there cannot be ruled out.",
+  },
+  no_differences_detected: {
+    tone: "same",
+    headline: "No differences detected",
+    explanation:
+      "No region is above the thresholds. This does not show that the files are identical: fine details can be missed.",
+  },
+} as const;
 
-  let tone = "neutral";
-  let headline = "No match found";
-  let explanation =
-    "The copy is too far from this reference to compare regions, so no boxes are drawn. This does not show whether the photo was registered elsewhere.";
-  if (visual?.status === "differences_detected") {
-    tone = "different";
-    headline = "Differences detected relative to the reference";
-    explanation =
-      "Red boxes mark regions whose color or structure exceeds a threshold. Recompression or color processing can also cause this.";
-  } else if (visual?.status === "inconclusive") {
-    headline = "Inconclusive";
-    explanation =
-      "No region exceeded a threshold, but the gray regions are too flat to compare structure, so a change there cannot be ruled out.";
-  } else if (visual) {
-    tone = "same";
-    headline = "No differences detected";
-    explanation =
-      "No region exceeded the thresholds. This does not show that the files are identical: fine details can be missed.";
-  }
+const MODE_NOTES: Record<ViewMode, string> = {
+  combined:
+    "Shade: the larger of the structure and color values, each on its own fixed scale. Hatched regions have no usable structure, so their shade is color only.",
+  structure:
+    "Shade: structure hash distance out of 64 bits. Gray hatched regions have too little texture: structure is unavailable there, which does not mean unchanged.",
+  color:
+    "Shade: the larger of the mean and standard deviation RGB channel deltas, out of 255. Flat regions are measured like any other.",
+};
+
+byId("ramp").style.background =
+  `linear-gradient(to right, ${[0, 0.25, 0.5, 0.75, 1].map((strength) => heatColor(strength)).join(", ")})`;
+
+function render(inspection: RegionalInspection): void {
+  const { status, globalDistance, exceedsGlobalThreshold, policy } = inspection;
+  const { tone, headline, explanation } = HEADLINES[status];
+  const counts = regionCounts(inspection);
   byId("headline").textContent = headline;
   byId("explanation").textContent = explanation;
-  byId("counts").textContent = visual
-    ? `${different} of ${regions.length} regions differ, ${flat} inconclusive. Global distance ${globalDistance} of 64 bits.`
-    : `Global distance ${globalDistance} of 64 bits. Regions were not compared.`;
-  byId("boxes").replaceChildren(
-    ...regions.filter((region) => region.status !== "no_difference_detected").map(box),
-  );
-  byId("legend").hidden = different + flat === 0;
+  byId("global-note").textContent = exceedsGlobalThreshold
+    ? `Global distance ${globalDistance} of 64 bits, above the search cutoff of ${policy.globalMaxHamming}. The cutoff picks candidate references in a search; you chose this reference, so every region is still compared. A high value can come from large edits, different framing or a different photo.`
+    : `Global distance ${globalDistance} of 64 bits, within the search cutoff of ${policy.globalMaxHamming}. It is context only.`;
+  byId("counts").textContent =
+    `${counts.different} of ${counts.total} regions are above at least one threshold and ${counts.inconclusive} are inconclusive. ` +
+    `Color above threshold: ${counts.color}. Structure above threshold: ${counts.structure}. ` +
+    `Structure unavailable (too little texture): ${counts.structureUnavailable}.`;
+  regionView.load(inspection);
   byId("result").dataset["tone"] = tone;
   byId("result").hidden = false;
 }
 
-function box({ box: { x, y, width, height }, status }: RegionResult): HTMLDivElement {
-  const div = document.createElement("div");
-  div.className = `box ${status === "difference_detected" ? "difference" : "inconclusive"}`;
-  Object.assign(div.style, {
+function showRegions({ inspection, mode, selected }: RegionViewState): void {
+  for (const each of VIEW_MODES) byId(`view-${each}`).setAttribute("aria-pressed", String(each === mode));
+  byId("mode-note").textContent = MODE_NOTES[mode];
+  if (inspection !== shownInspection) {
+    shownInspection = inspection;
+    cells = inspection ? inspection.regions.map(createCell) : [];
+    regionLayer.replaceChildren(...cells);
+  }
+  cells.forEach((cell, index) => {
+    const region = inspection!.regions[index]!;
+    const { strength, structureMissing } = overlayFor(region, mode);
+    cell.style.backgroundColor = strength === null ? "" : heatColor(strength);
+    cell.classList.toggle("unavailable", strength === null);
+    cell.classList.toggle("no-structure", structureMissing);
+    cell.setAttribute("aria-pressed", String(index === selected));
+    cell.setAttribute("aria-label", `${regionName(region)}: ${summarizeRegion(region)}`);
+  });
+  showDetails(inspection, selected);
+}
+
+function showDetails(inspection: RegionalInspection | null, selected: number | null): void {
+  const region = selected === null ? undefined : inspection?.regions[selected];
+  byId("region-title").textContent = region ? regionName(region) : "No region selected";
+  byId("region-summary").textContent = region
+    ? summarizeRegion(region)
+    : "Click a region of the photo, or focus one, move with the arrow keys and press Enter.";
+  showTerms("region-values", inspection && region ? describeRegion(region, inspection) : []);
+}
+
+function createCell({ index, box: { x, y, width, height } }: RegionMeasurement): HTMLButtonElement {
+  const cell = document.createElement("button");
+  cell.type = "button";
+  cell.className = "region";
+  // One tab stop for the whole grid; the arrow keys move within it.
+  cell.tabIndex = index === 0 ? 0 : -1;
+  Object.assign(cell.style, {
     left: `${x * 100}%`,
     top: `${y * 100}%`,
     width: `${width * 100}%`,
     height: `${height * 100}%`,
   });
-  return div;
+  cell.addEventListener("click", () => {
+    setTabStop(cell);
+    regionView.select(index);
+  });
+  cell.addEventListener("keydown", (event) => {
+    const next = moveInGrid(index, event.key, Math.round(1 / width));
+    if (next === null) return;
+    event.preventDefault();
+    const target = cells[next]!;
+    setTabStop(target);
+    target.focus();
+  });
+  return cell;
+}
+
+function setTabStop(target: HTMLButtonElement): void {
+  for (const cell of cells) cell.tabIndex = cell === target ? 0 : -1;
+}
+
+function regionName({ index, box: { width } }: RegionMeasurement): string {
+  const size = Math.round(1 / width);
+  return `Region row ${Math.floor(index / size) + 1}, column ${(index % size) + 1}`;
 }
 
 function setStatus(id: string, state: "idle" | "working" | "done" | "error", message: string): void {
