@@ -131,6 +131,12 @@ npm run eval -- --dataset path/to/dataset.json --policy path/to/policy.json --ou
 
 The smoke run writes `dist/eval-smoke/results/report.html`, `report.json` and `regions.csv` from a generated synthetic set; it is not calibration. A [committed example report](demos/h1-6-evaluation-report.html) shows its output. The dataset format and metrics are in [docs/evaluation.md](docs/evaluation.md).
 
+```sh
+node scripts/fingerprint-parity.ts [--policy path/to/policy.json] [--export path/to/folder]
+```
+
+Computes the fingerprints of the reference photos in `demos/photos/`, plus an EXIF-rotated JPEG and a transparent PNG generated from them, once with the website's decoder in a local headless Chromium and once with the CLI decoder, and prints how far apart they are under the app policy or the given one. `--export` also writes the six files, to repeat the check from a phone. The results are in [docs/evaluation.md](docs/evaluation.md#fingerprint-parity-between-the-website-and-the-cli-h35).
+
 ## Deployment
 
 The public instance runs on fly.io as the app `ogproof-index`: one machine with 256 MB in `iad`, and a volume `ogproof_data` mounted at `/data` for the SQLite database. A single machine is required because SQLite does not replicate across volumes.
