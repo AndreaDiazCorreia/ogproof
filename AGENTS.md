@@ -1,0 +1,99 @@
+# ogproof - Repository Guidelines
+
+ogproof registers a compact fingerprint of a photo and, when a copy circulates, shows which areas of the copy differ from the registered reference. Built in one day for the SHIP BA hackathon (December 13, 2026). Speed matters more than polish, but the demo must run on real results: no preloaded boxes, no simulated states.
+
+The product is web only: a website with Register and Verify screens, plus an index server. `docs/01-ogproof-unified-proposal.md` is the reference design; when documents disagree, it prevails, except that the mobile app it describes is replaced by the website.
+
+## Project Structure
+
+```
+src/
+  contract/   types for the six operations, plus sample data
+  engine/     normalization, fingerprints, comparison
+  registry/   canonical bytes, Merkle tree, keys, manifest, OpenTimestamps
+  server/     index API over node:http and node:sqlite
+  web/        Vite website: Register and Verify screens
+  cli/        evaluation runner used by the evaluation role
+docs/         design documents and MVP diagram
+```
+
+## Module Responsibilities
+
+- `contract/` - Inputs and outputs of the six operations: compute fingerprints, create record, register, search, verify manifest, compare. Imports nothing. Changes require agreement from both coders.
+- `engine/` - Image normalization to 512 x 512, global dHash, regional descriptors (structure and color) on a configurable 4x4, 8x8 or 16x16 grid (baseline 8x8), comparison. Pure and deterministic. Coder 1.
+- `registry/` - Canonical serialization, Merkle tree with leaf and node domain prefixes, ML-DSA-44 keys and signatures, manifest creation and verification, OpenTimestamps client. Coder 2.
+- `server/` - Register and search endpoints. An untrusted index: it returns candidates by distance and never decides whether something matches. Coder 2.
+- `web/` - UI only. Register screen (coder 1), Verify, record detail and manifest import (coder 2).
+- `cli/` - Runs the engine over a folder of originals and variants and writes JSON or CSV. Coder 1.
+
+Dependency rules: `engine` and `registry` import only `contract`, never each other. `server` imports only `contract`. Only `web` and `cli` combine modules. Import modules through the `package.json` aliases (`#contract`, `#engine`, `#registry`).
+
+## Commands
+
+- `npm install` - Install dependencies. `.npmrc` disables install scripts and saves exact versions.
+- `npm run dev` - Website on port 5173, proxies `/api` to port 3000.
+- `npm run dev:server` - Index server on port 3000 with reload.
+- `npm run build` - Build the website into `dist/`.
+- `npm start` - Run the index server.
+- `npm run eval` - Run the evaluation CLI.
+- `npm test` - Run `src/**/*.test.ts` with `node:test`.
+- `npm run typecheck` - Type-check the whole project.
+
+Run `npm run typecheck` and `npm test` before every push.
+
+## Coding Style
+
+- TypeScript, strict mode, ES modules. Node 24 or later runs the sources directly without a build step.
+- Only erasable syntax (`erasableSyntaxOnly`): no `enum`, no `namespace`, no parameter properties. Use string literal unions and `as const` objects.
+- Relative imports include the `.ts` extension. Type-only imports use `import type`.
+- `camelCase` for functions and variables, `PascalCase` for types, `SCREAMING_SNAKE_CASE` for constants.
+- Handle errors explicitly. No silent fallbacks on invalid input, manifests or server responses.
+- Code, comments, documentation and commit messages in English. No emojis.
+
+## Domain Rules
+
+- The photo never leaves the device. Only fingerprints and manifests are sent.
+- The private key is generated and kept in the browser. It is never sent anywhere.
+- The browser verifies everything the server returns: signature, Merkle root and timestamp.
+- The record id is the hash of the canonical signed bytes. A retry reuses the built record: no new signature, no new date.
+- The OpenTimestamps proof is stored outside the signed bytes.
+- Visual result, manifest integrity and timestamp status are reported separately.
+- Result wording follows the proposal: "No match found", never "not registered"; "Differences detected relative to the reference", never "altered"; never "authentic".
+- Thresholds come from measurements with the team's photos, not from the documents. Once the demo profile is frozen, changing it requires registering the references again.
+
+## Testing
+
+- Tests live next to the code as `*.test.ts`, using `node:test` and `node:assert`.
+- `registry` must keep the tamper tests: flipping one bit of a regional fingerprint, a color descriptor, the global fingerprint or a profile parameter must make verification fail.
+- `engine` tests check determinism: the same image twice gives identical output.
+- Tests do not call public services such as OpenTimestamps calendars.
+
+## Dependencies
+
+Do not add, remove or update dependencies without approval from the team.
+
+| Purpose | Package |
+| --- | --- |
+| ML-DSA-44 signatures | `@noble/post-quantum` |
+| SHA-256 and other hashes | `@noble/hashes` |
+| EXIF orientation | `exifr` |
+| JPEG and PNG decoding in the CLI (dev) | `jpeg-js`, `pngjs` |
+| Website bundler and dev server (dev) | `vite` |
+| Type checking (dev) | `typescript`, `@types/node` |
+
+There is no OpenTimestamps dependency: the npm package is unmaintained and the TypeScript client is not published. The client lives in `registry/` and goes through the server if the calendars reject browser requests (CORS).
+
+## Git
+
+Hackathon rules, lighter than usual:
+
+- Commit often. Conventional Commits are preferred (`feat:`, `fix:`, `docs:`, `chore:`), but a clear imperative subject is enough.
+- One branch per Todoist task, named after its id, for example `feat/h1-4-fingerprint`. Small pull requests into `main`; self-merge is fine once `npm run typecheck` and `npm test` pass.
+- Trivial fixes (typos, docs, config) can go straight to `main`.
+- Never force-push `main` or rewrite shared history.
+- Never commit secrets, private keys, `.env` files, `node_modules/`, `dist/` or SQLite databases. Demo photos live in the shared folder, not in the repository; small test fixtures are allowed.
+
+## Documentation
+
+- Keep `README.md` and this file consistent when commands, structure or dependencies change.
+- `docs/` holds the design as written for the hackathon. Do not rewrite it to match the code; record deviations in `README.md` instead.

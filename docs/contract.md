@@ -1,7 +1,7 @@
 # H1.2 — Shared contract
 
 This document defines the first implementation contract. Public TypeScript shapes
-live in [contracts.ts](../packages/core/src/contracts.ts). The functions are not
+live in [src/contract/index.ts](../src/contract/index.ts). The functions are not
 implemented yet. Threshold calibration, image-quality evaluation, and runtime
 validation follow in their respective tasks.
 
@@ -20,8 +20,8 @@ All return `Result<T>`; all except the pure comparator are asynchronous. A netwo
 failure is an error, not a successful empty search. Expected errors use the declared
 codes. Error messages contain diagnostics, never private keys or image bytes.
 
-Images, decoder buffers, and signing capabilities stay on the device. The browser
-and phone use one fingerprint implementation. There is no requirement to implement
+Images, decoder buffers, and signing capabilities stay on the device. The website
+and evaluation CLI use one fingerprint implementation. There is no requirement to implement
 all six ports in one class or package runtime.
 
 ## 2. Processing profile: `ogproof-image`, version 1
@@ -36,7 +36,7 @@ boundary; the verifier does not silently resize or translate stored descriptors.
 
 ### Decode and normalize
 
-1. Validate the encoded input and decode to 8-bit sRGB channels. The demo phone
+1. Validate the encoded input and decode to 8-bit sRGB channels. The demo browser
    determines the supported decoder and file formats; unsupported formats return
    `unsupported_image_format`. The optional MIME type is a hint, not authority.
 2. Apply EXIF orientation exactly once. Respect a decoder that has already applied
@@ -53,7 +53,7 @@ boundary; the verifier does not silently resize or translate stored descriptors.
 
 Here and below, `round(x)` for these nonnegative quantities is `floor(x + 0.5)`.
 Use JavaScript number arithmetic; reject nonfinite values. A shared resize routine
-does not guarantee identical decoders. H3.5 checks real phone/browser results,
+does not guarantee identical decoders. H3.5 checks real browser results,
 including orientation and transparency.
 
 ### Hashes, tiles, and color
@@ -286,7 +286,7 @@ another record. Reuse the originally stored receipt's `receivedAt`. A server mus
 validate a retry as well; an existing ID does not excuse invalid submitted contents.
 
 An offline queue persists the constructed manifest, including its original signature
-and claimed time. Edits to an already registered gallery asset do not overwrite the
+and claimed time. Edits to an already registered image do not overwrite the
 first processed reference. That reference is the version first processed, not proof
 of trusted capture. The portable bundle can bypass search; no promise is made that
 Bitcoin verification works without the required chain data.
@@ -296,7 +296,7 @@ Bitcoin verification works without the required chain data.
 These are requirements for the following tasks, not tests already passing:
 
 - Exact image input repeated through the same pipeline produces identical descriptors.
-- Real phone/browser fixtures check orientation, color handling, and transparency.
+- Real browser fixtures check orientation, color handling, and transparency.
 - Each supported grid produces exactly `grid.size ** 2` tiles and overlay boxes
   covering the query once. Different query/reference grids are rejected, not coerced.
 - Exact comparisons produce no differing regions; flat regions may be inconclusive.
