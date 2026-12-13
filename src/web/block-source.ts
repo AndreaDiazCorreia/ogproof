@@ -25,7 +25,7 @@ export function createBlockHeaderLookup({
   timeoutMs = BLOCK_SOURCE_TIMEOUT_MS,
 }: BlockSourceOptions): BlockHeaderLookup {
   async function text(path: string): Promise<string> {
-    const response = await fetch(`${baseUrl}${path}`, { signal: AbortSignal.timeout(timeoutMs) });
+    const response = await fetch(`${baseUrl}${path}`, { cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) throw new Error(`Block source answered ${response.status} for ${path}`);
     const bytes = await readCapped(response, MAX_REPLY_BYTES);
     if (bytes === null) throw new Error(`Block source reply too long for ${path}`);

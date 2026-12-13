@@ -430,6 +430,24 @@ test("switching source drops candidates but keeps the verified bundle", async ()
   assert.deepEqual(query(), { status: "ready" });
 });
 
+test("importing a candidate never shows the previously imported bundle again", async () => {
+  const older = await manifestFor(fingerprints(2));
+  const manifest = await manifestFor(fingerprints(1));
+  const bytes = new TextEncoder().encode(JSON.stringify({ manifest: older }));
+  const { flow, records } = searcher(found([record(manifest)]));
+  flow.setSource("bundle");
+  await flow.selectBundle({ name: "old.json", size: bytes.length, arrayBuffer: async () => bytes.buffer });
+  const previous = records.at(-1);
+  assert.equal(previous?.reference.manifest.registrationId, older.registrationId);
+
+  flow.setSource("search");
+  await flow.selectPhoto(photo(0));
+  flow.selectCandidate(manifest.registrationId);
+  await flow.importCandidate();
+  assert.equal(records.filter((shown) => shown === previous).length, 1);
+  assert.equal(records.at(-1)?.reference.manifest.registrationId, manifest.registrationId);
+});
+
 test("publication and timestamp states are worded separately", () => {
   const receipt = {
     status: "registered",

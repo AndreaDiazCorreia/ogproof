@@ -8,8 +8,9 @@ const HEADER =
 
 function fakeFetch(routes: Record<string, string | number>) {
   const calls: string[] = [];
-  const fetch = (async (input: string | URL | Request) => {
+  const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const path = String(input).replace("https://blocks.test/api", "");
+    if (init?.cache !== "no-store") throw new Error(`request for ${path} may be served from cache`);
     calls.push(path);
     const reply = routes[path];
     if (reply === undefined) return new Response("not found", { status: 404 });

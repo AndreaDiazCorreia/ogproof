@@ -46,9 +46,9 @@ export function describePublication(
 function receiptRows({ disposition, receivedAt, reportedTimestamp }: RegistrationReceipt) {
   const timestamp =
     reportedTimestamp.status === "pending"
-      ? "Server reports: pending. Not checked by this page."
+      ? "Server reports: pending. The proof is checked on this device when the record is found by search."
       : reportedTimestamp.status === "confirmed"
-        ? "Server reports: confirmed. This page has no Bitcoin chain verifier, so it is not a verified date."
+        ? "Server reports: confirmed. That is the server's claim, not a verified date; searching the index for this record checks it against Bitcoin on this device."
         : `Server reports an error: ${reportedTimestamp.message}. The registration stands without a timestamp. Publishing again after a minute asks for the current state.`;
   return [
     [

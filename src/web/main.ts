@@ -10,7 +10,7 @@ import { bindHold } from "./hold-button.ts";
 import { computeFingerprint, decodeImage } from "./image-decoder.ts";
 import { createIndexClient } from "./index-client.ts";
 import { describePublication, describeRecordTimestamp, describeSearch, OFFLINE_NOTE } from "./index-view.ts";
-import type { RecordTimestampView } from "./index-view.ts";
+import type { RecordTimestampState, RecordTimestampView } from "./index-view.ts";
 import { createKeyLoader, keyFingerprint } from "./key-store.ts";
 import { createRegisterFlow, NOT_PUBLISHED } from "./register-flow.ts";
 import type { Publication, RegisterState } from "./register-flow.ts";
@@ -54,8 +54,8 @@ const holdButton = element("overlay-hold", HTMLButtonElement);
 const hatchToggle = element("show-unassessable", HTMLInputElement);
 const viewOptions = element("view-options", HTMLDetailsElement);
 const setup = element("setup", HTMLDetailsElement);
-/** The imported reference has a timestamp problem, to be named even with setup closed. */
-let referenceTimestampError = false;
+/** The timestamp state on screen, named on the closed setup when it is an error. */
+let recordTimestampState: RecordTimestampState | null = null;
 
 const regionView = createRegionView(showRegions);
 /** One button per region of the inspection on screen, in row-major order. */
@@ -322,7 +322,10 @@ function createCandidate({ bundle, globalDistance }: Candidate): HTMLLIElement {
 function showRecord(record: VerifiedBundle | null): void {
   const check = ++latestRecordCheck;
   byId("record").hidden = !record;
-  if (!record) return;
+  if (!record) {
+    recordTimestampState = null;
+    return;
+  }
   const { registrationId, payload } = record.reference.manifest;
   byId("record-id").textContent = registrationId;
   byId("record-signature").textContent =
@@ -351,11 +354,13 @@ function paintTimestamp({ state, label, note }: RecordTimestampView): void {
   badge.dataset["state"] = state;
   badge.textContent = label;
   byId("record-timestamp-note").textContent = note;
+  recordTimestampState = state;
+  // A check can end after the comparison closed the setup.
+  if (!setup.open) labelClosedSetup();
 }
 
 function showBundle(state: BundleState): void {
   byId("reference").hidden = state.status !== "verified";
-  referenceTimestampError = state.status === "verified" && state.bundle.timestamp.status === "error";
   if (state.status === "error") openSetup();
   if (state.status === "working") return setStatus("bundle-status", "working", "Verifying the bundle...");
   if (state.status === "error") {
@@ -411,21 +416,20 @@ function openSetup(): void {
 
 /** Makes room for the photo. Problems hidden inside are named on the closed section. */
 function closeSetup(): void {
-  const selected = shownSearch?.candidates.find(
-    ({ bundle }) => bundle.reference.manifest.registrationId === shownSearch?.selected,
-  );
-  const alerts: string[] = [];
-  if (shownSearch ? selected?.bundle.timestamp.status === "error" : referenceTimestampError) {
-    alerts.push("Reference timestamp error");
-  }
-  if (shownSearch?.rejected.length) {
-    alerts.push(`Records rejected by local checks: ${shownSearch.rejected.length}`);
-  }
-  labelSetup(shownSearch ? "Change photo or candidate" : "Change photo or reference", alerts);
+  labelClosedSetup();
   // Focus must not be left on a control that is about to disappear.
   const hadFocus = setup.contains(document.activeElement);
   setup.open = false;
   if (hadFocus) byId("setup-summary").focus({ preventScroll: true });
+}
+
+function labelClosedSetup(): void {
+  const alerts: string[] = [];
+  if (recordTimestampState === "error") alerts.push("Reference timestamp error");
+  if (shownSearch?.rejected.length) {
+    alerts.push(`Records rejected by local checks: ${shownSearch.rejected.length}`);
+  }
+  labelSetup(shownSearch ? "Change photo or candidate" : "Change photo or reference", alerts);
 }
 
 function labelSetup(label: string, alerts: readonly string[]): void {

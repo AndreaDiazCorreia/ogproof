@@ -6277,7 +6277,10 @@
 	*/
 	function createBlockHeaderLookup({ fetch, baseUrl = `${BLOCK_SOURCE_ORIGIN}/api`, timeoutMs = BLOCK_SOURCE_TIMEOUT_MS }) {
 		async function text(path) {
-			const response = await fetch(`${baseUrl}${path}`, { signal: AbortSignal.timeout(timeoutMs) });
+			const response = await fetch(`${baseUrl}${path}`, {
+				cache: "no-store",
+				signal: AbortSignal.timeout(timeoutMs)
+			});
 			if (!response.ok) throw new Error(`Block source answered ${response.status} for ${path}`);
 			const bytes = await readCapped(response, MAX_REPLY_BYTES);
 			if (bytes === null) throw new Error(`Block source reply too long for ${path}`);
@@ -9574,7 +9577,7 @@
 		};
 	}
 	function receiptRows({ disposition, receivedAt, reportedTimestamp }) {
-		const timestamp = reportedTimestamp.status === "pending" ? "Server reports: pending. Not checked by this page." : reportedTimestamp.status === "confirmed" ? "Server reports: confirmed. This page has no Bitcoin chain verifier, so it is not a verified date." : `Server reports an error: ${reportedTimestamp.message}. The registration stands without a timestamp. Publishing again after a minute asks for the current state.`;
+		const timestamp = reportedTimestamp.status === "pending" ? "Server reports: pending. The proof is checked on this device when the record is found by search." : reportedTimestamp.status === "confirmed" ? "Server reports: confirmed. That is the server's claim, not a verified date; searching the index for this record checks it against Bitcoin on this device." : `Server reports an error: ${reportedTimestamp.message}. The registration stands without a timestamp. Publishing again after a minute asks for the current state.`;
 		return [
 			["Index record", disposition === "created" ? "Created by this request" : "Already in the index"],
 			["Received by the server (its own clock, not a trusted timestamp)", receivedAt],
@@ -10338,6 +10341,7 @@
 			const selected = found && find(found.results, found.results.selected);
 			if (!selected) return;
 			const bytes = new TextEncoder().encode(selected.bundleText);
+			imported = null;
 			setSource("bundle");
 			await selectBundle({
 				name: "candidate.json",
@@ -10391,8 +10395,8 @@
 	var hatchToggle = element("show-unassessable", HTMLInputElement);
 	var viewOptions = element("view-options", HTMLDetailsElement);
 	var setup = element("setup", HTMLDetailsElement);
-	/** The imported reference has a timestamp problem, to be named even with setup closed. */
-	var referenceTimestampError = false;
+	/** The timestamp state on screen, named on the closed setup when it is an error. */
+	var recordTimestampState = null;
 	var regionView = createRegionView(showRegions);
 	/** One button per region of the inspection on screen, in row-major order. */
 	var cells = [];
@@ -10620,7 +10624,10 @@
 	function showRecord(record) {
 		const check = ++latestRecordCheck;
 		byId("record").hidden = !record;
-		if (!record) return;
+		if (!record) {
+			recordTimestampState = null;
+			return;
+		}
 		const { registrationId, payload } = record.reference.manifest;
 		byId("record-id").textContent = registrationId;
 		byId("record-signature").textContent = "Valid. The ML-DSA-44 signature, Merkle root and registration ID were checked on this device.";
@@ -10655,10 +10662,11 @@
 		badge.dataset["state"] = state;
 		badge.textContent = label;
 		byId("record-timestamp-note").textContent = note;
+		recordTimestampState = state;
+		if (!setup.open) labelClosedSetup();
 	}
 	function showBundle(state) {
 		byId("reference").hidden = state.status !== "verified";
-		referenceTimestampError = state.status === "verified" && state.bundle.timestamp.status === "error";
 		if (state.status === "error") openSetup();
 		if (state.status === "working") return setStatus("bundle-status", "working", "Verifying the bundle...");
 		if (state.status === "error") return setStatus("bundle-status", "error", `Bundle rejected. ${state.message}`);
@@ -10700,14 +10708,16 @@
 	}
 	/** Makes room for the photo. Problems hidden inside are named on the closed section. */
 	function closeSetup() {
-		const selected = shownSearch?.candidates.find(({ bundle }) => bundle.reference.manifest.registrationId === shownSearch?.selected);
-		const alerts = [];
-		if (shownSearch ? selected?.bundle.timestamp.status === "error" : referenceTimestampError) alerts.push("Reference timestamp error");
-		if (shownSearch?.rejected.length) alerts.push(`Records rejected by local checks: ${shownSearch.rejected.length}`);
-		labelSetup(shownSearch ? "Change photo or candidate" : "Change photo or reference", alerts);
+		labelClosedSetup();
 		const hadFocus = setup.contains(document.activeElement);
 		setup.open = false;
 		if (hadFocus) byId("setup-summary").focus({ preventScroll: true });
+	}
+	function labelClosedSetup() {
+		const alerts = [];
+		if (recordTimestampState === "error") alerts.push("Reference timestamp error");
+		if (shownSearch?.rejected.length) alerts.push(`Records rejected by local checks: ${shownSearch.rejected.length}`);
+		labelSetup(shownSearch ? "Change photo or candidate" : "Change photo or reference", alerts);
 	}
 	function labelSetup(label, alerts) {
 		byId("setup-summary").textContent = [label, ...alerts].join(". ");

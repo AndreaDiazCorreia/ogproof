@@ -170,6 +170,8 @@ export function createVerifyFlow(ports: VerifyPorts) {
     const selected = found && find(found.results, found.results.selected);
     if (!selected) return;
     const bytes = new TextEncoder().encode(selected.bundleText);
+    // The previous import is replaced, so it is never shown or checked on the way.
+    imported = null;
     setSource("bundle");
     await selectBundle({ name: "candidate.json", size: bytes.length, arrayBuffer: async () => bytes.buffer });
   }
