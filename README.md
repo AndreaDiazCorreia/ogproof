@@ -6,7 +6,7 @@ Built for the SHIP BA hackathon, Buenos Aires, December 13, 2026.
 
 ## Current status
 
-The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG, PNG and still WebP are implemented (see [image formats](#image-formats)). H1.5 comparison of fingerprints is implemented with uncalibrated, caller-supplied thresholds. A [comparison demo](#try-the-comparison-demo), a [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. H1.6 adds an [offline evaluation runner](#run-the-offline-evaluation). The OpenTimestamps client in `src/registry/` stamps and upgrades proofs from the command line. H1.7 manifest creation and verification (RFC 8785 canonical bytes, domain-separated Merkle tree, ML-DSA-44 signature, registration id) is implemented in `src/registry/`; the signing seed is generated on the device and is the caller's to store. H2.3 adds the [web app](#try-the-web-app): a Register screen that signs a manifest in the browser and exports it, and a companion Verify screen that checks an imported bundle and a copy. There is no working server yet, so nothing is published, searched or timestamped from the website. Detection quality has not been measured. The sections below describe the intended product.
+The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG, PNG and still WebP are implemented (see [image formats](#image-formats)). H1.5 comparison of fingerprints is implemented with uncalibrated, caller-supplied thresholds. A [comparison demo](#try-the-comparison-demo), a [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. H1.6 adds an [offline evaluation runner](#run-the-offline-evaluation). The OpenTimestamps client in `src/registry/` stamps and upgrades proofs from the command line. H1.7 manifest creation and verification (RFC 8785 canonical bytes, domain-separated Merkle tree, ML-DSA-44 signature, registration id) is implemented in `src/registry/`; the signing seed is generated on the device and is the caller's to store. H2.3 adds the [web app](#try-the-web-app): a Register screen that signs a manifest in the browser and exports it, and a companion Verify screen that checks an imported bundle and a copy. The H1.8 [index server](docs/server.md) registers manifests idempotently, stamps each registration ID and searches by global fingerprint distance; the website is not connected yet. Detection quality has not been measured. The sections below describe the intended product.
 
 - [Shared TypeScript contract](src/contract/index.ts): types for the six operations.
 - [Contract specification](docs/contract.md): processing, comparison, validation, exact signed bytes, timestamp states and transport.
@@ -14,6 +14,7 @@ The H1.2 shared contract is merged. H1.3 image normalization of already decoded 
 - [Fingerprints](docs/fingerprints.md): engine functions, browser decoder and its limits.
 - [Comparison](docs/comparison.md): engine functions, unsigned demo file, manual steps and limits.
 - [OpenTimestamps](docs/opentimestamps.md): stamping, upgrading and timestamp states.
+- [Index server](docs/server.md): routes, configuration and timestamp handling.
 
 The [unified proposal](docs/01-ogproof-unified-proposal.md) is the product reference. The contract adds proposed interoperability detail to it.
 
@@ -181,7 +182,7 @@ The contract supplies no default thresholds. The grid and thresholds must be cal
 
 ## Getting started
 
-Requires Node.js 24 or later, which runs the TypeScript sources directly. `.npmrc` disables dependency install scripts. The server entry point is still a placeholder.
+Requires Node.js 24 or later, which runs the TypeScript sources directly. `.npmrc` disables dependency install scripts.
 
 ```sh
 npm install
@@ -219,7 +220,7 @@ Dependency rules:
 
 1. `contract` imports nothing.
 2. `engine` and `registry` import only `contract`, never each other.
-3. `server` imports only `contract`. It is an untrusted index and does not need the engine.
+3. `server` imports `contract` and `registry`, to validate manifests before storing them and to stamp them with OpenTimestamps. It is an untrusted index and does not need the engine.
 4. `web` and `cli` are the only places that combine modules.
 5. `contract` will export sample data so the website can be built before the engine exists; it has types only for now.
 

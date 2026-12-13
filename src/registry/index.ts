@@ -1,7 +1,14 @@
 export { decodeBase64Url, encodeBase64Url } from "./encoding.ts";
 export { canonicalBytes, canonicalize } from "./jcs.ts";
 export { createLocalSigner, generateSigningSeed, SIGNING_SEED_LENGTH } from "./keys.ts";
-export { computeRegistrationId, createManifest, signatureMessage, verifyManifest } from "./manifest.ts";
+export { parseJsonStrict } from "./json.ts";
+export {
+  checkManifestIntegrity,
+  computeRegistrationId,
+  createManifest,
+  signatureMessage,
+  verifyManifest,
+} from "./manifest.ts";
 export { computeMerkleRoot, merkleNodeHash, tileLeafHash } from "./merkle.ts";
 export {
   createTimestampVerifier,
