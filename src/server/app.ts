@@ -18,6 +18,7 @@ import {
   upgradeOtsProof,
 } from "#registry";
 import { type RateLimit, RateLimiter } from "./rate-limit.ts";
+import { serveStatic } from "./static.ts";
 import type { ManifestStore } from "./store.ts";
 
 export type StampFunction = (digest: Uint8Array) => Promise<Uint8Array>;
@@ -29,6 +30,8 @@ export interface ServerOptions {
   readonly now?: () => Date;
   readonly maxBodyBytes?: number;
   readonly rateLimits?: { readonly register?: RateLimit; readonly search?: RateLimit };
+  /** Built website served for every GET outside the API; the API alone when absent. */
+  readonly staticDir?: string;
   /** Identifies the client for rate limiting; defaults to the socket's remote address. */
   readonly clientKey?: (request: IncomingMessage) => string;
 }
@@ -272,6 +275,16 @@ export function createRequestListener(options: ServerOptions): RequestListener {
         search(url, response, options.store);
       } else if (path === "/health" && request.method === "GET") {
         send(response, 200, { ok: true });
+      } else if (
+        options.staticDir !== undefined &&
+        (request.method === "GET" || request.method === "HEAD") &&
+        !url.pathname.startsWith("/api/")
+      ) {
+        const outcome = await serveStatic(options.staticDir, url.pathname, request.method, response);
+        if (outcome === "bad_request") throw new HttpError(400, "invalid_response", "Malformed path");
+        if (outcome === "not_found") {
+          sendError(response, 404, { code: "invalid_response", message: `No file at ${url.pathname}` });
+        }
       } else {
         sendError(response, 404, { code: "invalid_response", message: `No route for ${request.method} ${path}` });
       }
