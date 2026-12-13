@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { RegionalInspection } from "#engine";
 import type { RegionView } from "../../hooks/useRegionView.ts";
-import { describeGlobal, hatchApplies, summarizeResult } from "../../views/region-view.ts";
-import type { RegionViewState } from "../../views/region-view.ts";
+import { describeGlobal, summarizeResult } from "../../views/region-view.ts";
+import { hatchApplies } from "../../views/region-overlay.ts";
+import type { RegionViewState } from "../../views/region-state.ts";
 import { Terms } from "../ui/Terms.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { ViewToolbar } from "./ViewToolbar.tsx";

@@ -1,7 +1,9 @@
 import { useImperativeHandle, useRef, useState } from "react";
 import type { Ref } from "react";
-import { moveInGrid, overlayFor, regionName, regionVerdict, shadeColor } from "../../views/region-view.ts";
-import type { RegionViewState } from "../../views/region-view.ts";
+import { regionName, regionVerdict } from "../../views/region-view.ts";
+import { overlayFor, shadeColor } from "../../views/region-overlay.ts";
+import { moveInGrid } from "../../views/region-state.ts";
+import type { RegionViewState } from "../../views/region-state.ts";
 import { cssVars } from "../ui/css-vars.ts";
 
 export interface RegionGridHandle {

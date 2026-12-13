@@ -13,26 +13,28 @@ export interface ShownRecord {
 
 /** Checks the attached proof against the chain on this device. Only the latest check is shown. */
 export function useRecordTimestamp(record: ShownRecord | null): RecordTimestampView | null {
-  const [view, setView] = useState<RecordTimestampView | null>(null);
+  const [result, setResult] = useState<{ showing: number; timestamp: VerifiedTimestamp } | null>(null);
   useEffect(() => {
-    if (!record) return setView(null);
+    if (!record || !verifyTimestamp) return;
     const { bundle } = record;
-    const options = { hasTimestampProof: bundle.hasTimestampProof, standalone };
     const evidence = bundle.timestampEvidence;
-    if (!evidence || !verifyTimestamp) return setView(describeRecordTimestamp(bundle.timestamp, options));
+    if (!evidence) return;
     let current = true;
-    setView(describeRecordTimestamp("checking", options));
     verifyTimestamp({ evidence, expectedDigest: bundle.reference.manifest.registrationId })
       .catch((error: unknown): VerifiedTimestamp => ({
         status: "error",
         message: error instanceof Error ? error.message : "Timestamp check failed.",
       }))
       .then((checked) => {
-        if (current) setView(describeRecordTimestamp(checked, options));
+        if (current) setResult({ showing: record.showing, timestamp: checked });
       });
     return () => {
       current = false;
     };
   }, [record]);
-  return view;
+  if (!record) return null;
+  const { bundle } = record;
+  const checked = result?.showing === record.showing ? result.timestamp : "checking";
+  const timestamp = bundle.timestampEvidence && verifyTimestamp ? checked : bundle.timestamp;
+  return describeRecordTimestamp(timestamp, { hasTimestampProof: bundle.hasTimestampProof, standalone });
 }

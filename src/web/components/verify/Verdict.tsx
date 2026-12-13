@@ -1,6 +1,6 @@
 import type { RegionalInspection } from "#engine";
 import { summarizeResult } from "../../views/region-view.ts";
-import type { ViewMode } from "../../views/region-view.ts";
+import type { ViewMode } from "../../views/region-overlay.ts";
 
 interface VerdictProps {
   readonly inspection: RegionalInspection;

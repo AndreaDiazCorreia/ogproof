@@ -2,72 +2,8 @@
 // measurements and threshold crossings come from the engine.
 import type { RegionalInspection, RegionMeasurement } from "#engine";
 import { SEARCH_MAX_HAMMING } from "../config/app-config.ts";
-
-/** In toolbar order; the first is the default. */
-export const VIEW_MODES = ["structure", "color", "combined"] as const;
-export type ViewMode = (typeof VIEW_MODES)[number];
-
-/** Shading opacity in percent. Outlines do not fade with it. */
-export const OPACITY = { min: 0, max: 100, initial: 35 } as const;
-
-/** Fixed full-scale values, the same for every photo: hash bits and RGB byte units. */
-export const FULL_SCALE = { structure: 64, color: 255 } as const;
-
-export interface RegionOverlay {
-  /** 0 to 1 on the fixed scale, or null when the view has no usable signal. */
-  readonly strength: number | null;
-  /** Missing structure is marked: only on request, and never for equal fingerprints. */
-  readonly hatched: boolean;
-  /** A measurement this view includes is above its threshold. Only then is it marked. */
-  readonly differs: boolean;
-}
-
-export interface OverlayOptions {
-  readonly fingerprintsEqual?: boolean;
-  /** The user asked to see where structure cannot be assessed. */
-  readonly hatch?: boolean;
-}
-
-/** Fractions of each full scale. Structure is null when it is unreliable. */
-export function signals(region: RegionMeasurement): { structure: number | null; color: number } {
-  return {
-    structure: region.structureReliable ? region.structureDistance / FULL_SCALE.structure : null,
-    color: Math.max(region.meanColorDistance, region.stdColorDistance) / FULL_SCALE.color,
-  };
-}
-
-const colorDiffers = ({ exceeds }: RegionMeasurement) => exceeds.meanColor || exceeds.stdColor;
-
-export function overlayFor(
-  region: RegionMeasurement,
-  mode: ViewMode,
-  { fingerprintsEqual = false, hatch = false }: OverlayOptions = {},
-): RegionOverlay {
-  const { structure, color } = signals(region);
-  const fraction =
-    mode === "structure" ? structure : mode === "color" ? color : Math.max(color, structure ?? 0);
-  return {
-    // The square root keeps small differences visible without reordering any.
-    strength: fraction === null ? null : Math.sqrt(fraction),
-    hatched: hatch && !fingerprintsEqual && mode !== "color" && structure === null,
-    differs:
-      (mode !== "color" && region.exceeds.structure) || (mode !== "structure" && colorDiffers(region)),
-  };
-}
-
-/** Whether asking for unassessable structure would show anything. */
-export function hatchApplies(inspection: RegionalInspection, mode: ViewMode): boolean {
-  return (
-    !inspection.fingerprintsEqual &&
-    mode !== "color" &&
-    inspection.regions.some((region) => !region.structureReliable)
-  );
-}
-
-/** One hue, denser for larger values; clear at zero. */
-export function shadeColor(strength: number): string {
-  return `rgb(255 112 48 / ${(0.75 * strength).toFixed(3)})`;
-}
+import { colorDiffers, FULL_SCALE, modeCounts, regionCounts } from "./region-overlay.ts";
+import type { ViewMode } from "./region-overlay.ts";
 
 /** What a region shows, in words. It follows threshold crossings, never how large they look. */
 export function regionVerdict(
@@ -124,29 +60,6 @@ export function describeRegion(
         : `Unreliable: a luminance variance is not above ${policy.flatVarianceThreshold}`,
     ],
   ];
-}
-
-export function regionCounts({ regions }: RegionalInspection) {
-  const count = (matches: (region: RegionMeasurement) => boolean) => regions.filter(matches).length;
-  return {
-    total: regions.length,
-    different: count((region) => region.status === "difference_detected"),
-    inconclusive: count((region) => region.status === "inconclusive"),
-    color: count(colorDiffers),
-    structure: count((region) => region.exceeds.structure),
-    structureUnavailable: count((region) => !region.structureReliable),
-  };
-}
-
-/** Regions marked by each view. Combined is their union, not their sum. */
-export function modeCounts(inspection: RegionalInspection) {
-  const { total, structure, color, structureUnavailable } = regionCounts(inspection);
-  return {
-    /** Null when no region could be assessed, which is not the same as zero. */
-    structure: structureUnavailable === total ? null : structure,
-    color,
-    combined: inspection.regions.filter((region) => overlayFor(region, "combined").differs).length,
-  };
 }
 
 const HEADLINES = {
@@ -257,7 +170,7 @@ export function describeGlobal(inspection: RegionalInspection) {
   const rows: readonly (readonly [label: string, value: string])[] = [
     ["Global fingerprint agreement", `${agreement}% (matching bits, not percentage of image unchanged)`],
     ["Global distance", `${globalDistance} of 64 bits`],
-    ["Search cutoff", `${SEARCH_MAX_HAMMING} bits`],
+    ["Standard search cutoff", `${SEARCH_MAX_HAMMING} bits`],
     ["Inconclusive regions", `${counts.inconclusive} of ${counts.total}`],
     ["Applied comparison policy", `${policy.id} version ${policy.version} (${policy.decisionRule})`],
     [
@@ -269,8 +182,8 @@ export function describeGlobal(inspection: RegionalInspection) {
   return {
     rows,
     note: globalDistance > SEARCH_MAX_HAMMING
-      ? "The global distance is above the search cutoff. The cutoff only picks search candidates; you chose this reference, so every region is still compared. A high value can come from large edits, different framing or a different photo."
-      : "The global distance is within the search cutoff. It is context only.",
+      ? "The global distance is above the standard search cutoff. This reference was selected explicitly, so every region is still compared. A high value can come from large edits, different framing or a different photo."
+      : "The global distance is within the standard search cutoff. It is context only.",
   };
 }
 
@@ -322,94 +235,8 @@ export function regionReadings(
   ];
 }
 
-/** Arrow, Home and End movement over a square row-major grid. Null for other keys. */
-export function moveInGrid(index: number, key: string, size: number): number | null {
-  const column = index % size;
-  const row = Math.floor(index / size);
-  switch (key) {
-    case "ArrowLeft":
-      return column > 0 ? index - 1 : index;
-    case "ArrowRight":
-      return column < size - 1 ? index + 1 : index;
-    case "ArrowUp":
-      return row > 0 ? index - size : index;
-    case "ArrowDown":
-      return row < size - 1 ? index + size : index;
-    case "Home":
-      return index - column;
-    case "End":
-      return index - column + size - 1;
-    default:
-      return null;
-  }
-}
-
-export interface RegionViewState {
-  /** Null when there is nothing to show; no overlay or selection may remain. */
-  readonly inspection: RegionalInspection | null;
-  readonly mode: ViewMode;
-  /** The inspected region. The inspector is open exactly when this is set. */
-  readonly selected: number | null;
-  /** Shading opacity in percent. */
-  readonly opacity: number;
-  /** Show where structure cannot be assessed. */
-  readonly hatch: boolean;
-  /** The overlay toggle. */
-  readonly shown: boolean;
-  /** True only while the hold-to-hide control is pressed. */
-  readonly held: boolean;
-}
-
-export const INITIAL_REGION_VIEW: RegionViewState = {
-  inspection: null,
-  // Combined outlines every flagged region, so the first view agrees with the verdict.
-  mode: "combined",
-  selected: null,
-  opacity: OPACITY.initial,
-  hatch: false,
-  shown: true,
-  held: false,
-};
-
 /** Rows and columns counted from 1, as read on screen. */
 export function regionName({ index, box: { width } }: RegionMeasurement): string {
   const size = Math.round(1 / width);
   return `Region row ${Math.floor(index / size) + 1}, column ${(index % size) + 1}`;
-}
-
-/**
- * The view mode, opacity and hatching are preferences and survive a new copy. The
- * selection and any hiding do not, so a new result never appears unmarked.
- */
-export function createRegionView(show: (state: RegionViewState) => void) {
-  let state = INITIAL_REGION_VIEW;
-  const update = (change: Partial<RegionViewState>) => {
-    state = { ...state, ...change };
-    show(state);
-  };
-  const reset = (inspection: RegionalInspection | null) =>
-    update({ inspection, selected: null, shown: true, held: false });
-  return {
-    load: (inspection: RegionalInspection) => reset(inspection),
-    clear: () => reset(null),
-    setMode: (mode: ViewMode) => update({ mode }),
-    select(index: number) {
-      if (state.inspection?.regions[index]) update({ selected: index });
-    },
-    close() {
-      if (state.selected !== null) update({ selected: null });
-    },
-    setOpacity(percent: number) {
-      if (!Number.isFinite(percent)) return;
-      update({ opacity: Math.min(OPACITY.max, Math.max(OPACITY.min, percent)) });
-    },
-    setHatch: (hatch: boolean) => update({ hatch }),
-    setShown: (shown: boolean) => update({ shown }),
-    hold() {
-      if (state.inspection && !state.held) update({ held: true });
-    },
-    release() {
-      if (state.held) update({ held: false });
-    },
-  };
 }

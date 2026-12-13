@@ -2,24 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RegionMeasurement } from "#engine";
 import { APP_POLICY } from "../config/app-config.ts";
-import {
-  createRegionView,
-  describeGlobal,
-  describeRegion,
-  hatchApplies,
-  modeCounts,
-  moveInGrid,
-  OPACITY,
-  overlayFor,
-  regionCounts,
-  regionReadings,
-  regionVerdict,
-  shadeColor,
-  summarizeResult,
-  VIEW_MODES,
-  regionName,
-} from "./region-view.ts";
-import type { RegionViewState } from "./region-view.ts";
+import { describeGlobal, describeRegion, regionReadings, regionVerdict, summarizeResult, regionName } from "./region-view.ts";
+import { hatchApplies, modeCounts, OPACITY, overlayFor, regionCounts, shadeColor, VIEW_MODES } from "./region-overlay.ts";
+import { createRegionView, moveInGrid } from "./region-state.ts";
+import type { RegionViewState } from "./region-state.ts";
 
 function region(
   change: Partial<RegionMeasurement> = {},
@@ -220,7 +206,7 @@ test("global agreement is matching bits, shown with the raw distance and cutoff"
   const edge = describeGlobal({ ...inspection, globalDistance: 16, exceedsGlobalThreshold: true });
   assert.match(new Map(edge.rows).get("Global fingerprint agreement")!, /^75% /);
   assert.equal(new Map(edge.rows).get("Global distance"), "16 of 64 bits");
-  assert.equal(new Map(edge.rows).get("Search cutoff"), "16 bits");
+  assert.equal(new Map(edge.rows).get("Standard search cutoff"), "16 bits");
   assert.equal(
     new Map(edge.rows).get("Applied comparison policy"),
     "ogproof-comparison version 2 (structure-or-color-v1)",
@@ -229,9 +215,9 @@ test("global agreement is matching bits, shown with the raw distance and cutoff"
     new Map(edge.rows).get("Applied region thresholds"),
     "Structure above 20 bits, mean color above 4, color standard deviation above 4; structure unassessed at variance 25 or less",
   );
-  assert.match(edge.note, /within the search cutoff/);
+  assert.match(edge.note, /within the standard search cutoff/);
   const far = describeGlobal({ ...inspection, globalDistance: 17, exceedsGlobalThreshold: true });
-  assert.match(far.note, /above the search cutoff.*every region is still compared/);
+  assert.match(far.note, /above the standard search cutoff.*every region is still compared/);
 });
 
 test("readings give each measurement its threshold, and no value for missing structure", () => {

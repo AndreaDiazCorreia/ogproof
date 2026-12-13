@@ -6,14 +6,13 @@ import type {
   RegionResult,
 } from "#contract";
 import { compareVisualOnly, createProfile, fingerprintImage } from "#engine";
-import type { DecodedImage } from "#engine";
+import { clearPhoto, paintPhoto } from "../components/ui/paint-photo.ts";
 import { computeFingerprint, decodeImage } from "../device/image-decoder.ts";
 import { parseReference, serializeReference } from "../index/reference-file.ts";
 
 class DemoError extends Error {}
 
 const MAX_REFERENCE_FILE_BYTES = 1_000_000;
-const MAX_DISPLAY_SIDE = 1600;
 const THRESHOLDS = [
   "globalMaxHamming",
   "structureMaxHamming",
@@ -114,8 +113,7 @@ function dropReference(): void {
 function dropQuery(): void {
   latestQuery++;
   query = null;
-  canvas.width = 0;
-  canvas.height = 0;
+  clearPhoto(canvas);
   element("viewer", HTMLElement).hidden = true;
   hideResult();
 }
@@ -136,35 +134,13 @@ async function setQuery(): Promise<void> {
     if (selection !== latestQuery) return;
     const fingerprints = fingerprintImage({ image: decoded.value.image, profile });
     if (!fingerprints.ok) throw new DemoError(fingerprints.error.message);
-    paint(decoded.value.image);
+    paintPhoto(canvas, decoded.value.image);
     query = fingerprints.value;
     element("viewer", HTMLElement).hidden = false;
     compare();
   } catch (error) {
     if (selection === latestQuery) fail("query-status", error);
   }
-}
-
-/** Shows the upright copy, scaled down when large. Boxes are relative, so they still fit. */
-function paint({ data, width, height }: DecodedImage): void {
-  const full = document.createElement("canvas");
-  full.width = width;
-  full.height = height;
-  const pixels = context(full).createImageData(width, height);
-  pixels.data.set(data);
-  context(full).putImageData(pixels, 0, 0);
-  const scale = Math.min(1, MAX_DISPLAY_SIDE / Math.max(width, height));
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
-  context(canvas).drawImage(full, 0, 0, canvas.width, canvas.height);
-  full.width = 0;
-  full.height = 0;
-}
-
-function context(target: HTMLCanvasElement): CanvasRenderingContext2D {
-  const found = target.getContext("2d", { colorSpace: "srgb" });
-  if (!found) throw new DemoError("This browser could not create a canvas of the image size.");
-  return found;
 }
 
 function compare(): void {

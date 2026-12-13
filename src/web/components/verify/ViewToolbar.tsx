@@ -3,8 +3,9 @@ import type { Ref } from "react";
 import type { RegionalInspection } from "#engine";
 import { useHold } from "../../hooks/useHold.ts";
 import type { RegionView } from "../../hooks/useRegionView.ts";
-import { modeCounts, OPACITY, VIEW_MODES } from "../../views/region-view.ts";
-import type { RegionViewState, ViewMode } from "../../views/region-view.ts";
+import { modeCounts, OPACITY, VIEW_MODES } from "../../views/region-overlay.ts";
+import type { ViewMode } from "../../views/region-overlay.ts";
+import type { RegionViewState } from "../../views/region-state.ts";
 import { Segmented } from "../ui/Segmented.tsx";
 
 const MODE_LABELS: Record<ViewMode, string> = { structure: "Structure", color: "Color", combined: "Combined" };
