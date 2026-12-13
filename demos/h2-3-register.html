@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+    <meta name="ogproof-build" content="standalone" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ogproof - register and verify photo references</title>
     <style>
@@ -55,6 +56,12 @@
       dd { margin: 0; overflow-wrap: anywhere; }
       code { font-family: ui-monospace, monospace; font-size: 0.875rem; overflow-wrap: anywhere; }
       .primary { width: 100%; border: 0; border-radius: 0.75rem; padding: 0.75rem 1rem; background: var(--accent); color: var(--accent-text); }
+      .secondary { width: 100%; margin-top: 0.5rem; border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.6rem 1rem; background: var(--card); color: var(--text); }
+      .secondary[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+      button:disabled { opacity: 0.5; cursor: not-allowed; }
+      #candidates { list-style: none; margin: 0.75rem 0 0; padding: 0; max-height: 24rem; overflow-y: auto; }
+      #candidates li { border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.25rem 0.75rem 0.75rem; margin-top: 0.5rem; }
+      #search-headline { font-weight: 800; font-size: 1.15rem; margin-top: 1rem; }
       #key-panel[data-mode="session"] { border-color: var(--warn); }
       #key-panel[data-mode="session"] h2 { color: var(--warn); }
       #key-panel[data-mode="error"] { border-color: var(--bad); }
@@ -95,7 +102,8 @@
           <h1>Register a photo reference</h1>
           <p class="lead">
             Compact fingerprints of 64 regions are signed with a key held by this
-            browser. The photo never leaves your device.
+            browser. The photo never leaves your device. Nothing is sent until you
+            choose to publish.
           </p>
 
           <div class="card">
@@ -108,7 +116,7 @@
           </div>
 
           <div id="registration" class="card" hidden>
-            <h2>Created locally, not published</h2>
+            <h2 id="registration-title">Created locally, not published</h2>
             <p>Manifest integrity verified on this device.</p>
             <dl>
               <dt>Registration ID</dt>
@@ -121,10 +129,17 @@
               <dd id="registration-file"></dd>
             </dl>
             <button id="download" class="primary" type="button">Download bundle</button>
+            <button id="publish" class="secondary" type="button" disabled>Publish to index</button>
+            <p id="publish-status" class="status" role="status"></p>
+            <dl id="receipt" hidden></dl>
             <p class="hint">
               The page does not keep the bundle: download it before choosing another
-              photo or closing the tab. Its fingerprints can reveal information about
-              the photo, so share it with that in mind. No timestamp was requested.
+              photo or closing the tab. Publishing sends only the signed manifest
+              (fingerprints, signature, public key and declared time), never the
+              photo, its file name or the private key. The server then asks
+              OpenTimestamps calendars to stamp the registration ID. Fingerprints can
+              reveal information about the photo, and others can find a published
+              manifest, so share it with that in mind.
             </p>
           </div>
 
@@ -138,10 +153,20 @@
         <section id="screen-verify" hidden>
           <h1>Check a copy against a reference</h1>
           <p class="lead">
-            Import a signed bundle, then choose a copy of the photo. Nothing is uploaded.
+            Import a signed bundle or search the index, then compare. The photo is
+            never uploaded.
           </p>
 
-          <div class="card">
+          <div class="modes" role="group" aria-label="Reference source">
+            <button id="source-bundle" type="button" aria-pressed="true">Imported bundle</button>
+            <button id="source-search" type="button" aria-pressed="false">Search the index</button>
+          </div>
+          <p id="source-note" class="hint">
+            Searching sends only the photo's global hash and the processing settings
+            to the index server.
+          </p>
+
+          <div id="bundle-card" class="card">
             <h2>1. Signed bundle</h2>
             <label class="picker">
               <strong>Choose a bundle</strong>
@@ -169,13 +194,24 @@
           </div>
 
           <div class="card">
-            <h2>2. Copy to check</h2>
+            <h2 id="query-title">2. Copy to check</h2>
             <label class="picker">
               <strong>Choose a copy</strong>
               <small>JPEG, PNG or still WebP, same framing as the reference</small>
               <input id="verify-photo" type="file" accept="image/jpeg,image/png,image/webp" disabled />
             </label>
             <p id="query-status" class="status" role="status" data-state="idle">Verify a bundle first.</p>
+            <div id="search" hidden>
+              <div aria-live="polite">
+                <p id="search-headline"></p>
+                <div id="search-notes" class="hint"></div>
+              </div>
+              <ul id="candidates"></ul>
+              <div id="candidate-actions" hidden>
+                <button id="candidate-download" class="secondary" type="button">Download the selected bundle</button>
+                <button id="candidate-import" class="secondary" type="button">Use it as the imported bundle</button>
+              </div>
+            </div>
             <div id="result" hidden>
               <div aria-live="polite">
                 <p id="headline"></p>
@@ -605,7 +641,7 @@
 			"meanColorMaxDelta",
 			"stdColorMaxDelta",
 			"flatVarianceThreshold"
-		]) || input["id"] !== "ogproof-comparison" || input["decisionRule"] !== "structure-or-color-v1" || !Number.isSafeInteger(input["version"]) || input["version"] < 1 || !isHamming(input["globalMaxHamming"]) || !isHamming(input["structureMaxHamming"]) || !isInRange(input["meanColorMaxDelta"], 255) || !isInRange(input["stdColorMaxDelta"], 255) || !isInRange(input["flatVarianceThreshold"], MAX_LUMA_VARIANCE$1)) return failure$3("unsupported_policy", "Comparison policy is not a supported structure-or-color-v1 policy with values in range.");
+		]) || input["id"] !== "ogproof-comparison" || input["decisionRule"] !== "structure-or-color-v1" || !Number.isSafeInteger(input["version"]) || input["version"] < 1 || !isHamming(input["globalMaxHamming"]) || !isHamming(input["structureMaxHamming"]) || !isInRange(input["meanColorMaxDelta"], 255) || !isInRange(input["stdColorMaxDelta"], 255) || !isInRange(input["flatVarianceThreshold"], MAX_LUMA_VARIANCE$1)) return failure$4("unsupported_policy", "Comparison policy is not a supported structure-or-color-v1 policy with values in range.");
 		return {
 			ok: true,
 			value: input
@@ -620,9 +656,9 @@
 	var isByte = (value) => Number.isInteger(value) && isInRange(value, 255);
 	var isRgb = (value) => Array.isArray(value) && value.length === 3 && isByte(value[0]) && isByte(value[1]) && isByte(value[2]);
 	function invalidFingerprint(message) {
-		return failure$3("invalid_fingerprint", message);
+		return failure$4("invalid_fingerprint", message);
 	}
-	function failure$3(code, message) {
+	function failure$4(code, message) {
 		return {
 			ok: false,
 			error: {
@@ -632,6 +668,19 @@
 		};
 	}
 	// src/engine/compare.ts
+	/**
+	* The contract's compareFingerprints operation.
+	*
+	* This function performs no cryptographic verification. By TypeScript convention
+	* the caller passes only a VerifiedReference returned by registry verification;
+	* the signature, Merkle root, registration id and timestamp are not rechecked
+	* here. Only the shapes used for comparison and the profile and policy equality
+	* preconditions are.
+	*/
+	var compareFingerprints = (input) => {
+		const trusted = fromVerifiedReference(input);
+		return trusted.ok ? compareVisualOnly(trusted.value) : trusted;
+	};
 	/**
 	* Regional inspection of a verified reference that the user chose explicitly.
 	* compareFingerprints answers whether a search candidate is eligible; this
@@ -661,12 +710,12 @@
 	function fromVerifiedReference(input) {
 		const reference = input?.reference;
 		const payload = reference?.manifest?.payload;
-		if (reference?.integrity !== "valid" || !payload) return failure$2("invalid_manifest", "A verified reference is required.");
+		if (reference?.integrity !== "valid" || !payload) return failure$3("invalid_manifest", "A verified reference is required.");
 		const signed = validatePolicy(payload.policy);
 		if (!signed.ok) return signed;
 		const local = validatePolicy(input.policy);
 		if (!local.ok) return local;
-		if (!samePolicy(signed.value, local.value)) return failure$2("unsupported_policy", "The signed policy differs from the local policy.");
+		if (!samePolicy(signed.value, local.value)) return failure$3("unsupported_policy", "The signed policy differs from the local policy.");
 		return {
 			ok: true,
 			value: {
@@ -680,6 +729,36 @@
 			}
 		};
 	}
+	/**
+	* Visual comparison of two fingerprint sets under an explicit policy. It does not
+	* establish provenance, signature validity, timestamps or any eligibility beyond
+	* the visual global threshold.
+	*/
+	function compareVisualOnly(input) {
+		const checked = validateComparison(input);
+		if (!checked.ok) return checked;
+		const { globalDistance, policy } = checked.value;
+		if (globalDistance > policy.globalMaxHamming) return {
+			ok: true,
+			value: {
+				eligibility: "outside_threshold",
+				globalDistance,
+				visual: null
+			}
+		};
+		const regions = measureRegions(checked.value).map(({ structureReliable: _reliable, exceeds: _exceeds, ...region }) => region);
+		return {
+			ok: true,
+			value: {
+				eligibility: "within_threshold",
+				globalDistance,
+				visual: {
+					status: aggregate(regions),
+					regions
+				}
+			}
+		};
+	}
 	function validateComparison(input) {
 		const query = validateFingerprintSet(input?.query);
 		if (!query.ok) return query;
@@ -687,7 +766,7 @@
 		if (!reference.ok) return reference;
 		const policy = validatePolicy(input.policy);
 		if (!policy.ok) return policy;
-		if (reference.value.profile.grid.size !== query.value.profile.grid.size) return failure$2("unsupported_profile", "Query and reference use different grid sizes.");
+		if (reference.value.profile.grid.size !== query.value.profile.grid.size) return failure$3("unsupported_profile", "Query and reference use different grid sizes.");
 		return {
 			ok: true,
 			value: {
@@ -741,7 +820,7 @@
 	}
 	var maxChannelDistance = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
 	var samePolicy = (a, b) => Object.keys(a).every((key) => a[key] === b[key]);
-	function failure$2(code, message) {
+	function failure$3(code, message) {
 		return {
 			ok: false,
 			error: {
@@ -3077,6 +3156,56 @@
 			sign: async (message) => ml_dsa44.sign(message, secretKey)
 		};
 	}
+	// src/registry/json.ts
+	/** JSON.parse that also rejects duplicate object keys, which JSON.parse silently collapses. */
+	function parseJsonStrict(text) {
+		const value = JSON.parse(text);
+		assertNoDuplicateKeys(text);
+		return value;
+	}
+	function assertNoDuplicateKeys(text) {
+		const stack = [];
+		let index = 0;
+		while (index < text.length) {
+			const char = text[index];
+			if (char === "\"") {
+				const end = endOfString(text, index);
+				const frame = stack.at(-1);
+				if (frame?.keys && frame.expectKey) {
+					const key = JSON.parse(text.slice(index, end + 1));
+					if (frame.keys.has(key)) throw new SyntaxError(`Duplicate JSON key "${key}"`);
+					frame.keys.add(key);
+					frame.expectKey = false;
+				}
+				index = end + 1;
+				continue;
+			}
+			if (char === "{") stack.push({
+				keys: /* @__PURE__ */ new Set(),
+				expectKey: true
+			});
+			else if (char === "[") stack.push({
+				keys: null,
+				expectKey: false
+			});
+			else if (char === "}" || char === "]") stack.pop();
+			else if (char === ",") {
+				const frame = stack.at(-1);
+				if (frame?.keys) frame.expectKey = true;
+			}
+			index += 1;
+		}
+	}
+	function endOfString(text, start) {
+		let index = start + 1;
+		while (index < text.length) {
+			const char = text[index];
+			if (char === "\\") index += 2;
+			else if (char === "\"") return index;
+			else index += 1;
+		}
+		throw new SyntaxError("Unterminated JSON string");
+	}
 	// ../ogproof-h1-6/node_modules/@noble/hashes/_u64.js
 	var fromNumH = (n) => n / 2 ** 32 | 0;
 	var fromNumL = (n) => n >>> 0;
@@ -3456,7 +3585,7 @@
 	var MAX_LUMA_VARIANCE = 16256.25;
 	var HASH64_PATTERN = /^[0-9a-f]{16}$/;
 	var SHA256_PATTERN = /^[0-9a-f]{64}$/;
-	var UTC_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+	var UTC_PATTERN$1 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 	var ContractViolation = class extends Error {
 		name = "ContractViolation";
 		code;
@@ -3611,7 +3740,7 @@
 		};
 	}
 	function readClaimedAt(value, code) {
-		if (typeof value !== "string" || !UTC_PATTERN.test(value)) throw new ContractViolation(code, "claimedAt must use YYYY-MM-DDTHH:mm:ss.sssZ");
+		if (typeof value !== "string" || !UTC_PATTERN$1.test(value)) throw new ContractViolation(code, "claimedAt must use YYYY-MM-DDTHH:mm:ss.sssZ");
 		const parsed = new Date(value);
 		if (Number.isNaN(parsed.getTime()) || parsed.toISOString() !== value) throw new ContractViolation(code, "claimedAt is not a valid UTC time");
 		return value;
@@ -3688,7 +3817,7 @@
 			signature: envelope.signature
 		})));
 	}
-	function failure$1(code, message) {
+	function failure$2(code, message) {
 		return {
 			ok: false,
 			error: {
@@ -3698,7 +3827,7 @@
 		};
 	}
 	function toFailure(error) {
-		if (error instanceof ContractViolation) return failure$1(error.code, error.message);
+		if (error instanceof ContractViolation) return failure$2(error.code, error.message);
 		throw error;
 	}
 	/** Builds and signs a manifest. Persist the result and reuse it for every retry. */
@@ -3709,7 +3838,7 @@
 		try {
 			const fingerprints = readFingerprintSet(input.fingerprints);
 			const policy = readPolicy(input.policy);
-			if (input.signer.algorithm !== "ML-DSA-44") return failure$1("signing_failed", "Signer must use ML-DSA-44");
+			if (input.signer.algorithm !== "ML-DSA-44") return failure$2("signing_failed", "Signer must use ML-DSA-44");
 			const key = readPublicKey(input.signer.publicKey, "signing_failed");
 			publicKey = key.bytes;
 			tiles = fingerprints.tiles;
@@ -3731,9 +3860,9 @@
 		try {
 			signatureBytes = await input.signer.sign(message);
 		} catch (error) {
-			return failure$1("signing_failed", `Signer failed: ${error instanceof Error ? error.message : String(error)}`);
+			return failure$2("signing_failed", `Signer failed: ${error instanceof Error ? error.message : String(error)}`);
 		}
-		if (signatureBytes.length !== 2420 || !ml_dsa44.verify(signatureBytes, message, publicKey)) return failure$1("signing_failed", "Signature does not verify against the signer's public key");
+		if (signatureBytes.length !== 2420 || !ml_dsa44.verify(signatureBytes, message, publicKey)) return failure$2("signing_failed", "Signature does not verify against the signer's public key");
 		const signature = encodeBase64Url(signatureBytes);
 		return {
 			ok: true,
@@ -3781,6 +3910,23 @@
 			};
 		}
 	}
+	function checkIntegrity(manifest) {
+		if (computeMerkleRoot(manifest.tiles) !== manifest.payload.merkleRoot) return {
+			code: "merkle_mismatch",
+			message: "Tiles do not match the signed Merkle root"
+		};
+		const publicKey = readPublicKey(manifest.payload.publicKey, "invalid_manifest").bytes;
+		const signature = readSignature(manifest.signature, "invalid_manifest").bytes;
+		if (!ml_dsa44.verify(signature, signatureMessage(manifest.payload), publicKey)) return {
+			code: "invalid_signature",
+			message: "Signature does not verify"
+		};
+		if (computeRegistrationId(manifest) !== manifest.registrationId) return {
+			code: "id_mismatch",
+			message: "registrationId does not match the signed envelope"
+		};
+		return null;
+	}
 	/** Verifies untrusted manifest data. Integrity and timestamp are reported separately. */
 	async function verifyManifest(input) {
 		let manifest;
@@ -3790,13 +3936,13 @@
 			return toFailure(error);
 		}
 		const { payload } = manifest;
-		if (!sameJson(payload.profile, input.context.supportedProfile)) return failure$1("unsupported_profile", "Manifest profile differs from the locally supported profile");
-		if (!sameJson(payload.policy, input.context.supportedPolicy)) return failure$1("unsupported_policy", "Manifest policy differs from the locally supported policy");
-		if (computeMerkleRoot(manifest.tiles) !== payload.merkleRoot) return failure$1("merkle_mismatch", "Tiles do not match the signed Merkle root");
-		const publicKey = readPublicKey(payload.publicKey, "invalid_manifest").bytes;
-		const signature = readSignature(manifest.signature, "invalid_manifest").bytes;
-		if (!ml_dsa44.verify(signature, signatureMessage(payload), publicKey)) return failure$1("invalid_signature", "Signature does not verify");
-		if (computeRegistrationId(manifest) !== manifest.registrationId) return failure$1("id_mismatch", "registrationId does not match the signed envelope");
+		if (!sameJson(payload.profile, input.context.supportedProfile)) return failure$2("unsupported_profile", "Manifest profile differs from the locally supported profile");
+		if (!sameJson(payload.policy, input.context.supportedPolicy)) return failure$2("unsupported_policy", "Manifest policy differs from the locally supported policy");
+		const integrityError = checkIntegrity(manifest);
+		if (integrityError) return {
+			ok: false,
+			error: integrityError
+		};
 		const timestamp = await checkTimestamp(input.timestampEvidence, manifest.registrationId, input.context);
 		return {
 			ok: true,
@@ -6907,21 +7053,21 @@
 				profile: profile.value
 			});
 		} catch {
-			return failure("invalid_image", "The image could not be processed. It may be too large for this device.");
+			return failure$1("invalid_image", "The image could not be processed. It may be too large for this device.");
 		}
 	};
 	/** Decodes to upright sRGB RGBA. The media type hint is ignored in favor of the bytes. */
 	async function decodeImage(source) {
 		const bytes = source?.bytes;
-		if (!(bytes instanceof Uint8Array) || bytes.length === 0) return failure("invalid_image", "Image bytes are missing or empty.");
+		if (!(bytes instanceof Uint8Array) || bytes.length === 0) return failure$1("invalid_image", "Image bytes are missing or empty.");
 		const format = FORMATS.find(({ signature }) => signature.every(([offset, part]) => part.every((byte, i) => bytes[offset + i] === byte)));
-		if (!format) return failure("unsupported_image_format", "Unsupported format. Choose a JPEG, PNG or WebP file.");
+		if (!format) return failure$1("unsupported_image_format", "Unsupported format. Choose a JPEG, PNG or WebP file.");
 		const isWebp = format.mediaType === "image/webp";
 		if (isWebp) {
 			const container = checkWebp(bytes);
 			if (!container.ok) return container;
 		}
-		if (typeof createImageBitmap !== "function") return failure("unsupported_image_format", "This browser does not support createImageBitmap. Try a current browser.");
+		if (typeof createImageBitmap !== "function") return failure$1("unsupported_image_format", "This browser does not support createImageBitmap. Try a current browser.");
 		let bitmap;
 		try {
 			const blob = new Blob([new Uint8Array(bytes)], { type: format.mediaType });
@@ -6932,10 +7078,10 @@
 			try {
 				bitmap = await createImageBitmap(blob, { imageOrientation: "from-image" });
 			} catch (error) {
-				return error instanceof TypeError ? failure("unsupported_image_format", "This browser cannot apply image orientation while decoding. Try a current browser.") : failure("invalid_image", "The browser could not decode this image. It may be corrupt, unsupported or too large.");
+				return error instanceof TypeError ? failure$1("unsupported_image_format", "This browser cannot apply image orientation while decoding. Try a current browser.") : failure$1("invalid_image", "The browser could not decode this image. It may be corrupt, unsupported or too large.");
 			}
 			const { width, height } = bitmap;
-			if (width > 16384 || height > 16384 || width * height > MAX_PIXELS) return failure("invalid_image", `Image is ${width} x ${height}. The limit is ${MAX_DIMENSION} pixels per side and ${MAX_PIXELS} pixels in total.`);
+			if (width > 16384 || height > 16384 || width * height > MAX_PIXELS) return failure$1("invalid_image", `Image is ${width} x ${height}. The limit is ${MAX_DIMENSION} pixels per side and ${MAX_PIXELS} pixels in total.`);
 			const data = readPixels(bitmap);
 			if (!data.ok) return data;
 			return {
@@ -6952,12 +7098,12 @@
 				}
 			};
 		} catch {
-			return failure("invalid_image", "The browser could not read the image pixels. It may be too large for this device.");
+			return failure$1("invalid_image", "The browser could not read the image pixels. It may be too large for this device.");
 		} finally {
 			bitmap?.close();
 		}
 	}
-	function failure(code, message) {
+	function failure$1(code, message) {
 		return {
 			ok: false,
 			error: {
@@ -6971,7 +7117,7 @@
 	* animations, which would otherwise be reduced to one frame without notice.
 	*/
 	function checkWebp(bytes) {
-		const corrupt = () => failure("invalid_image", "This WebP file is truncated or corrupt.");
+		const corrupt = () => failure$1("invalid_image", "This WebP file is truncated or corrupt.");
 		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 		if (bytes.length < 12) return corrupt();
 		const end = 8 + view.getUint32(4, true);
@@ -6993,7 +7139,7 @@
 			hasImage ||= type === "VP8 " || type === "VP8L";
 			offset = data + size + size % 2;
 		}
-		if (animated) return failure("unsupported_image_format", "Animated WebP is not supported. Choose a still image.");
+		if (animated) return failure$1("unsupported_image_format", "Animated WebP is not supported. Choose a still image.");
 		return hasImage ? {
 			ok: true,
 			value: null
@@ -7032,9 +7178,9 @@
 				colorSpace: "srgb",
 				willReadFrequently: true
 			});
-			if (!context) return failure("invalid_image", "This browser could not create a canvas of the image size.");
+			if (!context) return failure$1("invalid_image", "This browser could not create a canvas of the image size.");
 			context.fillRect(width - 1, height - 1, 1, 1);
-			if (context.getImageData(width - 1, height - 1, 1, 1).data[3] !== 255) return failure("invalid_image", "This image is larger than this browser's canvas supports.");
+			if (context.getImageData(width - 1, height - 1, 1, 1).data[3] !== 255) return failure$1("invalid_image", "This image is larger than this browser's canvas supports.");
 			context.clearRect(width - 1, height - 1, 1, 1);
 			context.drawImage(bitmap, 0, 0);
 			return {
@@ -7045,6 +7191,251 @@
 			canvas.width = 0;
 			canvas.height = 0;
 		}
+	}
+	/** Longer than the 10 seconds the server may spend asking calendars to stamp. */
+	var REQUEST_TIMEOUT_MS = 2e4;
+	var MAX_MESSAGE_LENGTH = 300;
+	var UTC_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+	var ERROR_CODES = {
+		invalid_image: true,
+		unsupported_image_format: true,
+		invalid_fingerprint: true,
+		unsupported_format: true,
+		unsupported_profile: true,
+		unsupported_policy: true,
+		invalid_manifest: true,
+		merkle_mismatch: true,
+		invalid_signature: true,
+		id_mismatch: true,
+		signing_failed: true,
+		network_error: true,
+		registration_rejected: true,
+		invalid_response: true
+	};
+	function createIndexClient({ fetch, baseUrl = "/api", timeoutMs = REQUEST_TIMEOUT_MS }) {
+		/** Sends one request and unwraps the `Result` envelope. */
+		async function exchange(path, init) {
+			const controller = new AbortController();
+			const timer = setTimeout(() => controller.abort(), timeoutMs);
+			let status;
+			let bytes;
+			try {
+				const response = await fetch(`${baseUrl}${path}`, {
+					...init,
+					signal: controller.signal,
+					cache: "no-store",
+					credentials: "omit",
+					redirect: "error"
+				});
+				status = response.status;
+				bytes = await readCapped(response);
+			} catch {
+				return failure("network_error", controller.signal.aborted ? "The index server did not answer in time." : "The index server could not be reached.");
+			} finally {
+				clearTimeout(timer);
+			}
+			if (bytes === null) return unusable("The answer from the index server is too large.");
+			const problem = `The index server gave an unusable answer (HTTP ${status}). Check that it is running.`;
+			let body;
+			try {
+				body = parseJsonStrict(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+			} catch {
+				return unusable(problem);
+			}
+			if (hasKeys(body, ["ok", "value"]) && body["ok"] === true && status >= 200 && status < 300) return {
+				ok: true,
+				value: {
+					status,
+					value: body["value"]
+				}
+			};
+			if (hasKeys(body, ["ok", "error"]) && body["ok"] === false && status >= 400) {
+				const error = readError(body["error"]);
+				if (error) return {
+					ok: false,
+					error
+				};
+			}
+			return unusable(problem);
+		}
+		return {
+			async register(manifest) {
+				const answer = await exchange("/manifests", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(manifest)
+				});
+				return answer.ok ? readReceipt(answer.value, manifest.registrationId) : answer;
+			},
+			async search(query) {
+				const answer = await exchange(`/search?${new URLSearchParams({
+					globalHash: query.globalHash,
+					profileId: query.profileId,
+					profileVersion: String(query.profileVersion),
+					gridSize: String(query.gridSize),
+					maxDistance: String(query.maxDistance),
+					limit: String(query.limit)
+				})}`, { method: "GET" });
+				if (!answer.ok) return answer;
+				const { status, value } = answer.value;
+				if (status !== 200 || !hasKeys(value, ["candidates", "truncated"]) || !Array.isArray(value["candidates"]) || value["candidates"].length > query.limit || typeof value["truncated"] !== "boolean") return unusable("The index server sent a malformed search result.");
+				return {
+					ok: true,
+					value: {
+						candidates: value["candidates"],
+						truncated: value["truncated"]
+					}
+				};
+			}
+		};
+	}
+	function readReceipt({ status, value }, registrationId) {
+		const malformed = () => unusable("The index server sent a malformed acknowledgment.");
+		if (!hasKeys(value, [
+			"status",
+			"registrationId",
+			"disposition",
+			"receivedAt",
+			"reportedTimestamp"
+		])) return malformed();
+		if (value["registrationId"] !== registrationId) return unusable("The acknowledgment names a different registration ID.");
+		const disposition = status === 201 ? "created" : status === 200 ? "already_exists" : null;
+		const receivedAt = value["receivedAt"];
+		const reportedTimestamp = readReportedTimestamp(value["reportedTimestamp"]);
+		if (value["status"] !== "registered" || disposition === null || value["disposition"] !== disposition || !isUtcTimestamp(receivedAt) || reportedTimestamp === null) return malformed();
+		return {
+			ok: true,
+			value: {
+				status: "registered",
+				registrationId,
+				disposition,
+				receivedAt,
+				reportedTimestamp
+			}
+		};
+	}
+	function readReportedTimestamp(value) {
+		if (hasKeys(value, ["status"])) {
+			const status = value["status"];
+			return status === "pending" || status === "confirmed" ? { status } : null;
+		}
+		return hasKeys(value, ["status", "message"]) && value["status"] === "error" && typeof value["message"] === "string" ? {
+			status: "error",
+			message: value["message"].slice(0, MAX_MESSAGE_LENGTH)
+		} : null;
+	}
+	function readError(value) {
+		if (!hasKeys(value, ["code", "message"])) return null;
+		const { code, message } = value;
+		return typeof code === "string" && Object.hasOwn(ERROR_CODES, code) && typeof message === "string" ? {
+			code,
+			message: message.slice(0, MAX_MESSAGE_LENGTH)
+		} : null;
+	}
+	/** Null when the body is over the cap, so no larger body is ever held. */
+	async function readCapped(response) {
+		if (!response.body) return /* @__PURE__ */ new Uint8Array();
+		const reader = response.body.getReader();
+		const chunks = [];
+		let size = 0;
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			size += value.length;
+			if (size > 2097152) {
+				reader.cancel().catch(() => {});
+				return null;
+			}
+			chunks.push(value);
+		}
+		const bytes = new Uint8Array(size);
+		let offset = 0;
+		for (const chunk of chunks) {
+			bytes.set(chunk, offset);
+			offset += chunk.length;
+		}
+		return bytes;
+	}
+	function hasKeys(value, keys) {
+		return typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+	}
+	function isUtcTimestamp(value) {
+		if (typeof value !== "string" || !UTC_PATTERN.test(value)) return false;
+		const time = new Date(value);
+		return !Number.isNaN(time.getTime()) && time.toISOString() === value;
+	}
+	function failure(code, message) {
+		return {
+			ok: false,
+			error: {
+				code,
+				message
+			}
+		};
+	}
+	var unusable = (message) => failure("invalid_response", message);
+	// src/web/index-view.ts
+	var OFFLINE_NOTE = "Run the web app with the index server to publish/search. This standalone file has no network access.";
+	function describePublication({ publishing, receipt, error }, available) {
+		const view = {
+			title: receipt ? "Registered in the index" : "Created locally, not published",
+			button: publishing ? "Publishing..." : receipt ? "Publish the same manifest again" : "Publish to index",
+			disabled: publishing || !available,
+			receipt: receipt ? receiptRows(receipt) : null
+		};
+		if (!available) return {
+			...view,
+			tone: "idle",
+			message: OFFLINE_NOTE
+		};
+		if (publishing) return {
+			...view,
+			tone: "working",
+			message: "Sending the signed manifest to the index..."
+		};
+		if (error) return {
+			...view,
+			tone: "error",
+			message: receipt ? `The latest attempt failed: ${error.message} The earlier acknowledgment still stands.` : `Publication not confirmed: ${error.message} The server may or may not have stored the manifest. Publishing again is safe and sends the same signed manifest.`
+		};
+		if (!receipt) return {
+			...view,
+			tone: "idle",
+			message: ""
+		};
+		return {
+			...view,
+			tone: "done",
+			message: "The index server acknowledged the registration."
+		};
+	}
+	function receiptRows({ disposition, receivedAt, reportedTimestamp }) {
+		const timestamp = reportedTimestamp.status === "pending" ? "Server reports: pending. Not checked by this page." : reportedTimestamp.status === "confirmed" ? "Server reports: confirmed. This page has no Bitcoin chain verifier, so it is not a verified date." : `Server reports an error: ${reportedTimestamp.message}. The registration stands without a timestamp. Publishing again after a minute asks for the current state.`;
+		return [
+			["Index record", disposition === "created" ? "Created by this request" : "Already in the index"],
+			["Received by the server (its own clock, not a trusted timestamp)", receivedAt],
+			["Timestamp (server-reported)", timestamp]
+		];
+	}
+	/** The local state of a verified bundle's timestamp. Nothing here confirms a date. */
+	function describeTimestamp({ timestamp, hasTimestampProof }) {
+		if (timestamp.status === "error") return `Error: ${timestamp.message}`;
+		return hasTimestampProof ? "Not checked. A proof is included, but this page has no Bitcoin chain verifier." : "Not checked. The bundle includes no timestamp proof.";
+	}
+	function describeSearch({ candidates, rejected, truncated }, cutoff) {
+		const count = candidates.length;
+		const notes = [];
+		if (count === 0) notes.push(`No reference within ${cutoff} bits of global distance could be used. This does not show that the photo was never registered. An imported bundle can still be compared.`);
+		else notes.push("Each candidate passed the signature and integrity checks on this device. That does not make it the right reference: anyone can register a photo. Choose one to compare.");
+		if (truncated) notes.push("The server reports more eligible records than it returned, so some are missing here.");
+		if (rejected.length > 0) {
+			const reasons = [...new Set(rejected)].join(" ");
+			notes.push(`Records from the server rejected by local checks: ${rejected.length}. ${reasons}`);
+		}
+		return {
+			headline: count === 0 ? "No match found" : `${count} candidate ${count === 1 ? "reference" : "references"}`,
+			notes
+		};
 	}
 	// src/web/key-store.ts
 	var DATABASE = "ogproof-device-key";
@@ -7137,11 +7528,10 @@
 		if (text.length > 262144) return invalid("The bundle file is too large.");
 		let data;
 		try {
-			data = JSON.parse(text);
-		} catch {
-			return invalid("The file is not valid JSON.");
+			data = parseJsonStrict(text);
+		} catch (error) {
+			return invalid(error instanceof Error && error.message.startsWith("Duplicate JSON key") ? "The file repeats a JSON key, so it is rejected." : "The file is not valid JSON.");
 		}
-		if (hasDuplicateKey(text)) return invalid("The file repeats a JSON key, so it is rejected.");
 		if (typeof data !== "object" || data === null || !Object.hasOwn(data, "manifest") || Object.keys(data).some((key) => key !== "manifest" && key !== "timestampEvidence") || data.timestampEvidence === null) return invalid("This is not a signed ogproof bundle.");
 		return {
 			ok: true,
@@ -7165,19 +7555,6 @@
 			}
 		};
 	}
-	/** JSON.parse keeps only the last duplicate, so keys are checked on the text. Needs valid JSON. */
-	function hasDuplicateKey(json) {
-		const objects = [];
-		for (const [token, text, colon] of json.matchAll(/("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|[{}]/g)) if (token === "{") objects.push(/* @__PURE__ */ new Set());
-		else if (token === "}") objects.pop();
-		else if (colon !== void 0) {
-			const key = JSON.parse(text);
-			const keys = objects.at(-1);
-			if (keys.has(key)) return true;
-			keys.add(key);
-		}
-		return false;
-	}
 	function invalid(message) {
 		return {
 			ok: false,
@@ -7188,9 +7565,19 @@
 		};
 	}
 	// src/web/register-flow.ts
-	function createRegisterFlow({ fingerprint, loadKey, now, show }) {
+	var NOT_PUBLISHED = {
+		publishing: false,
+		receipt: null,
+		error: null
+	};
+	function createRegisterFlow({ fingerprint, loadKey, now, show, submit, showPublication }) {
 		let latest = 0;
 		let registration = null;
+		let publication = NOT_PUBLISHED;
+		function update(next) {
+			publication = next;
+			showPublication(next);
+		}
 		async function select(file) {
 			const selection = ++latest;
 			const stale = () => selection !== latest;
@@ -7199,6 +7586,7 @@
 				message
 			});
 			registration = null;
+			update(NOT_PUBLISHED);
 			show({
 				status: "working",
 				message: "Fingerprinting the photo on this device..."
@@ -7242,8 +7630,42 @@
 				if (!stale()) fail(error instanceof Error ? error.message : "Registration failed.");
 			}
 		}
+		/** Only on request. Every attempt sends the manifest that was signed once. */
+		async function publish() {
+			const target = registration;
+			if (!target || !submit || publication.publishing) return;
+			const { receipt } = publication;
+			update({
+				publishing: true,
+				receipt,
+				error: null
+			});
+			let result;
+			try {
+				result = await submit(target.manifest);
+			} catch (error) {
+				result = {
+					ok: false,
+					error: {
+						code: "network_error",
+						message: error instanceof Error ? error.message : "The request failed."
+					}
+				};
+			}
+			if (registration !== target) return;
+			update(result.ok ? {
+				publishing: false,
+				receipt: result.value,
+				error: null
+			} : {
+				publishing: false,
+				receipt,
+				error: result.error
+			});
+		}
 		return {
 			select,
+			publish,
 			current: () => registration
 		};
 	}
@@ -7351,14 +7773,104 @@
 			}
 		};
 	}
+	/** Only the global hash and the configuration leave the device. */
+	function searchQueryFor({ profile, globalHash }) {
+		return {
+			globalHash,
+			profileId: profile.id,
+			profileVersion: profile.version,
+			gridSize: profile.grid.size,
+			maxDistance: APP_POLICY.globalMaxHamming,
+			limit: 20
+		};
+	}
+	async function checkCandidates(records, query) {
+		const accepted = /* @__PURE__ */ new Map();
+		const rejected = [];
+		for (const record of records) {
+			const checked = await checkCandidate(record, query);
+			if (typeof checked === "string") {
+				rejected.push(checked);
+				continue;
+			}
+			const id = checked.bundle.reference.manifest.registrationId;
+			if (accepted.has(id)) rejected.push("The same registration ID was returned twice.");
+			else accepted.set(id, checked);
+		}
+		const id = (candidate) => candidate.bundle.reference.manifest.registrationId;
+		return {
+			candidates: [...accepted.values()].sort((a, b) => a.globalDistance - b.globalDistance || (id(a) < id(b) ? -1 : 1)),
+			rejected
+		};
+	}
+	/** The candidate, or why the record is rejected. */
+	async function checkCandidate(record, query) {
+		if (!isRecord(record)) return "Malformed search record.";
+		const { manifest, timestampEvidence, reportedGlobalDistance } = record;
+		const verified = await verifyManifest({
+			manifest,
+			timestampEvidence,
+			context: APP_CONTEXT
+		});
+		if (!verified.ok) return verified.error.message;
+		const compared = compareFingerprints({
+			query,
+			reference: verified.value.reference,
+			policy: APP_POLICY
+		});
+		if (!compared.ok) return compared.error.message;
+		const { eligibility, globalDistance } = compared.value;
+		if (eligibility !== "within_threshold") return `Global distance ${globalDistance}, computed here, is above the requested cutoff of ${APP_POLICY.globalMaxHamming}.`;
+		const hasTimestampProof = timestampEvidence !== void 0;
+		const bundleText = serializeBundle({
+			manifest: verified.value.reference.manifest,
+			...hasTimestampProof ? { timestampEvidence } : {}
+		});
+		if (bundleText.length > 262144) return "The record is too large for a bundle.";
+		return {
+			bundle: {
+				...verified.value,
+				hasTimestampProof
+			},
+			bundleText,
+			globalDistance
+		};
+	}
+	function isRecord(value) {
+		if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+		const fields = value;
+		const distance = fields["reportedGlobalDistance"];
+		return Object.hasOwn(fields, "manifest") && Number.isInteger(distance) && distance >= 0 && distance <= 64 && fields["timestampEvidence"] !== null && Object.keys(fields).every((key) => [
+			"manifest",
+			"timestampEvidence",
+			"reportedGlobalDistance"
+		].includes(key));
+	}
 	// src/web/verify-flow.ts
-	function createVerifyFlow({ readPhoto, showBundle, showQuery }) {
+	function createVerifyFlow(ports) {
+		const { readPhoto, showBundle, showQuery, search, showSource, showSearch } = ports;
 		let latestBundle = 0;
 		let latestQuery = 0;
+		let source = "bundle";
 		let reference = null;
+		let found = null;
+		/** Invalidates any request in progress and everything found by an earlier one. */
+		function discardSearch() {
+			found = null;
+			showSearch(null);
+			return ++latestQuery;
+		}
+		function setSource(next) {
+			if (next === source || next === "search" && !search) return;
+			source = next;
+			discardSearch();
+			showSource(source);
+			showQuery({ status: source === "search" ? "search-ready" : reference ? "ready" : "locked" });
+		}
 		async function selectBundle(file) {
+			if (source !== "bundle") return;
 			const selection = ++latestBundle;
-			latestQuery++;
+			discardSearch();
 			reference = null;
 			showQuery({ status: "locked" });
 			showBundle({ status: "working" });
@@ -7375,7 +7887,7 @@
 					status: "verified",
 					bundle: verified.value
 				});
-				showQuery({ status: "ready" });
+				if (source === "bundle") showQuery({ status: "ready" });
 			} catch (error) {
 				if (selection === latestBundle) showBundle({
 					status: "error",
@@ -7384,6 +7896,7 @@
 			}
 		}
 		async function selectPhoto(file) {
+			if (source === "search") return searchPhoto(file);
 			const verified = reference;
 			if (!verified) return;
 			const selection = ++latestQuery;
@@ -7395,20 +7908,7 @@
 					status: "error",
 					message: photo.error.message
 				});
-				const inspected = inspectRegions({
-					query: photo.value.fingerprints,
-					reference: verified,
-					policy: APP_POLICY
-				});
-				if (!inspected.ok) return showQuery({
-					status: "error",
-					message: inspected.error.message
-				});
-				showQuery({
-					status: "compared",
-					result: inspected.value,
-					image: photo.value.image
-				});
+				compare(photo.value, verified);
 			} catch (error) {
 				if (selection === latestQuery) showQuery({
 					status: "error",
@@ -7416,11 +7916,99 @@
 				});
 			}
 		}
+		async function searchPhoto(file) {
+			if (!search) return;
+			const selection = discardSearch();
+			const stale = () => selection !== latestQuery;
+			showQuery({ status: "searching" });
+			try {
+				const photo = await readPhoto(new Uint8Array(await file.arrayBuffer()));
+				if (stale()) return;
+				if (!photo.ok) return showQuery({
+					status: "error",
+					message: photo.error.message
+				});
+				const response = await search(searchQueryFor(photo.value.fingerprints));
+				if (stale()) return;
+				if (!response.ok) {
+					const message = `Search failed, so there is no result either way. ${response.error.message}`;
+					return showQuery({
+						status: "error",
+						message
+					});
+				}
+				const checked = await checkCandidates(response.value.candidates, photo.value.fingerprints);
+				if (stale()) return;
+				const results = {
+					...checked,
+					truncated: response.value.truncated,
+					selected: null
+				};
+				found = {
+					photo: photo.value,
+					results
+				};
+				showSearch(results);
+				showQuery({ status: "searched" });
+			} catch (error) {
+				if (!stale()) showQuery({
+					status: "error",
+					message: describe(error)
+				});
+			}
+		}
+		/** Compares the photo already read with the chosen candidate. */
+		function selectCandidate(registrationId) {
+			if (!found) return;
+			const candidate = find(found.results, registrationId);
+			if (!candidate) return;
+			found = {
+				photo: found.photo,
+				results: {
+					...found.results,
+					selected: registrationId
+				}
+			};
+			showSearch(found.results);
+			compare(found.photo, candidate.bundle.reference);
+		}
+		/** Loads the chosen candidate as if its downloaded bundle had been imported. */
+		async function importCandidate() {
+			const selected = found && find(found.results, found.results.selected);
+			if (!selected) return;
+			const bytes = new TextEncoder().encode(selected.bundleText);
+			setSource("bundle");
+			await selectBundle({
+				name: "candidate.json",
+				size: bytes.length,
+				arrayBuffer: async () => bytes.buffer
+			});
+		}
+		function compare(photo, verified) {
+			const inspected = inspectRegions({
+				query: photo.fingerprints,
+				reference: verified,
+				policy: APP_POLICY
+			});
+			if (!inspected.ok) return showQuery({
+				status: "error",
+				message: inspected.error.message
+			});
+			showQuery({
+				status: "compared",
+				result: inspected.value,
+				image: photo.image
+			});
+		}
 		return {
+			setSource,
 			selectBundle,
-			selectPhoto
+			selectPhoto,
+			selectCandidate,
+			importCandidate
 		};
 	}
+	var find = ({ candidates }, registrationId) => candidates.find(({ bundle }) => bundle.reference.manifest.registrationId === registrationId);
 	var describe = (error) => error instanceof Error ? error.message : "The file could not be processed.";
 	// src/web/main.ts
 	var MAX_DISPLAY_SIDE = 1600;
@@ -7441,6 +8029,9 @@
 	var cells = [];
 	var shownInspection = null;
 	var loadKey = createKeyLoader(browserStorage());
+	var index = document.querySelector("meta[name=\"ogproof-build\"][content=\"standalone\"]") !== null ? null : createIndexClient({ fetch: (url, init) => fetch(url, init) });
+	/** The search on screen, for the actions on its selected candidate. */
+	var shownSearch = null;
 	var register = createRegisterFlow({
 		fingerprint: async (bytes) => {
 			await paintStatus();
@@ -7451,7 +8042,9 @@
 		},
 		loadKey,
 		now: () => /* @__PURE__ */ new Date(),
-		show: showRegistration
+		show: showRegistration,
+		submit: index ? index.register : null,
+		showPublication
 	});
 	var verify = createVerifyFlow({
 		readPhoto: async (bytes) => {
@@ -7473,7 +8066,10 @@
 			};
 		},
 		showBundle,
-		showQuery
+		showQuery,
+		search: index ? index.search : null,
+		showSource,
+		showSearch
 	});
 	for (const screen of SCREENS) byId(`tab-${screen}`).addEventListener("click", () => {
 		for (const other of SCREENS) {
@@ -7485,7 +8081,17 @@
 	onPick(bundlePicker, verify.selectBundle);
 	onPick(queryPicker, verify.selectPhoto);
 	byId("download").addEventListener("click", download);
+	byId("publish").addEventListener("click", () => void register.publish());
+	byId("source-bundle").addEventListener("click", () => verify.setSource("bundle"));
+	byId("source-search").addEventListener("click", () => verify.setSource("search"));
+	byId("candidate-download").addEventListener("click", downloadCandidate);
+	byId("candidate-import").addEventListener("click", () => void verify.importCandidate());
 	for (const mode of VIEW_MODES) byId(`view-${mode}`).addEventListener("click", () => regionView.setMode(mode));
+	if (!index) {
+		element("source-search", HTMLButtonElement).disabled = true;
+		byId("source-note").textContent = OFFLINE_NOTE;
+	}
+	showPublication(NOT_PUBLISHED);
 	showKey();
 	function onPick(input, handle) {
 		input.addEventListener("change", () => {
@@ -7528,28 +8134,101 @@
 		byId("registration-key").textContent = `${key.fingerprint}${key.mode === "session" ? " (session-only key)" : ""}`;
 		byId("registration-time").textContent = manifest.payload.claimedAt ?? "Not declared";
 		byId("registration-file").textContent = fileName;
-		setStatus("register-status", "done", "Created locally. Not published anywhere.");
+		setStatus("register-status", "done", "Signed and verified on this device.");
 		showKey();
+	}
+	function showPublication(publication) {
+		const view = describePublication(publication, index !== null);
+		byId("registration-title").textContent = view.title;
+		const button = element("publish", HTMLButtonElement);
+		button.textContent = view.button;
+		button.disabled = view.disabled;
+		setStatus("publish-status", view.tone, view.message);
+		byId("receipt").hidden = !view.receipt;
+		showTerms("receipt", view.receipt ?? []);
 	}
 	function download() {
 		const registration = register.current();
-		if (!registration) return;
+		if (registration) saveBundle(registration.bundleText, registration.manifest.registrationId);
+	}
+	function downloadCandidate() {
+		const selected = shownSearch?.candidates.find(({ bundle }) => bundle.reference.manifest.registrationId === shownSearch?.selected);
+		if (selected) saveBundle(selected.bundleText, selected.bundle.reference.manifest.registrationId);
+	}
+	function saveBundle(text, registrationId) {
 		const link = document.createElement("a");
-		link.href = URL.createObjectURL(new Blob([registration.bundleText], { type: "application/json" }));
-		link.download = `ogproof-bundle-${registration.manifest.registrationId.slice(0, 12)}.json`;
+		link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+		link.download = `ogproof-bundle-${registrationId.slice(0, 12)}.json`;
 		link.click();
 		setTimeout(() => URL.revokeObjectURL(link.href), 1e3);
+	}
+	function showTerms(id, rows) {
+		byId(id).replaceChildren(...rows.flatMap(([label, value]) => {
+			const term = document.createElement("dt");
+			term.textContent = label;
+			const detail = document.createElement("dd");
+			detail.textContent = value;
+			return [term, detail];
+		}));
+	}
+	function showSource(source) {
+		for (const each of ["bundle", "search"]) byId(`source-${each}`).setAttribute("aria-pressed", String(each === source));
+		byId("bundle-card").hidden = source !== "bundle";
+		byId("query-title").textContent = source === "bundle" ? "2. Copy to check" : "Photo to search for";
+	}
+	function showSearch(state) {
+		const list = byId("candidates");
+		if (state?.candidates !== shownSearch?.candidates) list.replaceChildren(...state?.candidates.map(createCandidate) ?? []);
+		shownSearch = state;
+		byId("search").hidden = !state;
+		byId("candidate-actions").hidden = !state?.selected;
+		const summary = state && describeSearch(state, APP_POLICY.globalMaxHamming);
+		byId("search-headline").textContent = summary?.headline ?? "";
+		byId("search-notes").replaceChildren(...(summary?.notes ?? []).map((note) => {
+			const paragraph = document.createElement("p");
+			paragraph.textContent = note;
+			return paragraph;
+		}));
+		for (const button of list.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset["id"] === state?.selected));
+	}
+	function createCandidate({ bundle, globalDistance }) {
+		const { registrationId, payload } = bundle.reference.manifest;
+		const item = document.createElement("li");
+		const details = document.createElement("dl");
+		details.id = `candidate-${registrationId}`;
+		const button = document.createElement("button");
+		button.type = "button";
+		button.className = "secondary";
+		button.dataset["id"] = registrationId;
+		button.textContent = "Compare with this candidate";
+		button.setAttribute("aria-describedby", details.id);
+		button.addEventListener("click", () => verify.selectCandidate(registrationId));
+		item.append(details, button);
+		for (const [label, value] of [
+			["Registration ID", registrationId],
+			["Global distance (computed here)", `${globalDistance} of 64 bits`],
+			["Manifest integrity", "Verified on this device"],
+			["Public key fingerprint (SHA-256)", keyFingerprint(payload.publicKey)],
+			["Device-declared time (signed, not a trusted timestamp)", payload.claimedAt ?? "Not declared"],
+			["Timestamp", describeTimestamp(bundle)]
+		]) {
+			const term = document.createElement("dt");
+			term.textContent = label;
+			const detail = document.createElement("dd");
+			detail.textContent = value;
+			details.append(term, detail);
+		}
+		return item;
 	}
 	function showBundle(state) {
 		byId("reference").hidden = state.status !== "verified";
 		if (state.status === "working") return setStatus("bundle-status", "working", "Verifying the bundle...");
 		if (state.status === "error") return setStatus("bundle-status", "error", `Bundle rejected. ${state.message}`);
-		const { reference, timestamp, hasTimestampProof } = state.bundle;
-		const { registrationId, payload } = reference.manifest;
+		const { registrationId, payload } = state.bundle.reference.manifest;
 		byId("reference-id").textContent = registrationId;
 		byId("reference-key").textContent = keyFingerprint(payload.publicKey);
 		byId("reference-time").textContent = payload.claimedAt ?? "Not declared";
-		byId("reference-timestamp").textContent = timestamp.status === "error" ? `Error: ${timestamp.message}` : hasTimestampProof ? "Not checked. A proof is included, but this page has no Bitcoin chain verifier." : "Not checked. The bundle includes no timestamp proof.";
+		byId("reference-timestamp").textContent = describeTimestamp(state.bundle);
 		setStatus("bundle-status", "done", "Manifest integrity verified on this device.");
 	}
 	function showQuery(state) {
@@ -7558,7 +8237,10 @@
 		switch (state.status) {
 			case "locked": return setStatus("query-status", "idle", "Verify a bundle first.");
 			case "ready": return setStatus("query-status", "idle", "Choose the copy to check.");
+			case "search-ready": return setStatus("query-status", "idle", "Choose a photo to search for.");
 			case "working": return setStatus("query-status", "working", "Fingerprinting and comparing on this device...");
+			case "searching": return setStatus("query-status", "working", "Fingerprinting on this device and searching the index...");
+			case "searched": return setStatus("query-status", "done", "Search finished. Candidates were checked on this device.");
 			case "error": return setStatus("query-status", "error", state.message);
 			case "compared":
 				try {
@@ -7664,13 +8346,7 @@
 		const region = selected === null ? void 0 : inspection?.regions[selected];
 		byId("region-title").textContent = region ? regionName(region) : "No region selected";
 		byId("region-summary").textContent = region ? summarizeRegion(region) : "Click a region of the photo, or focus one, move with the arrow keys and press Enter.";
-		byId("region-values").replaceChildren(...(inspection && region ? describeRegion(region, inspection) : []).flatMap(([label, value]) => {
-			const term = document.createElement("dt");
-			term.textContent = label;
-			const detail = document.createElement("dd");
-			detail.textContent = value;
-			return [term, detail];
-		}));
+		showTerms("region-values", inspection && region ? describeRegion(region, inspection) : []);
 	}
 	function createCell({ index, box: { x, y, width, height } }) {
 		const cell = document.createElement("button");

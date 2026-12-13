@@ -6,7 +6,7 @@ Built for the SHIP BA hackathon, Buenos Aires, December 13, 2026.
 
 ## Current status
 
-The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG, PNG and still WebP are implemented (see [image formats](#image-formats)). H1.5 comparison of fingerprints is implemented with uncalibrated, caller-supplied thresholds. A [comparison demo](#try-the-comparison-demo), a [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. H1.6 adds an [offline evaluation runner](#run-the-offline-evaluation). The OpenTimestamps client in `src/registry/` stamps and upgrades proofs from the command line. H1.7 manifest creation and verification (RFC 8785 canonical bytes, domain-separated Merkle tree, ML-DSA-44 signature, registration id) is implemented in `src/registry/`; the signing seed is generated on the device and is the caller's to store. H2.3 adds the [web app](#try-the-web-app): a Register screen that signs a manifest in the browser and exports it, and a companion Verify screen that checks an imported bundle and a copy. The H1.8 [index server](docs/server.md) registers manifests idempotently, stamps each registration ID and searches by global fingerprint distance; the website is not connected yet. Detection quality has not been measured. The sections below describe the intended product.
+The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG, PNG and still WebP are implemented (see [image formats](#image-formats)). H1.5 comparison of fingerprints is implemented with uncalibrated, caller-supplied thresholds. A [comparison demo](#try-the-comparison-demo), a [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. H1.6 adds an [offline evaluation runner](#run-the-offline-evaluation). The OpenTimestamps client in `src/registry/` stamps and upgrades proofs from the command line. H1.7 manifest creation and verification (RFC 8785 canonical bytes, domain-separated Merkle tree, ML-DSA-44 signature, registration id) is implemented in `src/registry/`; the signing seed is generated on the device and is the caller's to store. H2.3 adds the [web app](#try-the-web-app): a Register screen that signs a manifest in the browser and exports it, and a companion Verify screen that checks an imported bundle and a copy. The H1.8 [index server](docs/server.md) registers manifests idempotently, stamps each registration ID and searches by global fingerprint distance. The served web app can [publish to it and search it](#publish-and-search-with-the-index-server). Detection quality has not been measured. The sections below describe the intended product.
 
 - [Shared TypeScript contract](src/contract/index.ts): types for the six operations.
 - [Contract specification](docs/contract.md): processing, comparison, validation, exact signed bytes, timestamp states and transport.
@@ -36,7 +36,7 @@ The format is detected from the bytes, not the file name. Animated WebP is rejec
 
 ## Try the web app
 
-Download [demos/h2-3-register.html](demos/h2-3-register.html) (on GitHub, "Download raw file") and open it in a current browser. It is the website itself in one file: no Node, server or network. To run it from source, use `npm run dev` and open http://localhost:5173/.
+Download [demos/h2-3-register.html](demos/h2-3-register.html) (on GitHub, "Download raw file") and open it in a current browser. It is the website itself in one file: no Node, server or network. Publish and search are turned off in that file, which blocks all network access; everything with bundles works. To run the app from source, use `npm run dev` and open http://localhost:5173/.
 
 1. On **Register**, choose a JPEG, PNG or still WebP photo. The page fingerprints it (8 x 8, 64 regions), signs a manifest, verifies it and shows the registration ID and public key fingerprint. It is created locally, not published.
 2. Choose **Download bundle**. Downloading again gives the same file and ID; nothing is signed twice.
@@ -46,7 +46,31 @@ Download [demos/h2-3-register.html](demos/h2-3-register.html) (on GitHub, "Downl
 6. Choose a very different photo. The regions are still shown, with a note that the global distance is above the search cutoff.
 7. Change a tile color value in the bundle and import it again. It is rejected and no photo can be compared.
 
-How to read the heatmap (web app only; the comparison demo below still draws plain boxes):
+### Publish and search with the index server
+
+The standalone file cannot do this. Run both processes, in two terminals:
+
+```sh
+npm run dev:server   # index server on port 3000
+npm run dev          # website at http://localhost:5173, proxies /api to port 3000
+```
+
+1. On **Register**, choose a photo, then **Publish to index**. Nothing is sent before that. The page shows "Registered in the index" only after a valid acknowledgment for the same registration ID, with the server's receipt time and reported timestamp state.
+2. Publishing again sends the same signed manifest, byte for byte: no new signature or time. Use it after a failure, or to ask for the current timestamp state (the server retries a failed stamp at most once a minute).
+3. Stop the server and publish another photo. The page says publication is not confirmed, and the bundle can still be downloaded. Start the server and publish again.
+4. On **Verify**, choose **Search the index**, then a resized, recompressed or edited copy. Candidates within 12 bits are listed with their registration ID and a distance computed in the browser. Choose one to see the heatmap. From there you can download its bundle or use it as the imported bundle.
+
+The publish and search flows behave as follows:
+
+- **What is sent.** Publishing sends the signed manifest. Searching sends the query's global hash, profile ID and version, grid size, distance cutoff and limit. No pixels, file name or private key leave the browser. Published fingerprints can be found by anyone who can reach the server.
+- **Nothing from the server is trusted.** Every candidate is verified against the app's profile and policy, and its distance is recomputed. Records that are tampered, unsupported, repeated or beyond the cutoff are left out and counted. A valid candidate is still not necessarily the right reference, so the page never picks one for you.
+- **"No match found"** means the server returned nothing usable within the cutoff. It does not show that a photo was never registered. A failed request is reported as a failure, not as no match. Import a bundle to compare a copy that search misses.
+- **Timestamps.** The server stamps with OpenTimestamps and reports `pending`, `confirmed` or `error`. That is its claim: the page has no Bitcoin chain verifier and never shows a verified date.
+- **Server requests** go only to `/api` on the page's own origin, time out after 20 seconds and are limited to 2 MB. There is no offline queue: reloading or choosing another photo forgets an unpublished registration unless you downloaded its bundle, and the app has no way to publish an imported bundle.
+
+### Reading the heatmap
+
+This applies to the web app only; the comparison demo below still draws plain boxes.
 
 | View | Shade | Fixed full scale |
 | --- | --- | --- |
@@ -58,21 +82,23 @@ How to read the heatmap (web app only; the comparison demo below still draws pla
 - A shade is a size, not a verdict. Threshold results are counted separately and listed per region. The shade is not a probability and does not outline objects.
 - A region where either luminance variance is not above the flat threshold has no usable structure. It is gray and hatched in Structure, which does not mean unchanged, and hatched over its color shade in Combined. Color is measured normally.
 
+### Keys, bundles and limits
+
 How it behaves:
 
 - **Key.** A 32-byte ML-DSA-44 seed is stored unencrypted in this browser's IndexedDB. It is never exported or put in a bundle. Clearing site data deletes it for good, and the browser may also evict it. If storage cannot be opened, the page says so and uses a session-only key that is lost on close or reload. If a saved key cannot be read, it is reported and never replaced.
 - **Bundle.** Compact `ManifestBundle` JSON. Import rejects duplicate keys, files over 256 kB, bare fingerprint files and any manifest whose profile or policy differs from the one built into the app.
 - **Policy.** Experimental and not calibrated: global distance at most 12, region structure distance 10, mean and std color delta 12, flat variance 25. They are the comparison demo's starting values. Color differences are reported as measured; no overall color shift is subtracted.
-- **Global distance.** On Verify it is context only. The user chose the reference, so every region is inspected even above 12 bits. A comparison with an unrelated photo therefore also produces a map.
+- **Global distance.** With an imported bundle it is context only. The user chose the reference, so every region is inspected even above 12 bits. A comparison with an unrelated photo therefore also produces a map. Search is the opposite: only candidates within 12 bits are listed.
 
 Limits:
 
 - Matching is perceptual. It allows resizing and recompression, and fine details can be missed. It says nothing about authenticity, identity, capture time or exact file equality.
 - A valid signature only shows the bundle is unchanged since the holder of that key signed it. Anyone can sign with their own key, and the page does not say whose key it is.
-- Timestamps are never requested, and an imported proof is shown as not checked: there is no chain verifier in the page. The device time in the manifest is a signed declaration.
+- The page never requests a timestamp itself (the index server does, on publication), and any proof is shown as not checked: there is no chain verifier in the page. The device time in the manifest is a signed declaration.
 - The bundle is not kept by the page. Download it before choosing another photo or closing the tab.
 - Any script on the same origin can read the stored key. For `file://` pages the origin rules depend on the browser, and other local HTML files may share that storage. Keys are separate between the standalone file and a served site.
-- One bundle at a time: no search, index server, offline queue or key backup.
+- One reference at a time: no offline queue or key backup, and no deployed index server.
 
 ## Run the offline evaluation
 

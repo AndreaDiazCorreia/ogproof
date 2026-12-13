@@ -54,6 +54,12 @@
       dd { margin: 0; overflow-wrap: anywhere; }
       code { font-family: ui-monospace, monospace; font-size: 0.875rem; overflow-wrap: anywhere; }
       .primary { width: 100%; border: 0; border-radius: 0.75rem; padding: 0.75rem 1rem; background: var(--accent); color: var(--accent-text); }
+      .secondary { width: 100%; margin-top: 0.5rem; border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.6rem 1rem; background: var(--card); color: var(--text); }
+      .secondary[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+      button:disabled { opacity: 0.5; cursor: not-allowed; }
+      #candidates { list-style: none; margin: 0.75rem 0 0; padding: 0; max-height: 24rem; overflow-y: auto; }
+      #candidates li { border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.25rem 0.75rem 0.75rem; margin-top: 0.5rem; }
+      #search-headline { font-weight: 800; font-size: 1.15rem; margin-top: 1rem; }
       #key-panel[data-mode="session"] { border-color: var(--warn); }
       #key-panel[data-mode="session"] h2 { color: var(--warn); }
       #key-panel[data-mode="error"] { border-color: var(--bad); }
@@ -94,7 +100,8 @@
           <h1>Register a photo reference</h1>
           <p class="lead">
             Compact fingerprints of 64 regions are signed with a key held by this
-            browser. The photo never leaves your device.
+            browser. The photo never leaves your device. Nothing is sent until you
+            choose to publish.
           </p>
 
           <div class="card">
@@ -107,7 +114,7 @@
           </div>
 
           <div id="registration" class="card" hidden>
-            <h2>Created locally, not published</h2>
+            <h2 id="registration-title">Created locally, not published</h2>
             <p>Manifest integrity verified on this device.</p>
             <dl>
               <dt>Registration ID</dt>
@@ -120,10 +127,17 @@
               <dd id="registration-file"></dd>
             </dl>
             <button id="download" class="primary" type="button">Download bundle</button>
+            <button id="publish" class="secondary" type="button" disabled>Publish to index</button>
+            <p id="publish-status" class="status" role="status"></p>
+            <dl id="receipt" hidden></dl>
             <p class="hint">
               The page does not keep the bundle: download it before choosing another
-              photo or closing the tab. Its fingerprints can reveal information about
-              the photo, so share it with that in mind. No timestamp was requested.
+              photo or closing the tab. Publishing sends only the signed manifest
+              (fingerprints, signature, public key and declared time), never the
+              photo, its file name or the private key. The server then asks
+              OpenTimestamps calendars to stamp the registration ID. Fingerprints can
+              reveal information about the photo, and others can find a published
+              manifest, so share it with that in mind.
             </p>
           </div>
 
@@ -137,10 +151,20 @@
         <section id="screen-verify" hidden>
           <h1>Check a copy against a reference</h1>
           <p class="lead">
-            Import a signed bundle, then choose a copy of the photo. Nothing is uploaded.
+            Import a signed bundle or search the index, then compare. The photo is
+            never uploaded.
           </p>
 
-          <div class="card">
+          <div class="modes" role="group" aria-label="Reference source">
+            <button id="source-bundle" type="button" aria-pressed="true">Imported bundle</button>
+            <button id="source-search" type="button" aria-pressed="false">Search the index</button>
+          </div>
+          <p id="source-note" class="hint">
+            Searching sends only the photo's global hash and the processing settings
+            to the index server.
+          </p>
+
+          <div id="bundle-card" class="card">
             <h2>1. Signed bundle</h2>
             <label class="picker">
               <strong>Choose a bundle</strong>
@@ -168,13 +192,24 @@
           </div>
 
           <div class="card">
-            <h2>2. Copy to check</h2>
+            <h2 id="query-title">2. Copy to check</h2>
             <label class="picker">
               <strong>Choose a copy</strong>
               <small>JPEG, PNG or still WebP, same framing as the reference</small>
               <input id="verify-photo" type="file" accept="image/jpeg,image/png,image/webp" disabled />
             </label>
             <p id="query-status" class="status" role="status" data-state="idle">Verify a bundle first.</p>
+            <div id="search" hidden>
+              <div aria-live="polite">
+                <p id="search-headline"></p>
+                <div id="search-notes" class="hint"></div>
+              </div>
+              <ul id="candidates"></ul>
+              <div id="candidate-actions" hidden>
+                <button id="candidate-download" class="secondary" type="button">Download the selected bundle</button>
+                <button id="candidate-import" class="secondary" type="button">Use it as the imported bundle</button>
+              </div>
+            </div>
             <div id="result" hidden>
               <div aria-live="polite">
                 <p id="headline"></p>

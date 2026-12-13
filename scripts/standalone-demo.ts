@@ -10,12 +10,16 @@ const POLICY =
 const root = fileURLToPath(new URL("..", import.meta.url));
 const source = new URL("../src/web/", import.meta.url);
 
+/** Tells a page that uses the index server that this build has none. */
+const OFFLINE_MARKER = '<meta name="ogproof-build" content="standalone" />';
+
 /** Builds src/web/<name>.html and its <entry>.ts into demos/<output>. */
 export async function buildStandaloneDemo(
   name: string,
   output: string,
   globalName: string,
   entry: string = name,
+  { markOffline = false }: { readonly markOffline?: boolean } = {},
 ): Promise<void> {
   const entryTag = `<script type="module" src="./${entry}.ts"></script>`;
   const target = new URL(`../demos/${output}`, import.meta.url);
@@ -51,7 +55,9 @@ export async function buildStandaloneDemo(
   const html = template
     .replace(
       '<meta charset="UTF-8" />',
-      () => `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${POLICY}" />`,
+      () =>
+        `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${POLICY}" />` +
+        (markOffline ? `\n    ${OFFLINE_MARKER}` : ""),
     )
     .replace(entryTag, () => `<script>\n${script}</script>`);
 

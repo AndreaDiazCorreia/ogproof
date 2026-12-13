@@ -75,6 +75,8 @@ async function register(overrides: { slow?: number; hold?: Promise<void>; loadKe
     loadKey: overrides.loadKey ?? (async () => ({ ...key, signer })),
     now: () => new Date("2026-12-13T12:00:00.000Z"),
     show: (state) => states.push(state),
+    submit: null,
+    showPublication: () => {},
   });
   return { flow, states, signatures: () => signatures };
 }
@@ -150,6 +152,9 @@ function verifier(readPhoto?: (bytes: Uint8Array) => Promise<Result<QueryPhoto>>
     },
     showBundle: (state) => bundles.push(state),
     showQuery: (state) => queries.push(state),
+    search: null,
+    showSource: () => {},
+    showSearch: () => {},
   });
   const compared = () => {
     const last = queries.at(-1);

@@ -1,11 +1,13 @@
 // The ogproof web app: Register and Verify screens. Everything runs in this browser.
 import { fingerprintImage } from "#engine";
 import type { DecodedImage, RegionalInspection, RegionMeasurement } from "#engine";
-import { APP_PROFILE } from "./app-config.ts";
+import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
 import { computeFingerprint, decodeImage } from "./image-decoder.ts";
+import { createIndexClient } from "./index-client.ts";
+import { describePublication, describeSearch, describeTimestamp, OFFLINE_NOTE } from "./index-view.ts";
 import { createKeyLoader, keyFingerprint } from "./key-store.ts";
-import { createRegisterFlow } from "./register-flow.ts";
-import type { RegisterState } from "./register-flow.ts";
+import { createRegisterFlow, NOT_PUBLISHED } from "./register-flow.ts";
+import type { Publication, RegisterState } from "./register-flow.ts";
 import {
   createRegionView,
   describeRegion,
@@ -17,8 +19,9 @@ import {
   VIEW_MODES,
 } from "./region-view.ts";
 import type { RegionViewState, ViewMode } from "./region-view.ts";
+import type { Candidate } from "./search.ts";
 import { createVerifyFlow } from "./verify-flow.ts";
-import type { BundleState, QueryState } from "./verify-flow.ts";
+import type { BundleState, QueryState, SearchState, VerifySource } from "./verify-flow.ts";
 
 const MAX_DISPLAY_SIDE = 1600;
 const SCREENS = ["register", "verify"] as const;
@@ -43,6 +46,12 @@ let shownInspection: RegionalInspection | null = null;
 
 const loadKey = createKeyLoader(browserStorage());
 
+// The standalone build blocks all network access and says so in its head.
+const standalone = document.querySelector('meta[name="ogproof-build"][content="standalone"]') !== null;
+const index = standalone ? null : createIndexClient({ fetch: (url, init) => fetch(url, init) });
+/** The search on screen, for the actions on its selected candidate. */
+let shownSearch: SearchState | null = null;
+
 const register = createRegisterFlow({
   fingerprint: async (bytes) => {
     await paintStatus();
@@ -51,6 +60,8 @@ const register = createRegisterFlow({
   loadKey,
   now: () => new Date(),
   show: showRegistration,
+  submit: index ? index.register : null,
+  showPublication,
 });
 
 const verify = createVerifyFlow({
@@ -65,6 +76,9 @@ const verify = createVerifyFlow({
   },
   showBundle,
   showQuery,
+  search: index ? index.search : null,
+  showSource,
+  showSearch,
 });
 
 for (const screen of SCREENS) {
@@ -79,9 +93,19 @@ onPick(registerPhoto, register.select);
 onPick(bundlePicker, verify.selectBundle);
 onPick(queryPicker, verify.selectPhoto);
 byId("download").addEventListener("click", download);
+byId("publish").addEventListener("click", () => void register.publish());
+byId("source-bundle").addEventListener("click", () => verify.setSource("bundle"));
+byId("source-search").addEventListener("click", () => verify.setSource("search"));
+byId("candidate-download").addEventListener("click", downloadCandidate);
+byId("candidate-import").addEventListener("click", () => void verify.importCandidate());
 for (const mode of VIEW_MODES) {
   byId(`view-${mode}`).addEventListener("click", () => regionView.setMode(mode));
 }
+if (!index) {
+  element("source-search", HTMLButtonElement).disabled = true;
+  byId("source-note").textContent = OFFLINE_NOTE;
+}
+showPublication(NOT_PUBLISHED);
 void showKey();
 
 function onPick(input: HTMLInputElement, handle: (file: File) => Promise<void>): void {
@@ -129,18 +153,112 @@ function showRegistration(state: RegisterState): void {
     `${key.fingerprint}${key.mode === "session" ? " (session-only key)" : ""}`;
   byId("registration-time").textContent = manifest.payload.claimedAt ?? "Not declared";
   byId("registration-file").textContent = fileName;
-  setStatus("register-status", "done", "Created locally. Not published anywhere.");
+  setStatus("register-status", "done", "Signed and verified on this device.");
   void showKey();
+}
+
+function showPublication(publication: Publication): void {
+  const view = describePublication(publication, index !== null);
+  byId("registration-title").textContent = view.title;
+  const button = element("publish", HTMLButtonElement);
+  button.textContent = view.button;
+  button.disabled = view.disabled;
+  setStatus("publish-status", view.tone, view.message);
+  byId("receipt").hidden = !view.receipt;
+  showTerms("receipt", view.receipt ?? []);
 }
 
 function download(): void {
   const registration = register.current();
-  if (!registration) return;
+  if (registration) saveBundle(registration.bundleText, registration.manifest.registrationId);
+}
+
+function downloadCandidate(): void {
+  const selected = shownSearch?.candidates.find(
+    ({ bundle }) => bundle.reference.manifest.registrationId === shownSearch?.selected,
+  );
+  if (selected) saveBundle(selected.bundleText, selected.bundle.reference.manifest.registrationId);
+}
+
+function saveBundle(text: string, registrationId: string): void {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([registration.bundleText], { type: "application/json" }));
-  link.download = `ogproof-bundle-${registration.manifest.registrationId.slice(0, 12)}.json`;
+  link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  link.download = `ogproof-bundle-${registrationId.slice(0, 12)}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function showTerms(id: string, rows: readonly (readonly [label: string, value: string])[]): void {
+  byId(id).replaceChildren(
+    ...rows.flatMap(([label, value]) => {
+      const term = document.createElement("dt");
+      term.textContent = label;
+      const detail = document.createElement("dd");
+      detail.textContent = value;
+      return [term, detail];
+    }),
+  );
+}
+
+function showSource(source: VerifySource): void {
+  for (const each of ["bundle", "search"] as const) {
+    byId(`source-${each}`).setAttribute("aria-pressed", String(each === source));
+  }
+  byId("bundle-card").hidden = source !== "bundle";
+  byId("query-title").textContent = source === "bundle" ? "2. Copy to check" : "Photo to search for";
+}
+
+function showSearch(state: SearchState | null): void {
+  const list = byId("candidates");
+  // Buttons are kept across selections, so keyboard focus stays where it was.
+  if (state?.candidates !== shownSearch?.candidates) {
+    list.replaceChildren(...(state?.candidates.map(createCandidate) ?? []));
+  }
+  shownSearch = state;
+  byId("search").hidden = !state;
+  byId("candidate-actions").hidden = !state?.selected;
+  const summary = state && describeSearch(state, APP_POLICY.globalMaxHamming);
+  byId("search-headline").textContent = summary?.headline ?? "";
+  byId("search-notes").replaceChildren(
+    ...(summary?.notes ?? []).map((note) => {
+      const paragraph = document.createElement("p");
+      paragraph.textContent = note;
+      return paragraph;
+    }),
+  );
+  for (const button of list.querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.dataset["id"] === state?.selected));
+  }
+}
+
+function createCandidate({ bundle, globalDistance }: Candidate): HTMLLIElement {
+  const { registrationId, payload } = bundle.reference.manifest;
+  const item = document.createElement("li");
+  const details = document.createElement("dl");
+  details.id = `candidate-${registrationId}`;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "secondary";
+  button.dataset["id"] = registrationId;
+  button.textContent = "Compare with this candidate";
+  button.setAttribute("aria-describedby", details.id);
+  button.addEventListener("click", () => verify.selectCandidate(registrationId));
+  item.append(details, button);
+  for (const [label, value] of [
+    ["Registration ID", registrationId],
+    ["Global distance (computed here)", `${globalDistance} of 64 bits`],
+    ["Manifest integrity", "Verified on this device"],
+    ["Public key fingerprint (SHA-256)", keyFingerprint(payload.publicKey)],
+    ["Device-declared time (signed, not a trusted timestamp)", payload.claimedAt ?? "Not declared"],
+    ["Timestamp", describeTimestamp(bundle)],
+  ] as const) {
+    const term = document.createElement("dt");
+    term.textContent = label;
+    const detail = document.createElement("dd");
+    detail.textContent = value;
+    details.append(term, detail);
+  }
+  return item;
 }
 
 function showBundle(state: BundleState): void {
@@ -149,17 +267,11 @@ function showBundle(state: BundleState): void {
   if (state.status === "error") {
     return setStatus("bundle-status", "error", `Bundle rejected. ${state.message}`);
   }
-  const { reference, timestamp, hasTimestampProof } = state.bundle;
-  const { registrationId, payload } = reference.manifest;
+  const { registrationId, payload } = state.bundle.reference.manifest;
   byId("reference-id").textContent = registrationId;
   byId("reference-key").textContent = keyFingerprint(payload.publicKey);
   byId("reference-time").textContent = payload.claimedAt ?? "Not declared";
-  byId("reference-timestamp").textContent =
-    timestamp.status === "error"
-      ? `Error: ${timestamp.message}`
-      : hasTimestampProof
-        ? "Not checked. A proof is included, but this page has no Bitcoin chain verifier."
-        : "Not checked. The bundle includes no timestamp proof.";
+  byId("reference-timestamp").textContent = describeTimestamp(state.bundle);
   setStatus("bundle-status", "done", "Manifest integrity verified on this device.");
 }
 
@@ -171,8 +283,14 @@ function showQuery(state: QueryState): void {
       return setStatus("query-status", "idle", "Verify a bundle first.");
     case "ready":
       return setStatus("query-status", "idle", "Choose the copy to check.");
+    case "search-ready":
+      return setStatus("query-status", "idle", "Choose a photo to search for.");
     case "working":
       return setStatus("query-status", "working", "Fingerprinting and comparing on this device...");
+    case "searching":
+      return setStatus("query-status", "working", "Fingerprinting on this device and searching the index...");
+    case "searched":
+      return setStatus("query-status", "done", "Search finished. Candidates were checked on this device.");
     case "error":
       return setStatus("query-status", "error", state.message);
     case "compared":
@@ -297,15 +415,7 @@ function showDetails(inspection: RegionalInspection | null, selected: number | n
   byId("region-summary").textContent = region
     ? summarizeRegion(region)
     : "Click a region of the photo, or focus one, move with the arrow keys and press Enter.";
-  byId("region-values").replaceChildren(
-    ...(inspection && region ? describeRegion(region, inspection) : []).flatMap(([label, value]) => {
-      const term = document.createElement("dt");
-      term.textContent = label;
-      const detail = document.createElement("dd");
-      detail.textContent = value;
-      return [term, detail];
-    }),
-  );
+  showTerms("region-values", inspection && region ? describeRegion(region, inspection) : []);
 }
 
 function createCell({ index, box: { x, y, width, height } }: RegionMeasurement): HTMLButtonElement {
