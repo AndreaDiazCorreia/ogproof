@@ -127,6 +127,35 @@ async function checkTimestamp(
   }
 }
 
+function checkIntegrity<T>(manifest: Manifest): Result<T> | null {
+  if (computeMerkleRoot(manifest.tiles) !== manifest.payload.merkleRoot) {
+    return failure("merkle_mismatch", "Tiles do not match the signed Merkle root");
+  }
+  const publicKey = readPublicKey(manifest.payload.publicKey, "invalid_manifest").bytes;
+  const signature = readSignature(manifest.signature, "invalid_manifest").bytes;
+  if (!ml_dsa44.verify(signature, signatureMessage(manifest.payload), publicKey)) {
+    return failure("invalid_signature", "Signature does not verify");
+  }
+  if (computeRegistrationId(manifest) !== manifest.registrationId) {
+    return failure("id_mismatch", "registrationId does not match the signed envelope");
+  }
+  return null;
+}
+
+/**
+ * Structure, Merkle root, signature and id, for any supported profile and any valid
+ * policy. For the index server; clients use verifyManifest with their trusted context.
+ */
+export function checkManifestIntegrity(value: unknown): Result<Manifest> {
+  let manifest: Manifest;
+  try {
+    manifest = readManifest(value);
+  } catch (error) {
+    return toFailure(error);
+  }
+  return checkIntegrity(manifest) ?? { ok: true, value: manifest };
+}
+
 /** Verifies untrusted manifest data. Integrity and timestamp are reported separately. */
 export async function verifyManifest(input: VerifyManifestInput): Promise<Result<ManifestVerification>> {
   let manifest: Manifest;
@@ -142,17 +171,8 @@ export async function verifyManifest(input: VerifyManifestInput): Promise<Result
   if (!sameJson(payload.policy, input.context.supportedPolicy)) {
     return failure("unsupported_policy", "Manifest policy differs from the locally supported policy");
   }
-  if (computeMerkleRoot(manifest.tiles) !== payload.merkleRoot) {
-    return failure("merkle_mismatch", "Tiles do not match the signed Merkle root");
-  }
-  const publicKey = readPublicKey(payload.publicKey, "invalid_manifest").bytes;
-  const signature = readSignature(manifest.signature, "invalid_manifest").bytes;
-  if (!ml_dsa44.verify(signature, signatureMessage(payload), publicKey)) {
-    return failure("invalid_signature", "Signature does not verify");
-  }
-  if (computeRegistrationId(manifest) !== manifest.registrationId) {
-    return failure("id_mismatch", "registrationId does not match the signed envelope");
-  }
+  const integrity = checkIntegrity<ManifestVerification>(manifest);
+  if (integrity) return integrity;
   const timestamp = await checkTimestamp(input.timestampEvidence, manifest.registrationId, input.context);
   return { ok: true, value: { reference: { integrity: "valid", manifest }, timestamp } };
 }

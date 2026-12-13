@@ -28,7 +28,7 @@ docs/         design documents and MVP diagram
 - `web/` - UI only. Register screen (coder 1), Verify, record detail and manifest import (coder 2).
 - `cli/` - Runs the engine over a folder of originals and variants and writes JSON or CSV. Coder 1.
 
-Dependency rules: `engine` and `registry` import only `contract`, never each other. `server` imports only `contract`. Only `web` and `cli` combine modules. Import modules through the `package.json` aliases (`#contract`, `#engine`, `#registry`).
+Dependency rules: `engine` and `registry` import only `contract`, never each other. `server` imports `contract` and `registry`: it validates manifests and stamps them with OpenTimestamps, but never imports `engine`. Only `web` and `cli` combine modules. Import modules through the `package.json` aliases (`#contract`, `#engine`, `#registry`).
 
 ## Commands
 
