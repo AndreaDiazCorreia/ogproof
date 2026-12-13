@@ -11,6 +11,7 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
+    "jsx": "react-jsx",
     "skipLibCheck": true
   },
   "include": ["src", "scripts", "vite.config.ts"]
