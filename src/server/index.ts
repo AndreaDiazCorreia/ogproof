@@ -15,7 +15,10 @@ mkdirSync(dirname(databasePath), { recursive: true });
 const store = new ManifestStore(databasePath);
 const server = createServer(createRequestListener({ store }));
 
+let running = false;
 const runUpgrade = (): void => {
+  if (running) return;
+  running = true;
   retryMissingTimestamps(store)
     .then((stamped) => {
       if (stamped > 0) console.log(`Records stamped after an earlier failure: ${stamped}`);
@@ -24,7 +27,10 @@ const runUpgrade = (): void => {
     .then((changed) => {
       if (changed > 0) console.log(`Timestamps updated: ${changed}`);
     })
-    .catch((error: unknown) => console.error("Timestamp run failed:", error));
+    .catch((error: unknown) => console.error("Timestamp run failed:", error))
+    .finally(() => {
+      running = false;
+    });
 };
 setInterval(runUpgrade, UPGRADE_INTERVAL_MS).unref();
 

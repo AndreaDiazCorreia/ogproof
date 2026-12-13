@@ -86,38 +86,31 @@ async function timestampFor(
 ): Promise<{ proof: Uint8Array | null; timestamp: ReportedTimestampState }> {
   try {
     const proof = await stamp(hexToBytes(registrationId));
-    return { proof, timestamp: toReportedTimestampState(inspectOtsProof(proof, hexToBytes(registrationId))) };
+    const timestamp = toReportedTimestampState(inspectOtsProof(proof, hexToBytes(registrationId)));
+    // An unusable proof is dropped so the record stays eligible for another stamping attempt.
+    return { proof: timestamp.status === "error" ? null : proof, timestamp };
   } catch (error) {
     return { proof: null, timestamp: { status: "error", message: error instanceof Error ? error.message : String(error) } };
   }
 }
 
-function retryDue(lastAttempt: string, now: Date): boolean {
-  return now.getTime() - Date.parse(lastAttempt) >= STAMP_RETRY_DELAY_MS;
-}
-
-async function retryStamp(
-  store: ManifestStore,
-  registrationId: string,
-  stamp: StampFunction,
-  now: () => Date,
-): Promise<ReportedTimestampState> {
-  const { proof, timestamp } = await timestampFor(registrationId, stamp);
-  store.saveStampAttempt(registrationId, proof, timestamp, now().toISOString());
-  return timestamp;
-}
-
-/** Stamps again every record whose earlier stamping failed; returns how many now have a proof. */
+/**
+ * Stamps again records without proof whose last attempt is at least STAMP_RETRY_DELAY_MS old:
+ * all of them, or only the given one. Returns how many now have a proof.
+ */
 export async function retryMissingTimestamps(
   store: ManifestStore,
   stamp: StampFunction = defaultStamp,
   now: () => Date = () => new Date(),
+  registrationId?: string,
 ): Promise<number> {
-  const before = new Date(now().getTime() - STAMP_RETRY_DELAY_MS).toISOString();
+  const current = now();
+  const dueBefore = new Date(current.getTime() - STAMP_RETRY_DELAY_MS).toISOString();
   let stamped = 0;
-  for (const registrationId of store.unstampedBefore(before)) {
-    const timestamp = await retryStamp(store, registrationId, stamp, now);
-    if (timestamp.status !== "error") stamped += 1;
+  for (const id of store.claimStampRetries(current.toISOString(), dueBefore, registrationId)) {
+    const { proof, timestamp } = await timestampFor(id, stamp);
+    store.saveStampResult(id, proof, timestamp);
+    if (proof !== null) stamped += 1;
   }
   return stamped;
 }
@@ -158,8 +151,7 @@ async function register(request: IncomingMessage, response: ServerResponse, opti
   }
   let stored = existing ?? store.get(manifest.registrationId);
   if (!stored) throw new Error("Record vanished after a conflicting insert");
-  if (stored.proof === null && retryDue(stored.lastStampAttempt, now())) {
-    await retryStamp(store, manifest.registrationId, stamp, now);
+  if (stored.proof === null && (await retryMissingTimestamps(store, stamp, now, manifest.registrationId)) > 0) {
     stored = store.get(manifest.registrationId) ?? stored;
   }
   const receipt: RegistrationReceipt = {
@@ -285,12 +277,14 @@ export async function upgradePendingTimestamps(
       console.error(`Timestamp upgrade failed for ${registrationId}:`, error);
       continue;
     }
+    if (upgraded === proof) continue;
     const state = toReportedTimestampState(inspectOtsProof(upgraded, hexToBytes(registrationId)));
-    if (state.status !== "pending") {
-      store.updateTimestamp(registrationId, upgraded, state);
+    if (state.status === "error") {
+      console.error(`Discarding unusable upgrade for ${registrationId}: ${state.message}`);
+      continue;
+    }
+    if (store.replacePendingProof(registrationId, proof, upgraded, state) && state.status === "confirmed") {
       changed += 1;
-    } else if (upgraded !== proof) {
-      store.updateTimestamp(registrationId, upgraded, state);
     }
   }
   return changed;

@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import { connect, type AddressInfo } from "node:net";
@@ -78,8 +82,8 @@ async function startServer(
   stamp: StampFunction = pendingStamp,
   maxBodyBytes?: number,
   now: () => Date = () => new Date("2026-12-13T17:00:00.000Z"),
+  store: ManifestStore = new ManifestStore(":memory:"),
 ): Promise<Harness> {
-  const store = new ManifestStore(":memory:");
   const server = createServer(createRequestListener({ store, stamp, now, ...(maxBodyBytes ? { maxBodyBytes } : {}) }));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -421,6 +425,124 @@ describe("stamping after a failure", () => {
       assert.equal(harness.store.get(manifest.registrationId)?.timestamp.status, "error");
       assert.equal(await retryMissingTimestamps(harness.store, flaky.stamp, now), 0);
       assert.equal(flaky.calls(), 2);
+    } finally {
+      await stop(harness);
+    }
+  });
+});
+
+function calendarReplying(bytes: Uint8Array, delayMs = 0): typeof fetch {
+  return (async () => {
+    if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    return new Response(new Uint8Array(bytes));
+  }) as unknown as typeof fetch;
+}
+
+function attestation(tagHex: string, payload: Uint8Array): Uint8Array {
+  return concatBytes(Uint8Array.of(0x00), hexToBytes(tagHex), Uint8Array.of(payload.length), payload);
+}
+
+function pendingFor(uri: string): Uint8Array {
+  const bytes = new TextEncoder().encode(uri);
+  return attestation("83dfe30d2ef90c8e", concatBytes(Uint8Array.of(bytes.length), bytes));
+}
+
+describe("review fixes", () => {
+  it("migrates a database created before last_stamp_attempt, keeping records and proofs", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "ogproof-"));
+    const path = join(directory, "old.db");
+    try {
+      const manifest = await manifestWith("00000000000000d0");
+      const proof = await pendingStamp(hexToBytes(manifest.registrationId));
+      const legacy = new DatabaseSync(path);
+      legacy.exec(`CREATE TABLE manifests (
+        registration_id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, profile_version INTEGER NOT NULL,
+        grid_size INTEGER NOT NULL, global_hash TEXT NOT NULL, manifest_json TEXT NOT NULL,
+        received_at TEXT NOT NULL, ots_proof BLOB, timestamp_status TEXT NOT NULL, timestamp_message TEXT)`);
+      legacy
+        .prepare("INSERT INTO manifests VALUES (?, 'ogproof-image', 1, 8, ?, ?, '2026-12-13T16:00:00.000Z', ?, 'pending', NULL)")
+        .run(manifest.registrationId, manifest.payload.globalHash, JSON.stringify(manifest), proof);
+      legacy.close();
+
+      const harness = await startServer(pendingStamp, undefined, undefined, new ManifestStore(path));
+      try {
+        const stored = harness.store.get(manifest.registrationId);
+        assert.equal(stored?.lastStampAttempt, "2026-12-13T16:00:00.000Z");
+        assert.deepEqual(stored?.proof, proof);
+        const found = await get(harness.base, searchPath({ globalHash: "00000000000000d0", maxDistance: "0" }));
+        assert.equal(found.status, 200);
+        assert.equal(found.json.value.candidates[0].manifest.registrationId, manifest.registrationId);
+        const retry = await post(harness.base, JSON.stringify(manifest));
+        assert.equal(retry.status, 200);
+        assert.equal(retry.json.value.receivedAt, "2026-12-13T16:00:00.000Z");
+      } finally {
+        await stop(harness);
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("stamps only once when two resubmissions retry at the same time", async () => {
+    let clock = Date.parse("2026-12-13T17:00:00.000Z");
+    let calls = 0;
+    const slowStamp: StampFunction = async (digest) => {
+      calls += 1;
+      if (calls === 1) throw new Error("calendars down");
+      return (await stampDigest(digest, { calendars: [CALENDAR], fetch: calendarReplying(pendingAttestation(), 50) })).proof;
+    };
+    const harness = await startServer(slowStamp, undefined, () => new Date(clock));
+    try {
+      const body = JSON.stringify(await manifestWith("00000000000000d1"));
+      await post(harness.base, body);
+      clock += STAMP_RETRY_DELAY_MS;
+      const [a, b] = await Promise.all([post(harness.base, body), post(harness.base, body)]);
+      assert.equal(calls, 2);
+      assert.deepEqual([a.status, b.status], [200, 200]);
+    } finally {
+      await stop(harness);
+    }
+  });
+
+  it("never lets a slower upgrade overwrite a confirmed proof", async () => {
+    const harness = await startServer();
+    try {
+      const manifest = await manifestWith("00000000000000d2");
+      await post(harness.base, JSON.stringify(manifest));
+      const height = Uint8Array.of(0xa0, 0x9f, 0x37);
+      const block = concatBytes(Uint8Array.of(0x08), attestation("0588960d73d71901", height));
+      const slowPending = upgradePendingTimestamps(harness.store, async (proof) =>
+        (await upgradeOtsProof(proof, { calendars: [CALENDAR], fetch: calendarReplying(pendingFor("https://other.example"), 50) }))
+          .proof,
+      );
+      const fastConfirmed = upgradePendingTimestamps(harness.store, async (proof) =>
+        (await upgradeOtsProof(proof, { calendars: [CALENDAR], fetch: calendarReplying(block) })).proof,
+      );
+      assert.deepEqual(await Promise.all([slowPending, fastConfirmed]), [0, 1]);
+      assert.deepEqual(harness.store.get(manifest.registrationId)?.timestamp, { status: "confirmed" });
+    } finally {
+      await stop(harness);
+    }
+  });
+
+  it("drops a proof without supported attestations so the record is stamped again", async () => {
+    let clock = Date.parse("2026-12-13T17:00:00.000Z");
+    let calls = 0;
+    const unusableThenGood: StampFunction = async (digest) => {
+      calls += 1;
+      const reply = calls === 1 ? attestation("0102030405060708", new Uint8Array()) : pendingAttestation();
+      return (await stampDigest(digest, { calendars: [CALENDAR], fetch: calendarReplying(reply) })).proof;
+    };
+    const harness = await startServer(unusableThenGood, undefined, () => new Date(clock));
+    try {
+      const manifest = await manifestWith("00000000000000d3");
+      const first = await post(harness.base, JSON.stringify(manifest));
+      assert.equal(first.json.value.reportedTimestamp.status, "error");
+      assert.equal(harness.store.get(manifest.registrationId)?.proof, null);
+      clock += STAMP_RETRY_DELAY_MS;
+      const retry = await post(harness.base, JSON.stringify(manifest));
+      assert.equal(calls, 2);
+      assert.deepEqual(retry.json.value.reportedTimestamp, { status: "pending" });
     } finally {
       await stop(harness);
     }

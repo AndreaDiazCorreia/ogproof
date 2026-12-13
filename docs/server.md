@@ -14,6 +14,8 @@ npm start            # or npm run dev:server, which reloads on changes
 | `HOST` | `0.0.0.0` | Listening address; the default is reachable from other devices on the network |
 | `OGPROOF_DB` | `data/ogproof.db` | SQLite database file, created if missing; `*.db` is ignored by git |
 
+Databases created by earlier builds are migrated at startup; records and proofs are kept.
+
 A request whose URL cannot be parsed gets a 400 response. Every route is served at the root and under `/api`, which the Vite dev server proxies unchanged. Responses allow any origin (CORS), so a page served elsewhere on the network can call the server directly.
 
 ## Routes
@@ -30,7 +32,7 @@ Search requires exactly the six query parameters of the contract. It filters by 
 
 ## Timestamps
 
-On the first registration of an id, the server submits the decoded registration id to the OpenTimestamps calendars before answering. The receipt's `reportedTimestamp` is `pending` when at least one calendar accepted it and `error` when none did; the manifest is registered either way. A record without proof is stamped again, at most once a minute, when the same manifest is resubmitted and in the periodic run; its id and `receivedAt` do not change. Every ten minutes, and once at startup, the server retries those records and asks the calendars to upgrade pending proofs, recording `confirmed` when a Bitcoin attestation arrives. Search candidates carry the current proof as `timestampEvidence`.
+On the first registration of an id, the server submits the decoded registration id to the OpenTimestamps calendars before answering. The receipt's `reportedTimestamp` is `pending` when at least one calendar accepted it and `error` when none did; the manifest is registered either way. A proof with no usable attestation is discarded and reported as `error`. A record without proof is stamped again, at most once a minute, when the same manifest is resubmitted and in the periodic run; its id and `receivedAt` do not change. Each retry is reserved in SQLite before the calendars are called, so concurrent requests never stamp the same record twice within that minute. An upgrade only replaces the pending proof it started from, so a slower run cannot overwrite a newer or confirmed proof, and periodic runs never overlap. Every ten minutes, and once at startup, the server retries those records and asks the calendars to upgrade pending proofs, recording `confirmed` when a Bitcoin attestation arrives. Search candidates carry the current proof as `timestampEvidence`.
 
 The reported state is advisory. `confirmed` means the proof claims a Bitcoin block; only the client's timestamp verifier checks it against block headers.
 

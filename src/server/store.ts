@@ -58,6 +58,20 @@ export class ManifestStore {
       );
       CREATE INDEX IF NOT EXISTS manifests_profile ON manifests (profile_id, profile_version, grid_size);
     `);
+    this.#migrate();
+  }
+
+  /** Brings databases from earlier builds up to date without losing records or proofs. */
+  #migrate(): void {
+    const columns = this.#db.prepare("PRAGMA table_info(manifests)").all() as { name: string }[];
+    if (!columns.some((column) => column.name === "last_stamp_attempt")) {
+      this.#db.exec(`
+        ALTER TABLE manifests ADD COLUMN last_stamp_attempt TEXT NOT NULL DEFAULT '';
+        UPDATE manifests SET last_stamp_attempt = received_at WHERE last_stamp_attempt = '';
+      `);
+    }
+    // A stored proof in error state is unusable and would block every retry, which only targets missing proofs.
+    this.#db.exec("UPDATE manifests SET ots_proof = NULL WHERE timestamp_status = 'error' AND ots_proof IS NOT NULL");
   }
 
   get(registrationId: Sha256Hex): StoredRecord | undefined {
@@ -102,34 +116,52 @@ export class ManifestStore {
     return result.changes === 1;
   }
 
-  updateTimestamp(registrationId: Sha256Hex, proof: Uint8Array, timestamp: ReportedTimestampState): void {
-    this.#db
+  /**
+   * Replaces a pending proof only if it is still the one the upgrade started from, so a
+   * slower or overlapping upgrade can never overwrite a newer or confirmed proof.
+   */
+  replacePendingProof(
+    registrationId: Sha256Hex,
+    previous: Uint8Array,
+    proof: Uint8Array,
+    timestamp: ReportedTimestampState,
+  ): boolean {
+    const result = this.#db
       .prepare(
-        "UPDATE manifests SET ots_proof = ?, timestamp_status = ?, timestamp_message = ? WHERE registration_id = ?",
+        `UPDATE manifests SET ots_proof = ?, timestamp_status = ?, timestamp_message = ?
+         WHERE registration_id = ? AND timestamp_status = 'pending' AND ots_proof = ?`,
       )
-      .run(proof, timestamp.status, timestamp.status === "error" ? timestamp.message : null, registrationId);
+      .run(proof, timestamp.status, timestamp.status === "error" ? timestamp.message : null, registrationId, previous);
+    return result.changes === 1;
   }
 
-  /** Only replaces a missing proof, so a concurrent successful stamp is never overwritten. */
-  saveStampAttempt(
-    registrationId: Sha256Hex,
-    proof: Uint8Array | null,
-    timestamp: ReportedTimestampState,
-    attemptedAt: string,
-  ): void {
+  /**
+   * Reserves stamping retries atomically: marks every record without proof whose last
+   * attempt is at or before dueBefore (or only the given one) and returns the ids it marked.
+   * Concurrent callers never receive the same id within one retry delay.
+   */
+  claimStampRetries(attemptedAt: string, dueBefore: string, registrationId?: Sha256Hex): Sha256Hex[] {
+    const filter = registrationId === undefined ? "" : " AND registration_id = ?";
+    const rows = this.#db
+      .prepare(
+        `UPDATE manifests SET last_stamp_attempt = ?
+         WHERE ots_proof IS NULL AND last_stamp_attempt <= ?${filter}
+         RETURNING registration_id`,
+      )
+      .all(attemptedAt, dueBefore, ...(registrationId === undefined ? [] : [registrationId])) as {
+      registration_id: string;
+    }[];
+    return rows.map((row) => row.registration_id);
+  }
+
+  /** Stores the outcome of a claimed retry, never replacing a proof that is already there. */
+  saveStampResult(registrationId: Sha256Hex, proof: Uint8Array | null, timestamp: ReportedTimestampState): void {
     this.#db
       .prepare(
-        `UPDATE manifests SET ots_proof = ?, timestamp_status = ?, timestamp_message = ?, last_stamp_attempt = ?
+        `UPDATE manifests SET ots_proof = ?, timestamp_status = ?, timestamp_message = ?
          WHERE registration_id = ? AND ots_proof IS NULL`,
       )
-      .run(proof, timestamp.status, timestamp.status === "error" ? timestamp.message : null, attemptedAt, registrationId);
-  }
-
-  unstampedBefore(attemptedBefore: string): Sha256Hex[] {
-    const rows = this.#db
-      .prepare("SELECT registration_id FROM manifests WHERE ots_proof IS NULL AND last_stamp_attempt <= ?")
-      .all(attemptedBefore) as { registration_id: string }[];
-    return rows.map((row) => row.registration_id);
+      .run(proof, timestamp.status, timestamp.status === "error" ? timestamp.message : null, registrationId);
   }
 
   pendingProofs(): { registrationId: Sha256Hex; proof: Uint8Array }[] {
