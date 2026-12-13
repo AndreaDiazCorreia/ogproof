@@ -7,7 +7,7 @@ import { createManifest, supportedProfile } from "#registry";
 import { LEGACY_POLICY, signLegacyManifest } from "../registry/legacy-manifest.fixture.ts";
 import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
 import { createIndexClient } from "./index-client.ts";
-import { describePublication, describeSearch, OFFLINE_NOTE } from "./index-view.ts";
+import { describeCandidate, describePublication, describeSearch, OFFLINE_NOTE } from "./index-view.ts";
 import { loadDeviceKey } from "./key-store.ts";
 import { createRegisterFlow, NOT_PUBLISHED } from "./register-flow.ts";
 import type { PickedFile, Publication } from "./register-flow.ts";
@@ -310,7 +310,7 @@ test("lists only candidates that pass local checks, with distances computed here
   await flow.selectPhoto(photo(0));
 
   assert.equal(new URL(urls[0]!, "http://localhost").searchParams.get("maxDistance"), "16");
-  assert.deepEqual(query(), { status: "searched" });
+  assert.deepEqual(query(), { status: "searched", image });
   assert.deepEqual(ids(), [nearer.registrationId, near.registrationId]);
   assert.deepEqual(results()!.candidates.map((candidate) => candidate.globalDistance), [1, 2]);
   assert.equal(results()!.selected, null);
@@ -321,8 +321,117 @@ test("lists only candidates that pass local checks, with distances computed here
 
   const summary = describeSearch(results()!, 16);
   assert.equal(summary.headline, "2 candidate references");
-  assert.match(summary.notes.join(" "), /returned, so some are missing/);
-  assert.match(summary.notes.join(" "), /rejected by local checks: 8/);
+  assert.match(summary.notes.join(" "), /not a confidence score or the share of the photo left unchanged/);
+  assert.match(summary.warnings.join(" "), /returned, so some are missing/);
+  assert.match(summary.warnings.join(" "), /rejected by local checks: 8/);
+  assert.deepEqual(describeCandidate(results()!.candidates[0]!, 0), {
+    name: "Reference 1",
+    shortId: nearer.registrationId.slice(0, 12),
+    agreement: "63 of 64 global hash bits agree",
+    claimed: "Claimed time: not declared",
+  });
+});
+
+test("the only candidate that passes local checks is selected and compared by itself", async () => {
+  const only = await manifestFor(fingerprints(1, 200));
+  const tampered = { ...only, tiles: [{ ...only.tiles[0]!, meanRgb: [9, 0, 0] }, ...only.tiles.slice(1)] };
+  const far = await manifestFor(fingerprints(17));
+  const { flow, query, results, records } = searcher(
+    found([record(tampered), record(only), record(far, 0)], true),
+  );
+  await flow.selectPhoto(photo(0));
+
+  assert.equal(results()!.selected, only.registrationId);
+  const compared = query();
+  assert.ok(compared.status === "compared");
+  assert.equal(compared.result.regions[0]!.meanColorDistance, 200);
+  assert.equal(records.at(-1)?.reference.manifest.registrationId, only.registrationId);
+
+  const { headline, notes, warnings } = describeSearch(results()!, 16);
+  assert.equal(headline, "1 candidate reference");
+  assert.match(notes.join(" "), /does not make it the right or original reference/);
+  assert.equal(warnings.length, 2);
+  assert.doesNotMatch([headline, ...notes, ...warnings].join(" "), /unique/i);
+});
+
+test("rejected records are never selected, whatever the server says about them", async () => {
+  const manifest = await manifestFor(fingerprints(1));
+  const tampered = { ...manifest, tiles: [{ ...manifest.tiles[0]!, meanRgb: [9, 0, 0] }, ...manifest.tiles.slice(1)] };
+  const far = await manifestFor(fingerprints(17));
+  const { flow, query, results, records } = searcher(found([record(tampered, 0), record(far, 0)]));
+  await flow.selectPhoto(photo(0));
+
+  assert.equal(results()!.selected, null);
+  assert.deepEqual(query(), { status: "searched", image });
+  assert.ok(records.every((shown) => shown === null));
+  assert.equal(describeSearch(results()!, 16).headline, "No match found");
+});
+
+test("several candidates wait for a choice", async () => {
+  const first = await manifestFor(fingerprints(1));
+  const second = await manifestFor(fingerprints(2));
+  const { flow, queries, query, results, records } = searcher(found([record(second), record(first)]));
+  await flow.selectPhoto(photo(0));
+
+  assert.equal(results()!.selected, null);
+  assert.deepEqual(query(), { status: "searched", image });
+  assert.ok(queries.every((state) => state.status !== "compared"));
+  assert.ok(records.every((shown) => shown === null));
+});
+
+test("a server build starts on the index search and reads nothing", () => {
+  const { flow, urls, sources, query, results, reads } = searcher(found([]));
+  flow.start();
+  assert.deepEqual(sources, ["search"]);
+  assert.deepEqual(query(), { status: "search-ready" });
+  assert.equal(results(), null);
+  assert.equal(urls.length, 0);
+  assert.equal(reads(), 0);
+});
+
+test("the photo stays through no match and failure, and is searched again only on request", async () => {
+  const manifest = await manifestFor(fingerprints(1));
+  const { flow, urls, query, results, reads } = searcher(found([]), offline, found([record(manifest)]));
+  await flow.searchCurrent();
+  assert.equal(urls.length, 0, "there is no photo to search with yet");
+
+  await flow.selectPhoto(photo(0));
+  assert.deepEqual(query(), { status: "searched", image });
+  await flow.searchCurrent();
+  const failed = query();
+  assert.ok(failed.status === "error");
+  assert.equal(failed.image, image);
+  assert.equal(results(), null);
+
+  await flow.searchCurrent();
+  assert.equal(query().status, "compared");
+  assert.equal(results()!.selected, manifest.registrationId);
+  assert.equal(urls.length, 3);
+  assert.equal(reads(), 1);
+
+  flow.setSource("bundle");
+  await flow.searchCurrent();
+  assert.equal(urls.length, 3);
+});
+
+test("a photo that cannot be read leaves no earlier photo behind", async () => {
+  let reads = 0;
+  const queries: QueryState[] = [];
+  const flow = createVerifyFlow({
+    readPhoto: async () =>
+      reads++ === 0
+        ? { ok: true, value: { image, fingerprints: fingerprints(0) } }
+        : { ok: false, error: { code: "invalid_image", message: "Broken photo" } },
+    showBundle: () => {},
+    showQuery: (state) => queries.push(state),
+    search: createIndexClient({ fetch: async () => found([])() }).search,
+    showSource: () => {},
+    showSearch: () => {},
+    showRecord: () => {},
+  });
+  await flow.selectPhoto(photo(0));
+  await flow.selectPhoto(photo(0));
+  assert.deepEqual(queries.at(-1), { status: "error", message: "Broken photo" });
 });
 
 test("a manifest signing a global limit of 12 is eligible up to the search cutoff of 16", async () => {
@@ -402,16 +511,15 @@ test("the selected candidate keeps its proof for offline use, still not checked"
   assert.deepEqual(JSON.parse(candidate!.bundleText), { manifest, timestampEvidence: evidence });
   assert.equal(candidate!.bundle.timestamp.status, "not_checked");
   assert.deepEqual(candidate!.bundle.timestampEvidence, evidence);
-  assert.ok(records.every((shown) => shown === null), "no record before a candidate is chosen");
+  assert.equal(records.at(-1), candidate!.bundle, "the only candidate is already selected");
 
-  flow.selectCandidate(manifest.registrationId);
-  assert.equal(records.at(-1), candidate!.bundle);
   flow.selectCandidate(manifest.registrationId);
   assert.equal(records.filter((shown) => shown === candidate!.bundle).length, 2, "choosing again retries");
   await flow.importCandidate();
   assert.equal(sources.at(-1), "bundle");
   assert.equal(results(), null);
-  assert.deepEqual(query(), { status: "ready" });
+  // The photo stays, now compared with the imported copy of the reference.
+  assert.equal(query().status, "compared");
   const imported = bundles.at(-1);
   assert.ok(imported?.status === "verified");
   assert.equal(imported.bundle.reference.manifest.registrationId, manifest.registrationId);
@@ -460,7 +568,9 @@ test("a late search answer cannot replace a newer photo, source or bundle", asyn
   held.open();
   await pending;
   assert.deepEqual(first.ids(), [newer.registrationId]);
-  assert.deepEqual(first.query(), { status: "searched" });
+  assert.equal(first.results()!.selected, newer.registrationId);
+  assert.equal(first.query().status, "compared");
+  assert.equal(first.queries.filter((state) => state.status === "compared").length, 1);
 
   const release = gate();
   const second = searcher(async () => {
@@ -473,7 +583,8 @@ test("a late search answer cannot replace a newer photo, source or bundle", asyn
   release.open();
   await abandoned;
   assert.equal(second.results(), null);
-  assert.deepEqual(second.query(), { status: "locked" });
+  assert.deepEqual(second.query(), { status: "locked", image });
+  assert.ok(second.queries.every((state) => state.status !== "compared"));
 });
 
 test("switching source drops candidates but keeps the verified bundle", async () => {
@@ -481,19 +592,18 @@ test("switching source drops candidates but keeps the verified bundle", async ()
   const bytes = new TextEncoder().encode(JSON.stringify({ manifest }));
   const { flow, query, results } = searcher(found([record(manifest)]));
   await flow.selectPhoto(photo(0));
-  flow.selectCandidate(manifest.registrationId);
 
   flow.setSource("bundle");
   assert.equal(results(), null);
-  assert.deepEqual(query(), { status: "locked" });
+  assert.deepEqual(query(), { status: "locked", image });
+  // The photo already on screen is compared as soon as there is a reference.
   await flow.selectBundle({ name: "b.json", size: bytes.length, arrayBuffer: async () => bytes.buffer });
-  await flow.selectPhoto(photo(0));
   assert.equal(query().status, "compared");
 
   flow.setSource("search");
-  assert.deepEqual(query(), { status: "search-ready" });
+  assert.deepEqual(query(), { status: "search-ready", image });
   flow.setSource("bundle");
-  assert.deepEqual(query(), { status: "ready" });
+  assert.equal(query().status, "compared");
 });
 
 test("importing a candidate never shows the previously imported bundle again", async () => {
@@ -552,17 +662,22 @@ test("publication and timestamp states are worded separately", () => {
   assert.equal(standalone.message, OFFLINE_NOTE);
 });
 
-test("without a server, search cannot be turned on", () => {
+test("without a server, the flow starts on bundle import and search cannot be turned on", async () => {
   const sources: VerifySource[] = [];
+  const queries: QueryState[] = [];
   const flow = createVerifyFlow({
     readPhoto: async () => assert.fail("no photo is read"),
     showBundle: () => {},
-    showQuery: () => {},
+    showQuery: (state) => queries.push(state),
     search: null,
     showSource: (source) => sources.push(source),
     showSearch: () => {},
     showRecord: () => {},
   });
+  flow.start();
   flow.setSource("search");
-  assert.deepEqual(sources, []);
+  await flow.selectPhoto(photo(0));
+  await flow.searchCurrent();
+  assert.deepEqual(sources, ["bundle"]);
+  assert.deepEqual(queries, [{ status: "locked" }]);
 });

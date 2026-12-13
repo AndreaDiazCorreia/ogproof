@@ -3,7 +3,7 @@
 import type { RegistrationReceipt, VerifiedTimestamp } from "#contract";
 import type { VerifiedBundle } from "./bundle.ts";
 import type { Publication } from "./register-flow.ts";
-import type { CheckedCandidates } from "./search.ts";
+import type { Candidate, CheckedCandidates } from "./search.ts";
 
 export const OFFLINE_NOTE =
   "Run the web app with the index server to publish/search. This standalone file has no network access.";
@@ -119,28 +119,49 @@ function formatBlockTime(iso: string): string {
 export function describeSearch(
   { candidates, rejected, truncated }: CheckedCandidates & { readonly truncated: boolean },
   cutoff: number,
-): { readonly headline: string; readonly notes: readonly string[] } {
+): { readonly headline: string; readonly notes: readonly string[]; readonly warnings: readonly string[] } {
   const count = candidates.length;
   const notes: string[] = [];
+  /** Shown up front: the list is not everything the index may hold. */
+  const warnings: string[] = [];
   if (count === 0) {
     notes.push(
       `No reference within ${cutoff} bits of global distance could be used. This does not show that the photo was never registered. An imported bundle can still be compared.`,
     );
+  } else if (count === 1) {
+    notes.push(
+      "One returned reference passed the signature and integrity checks on this device, so it is selected. That does not make it the right or original reference: anyone can register a photo.",
+    );
   } else {
     notes.push(
-      "Each candidate passed the signature and integrity checks on this device. That does not make it the right reference: anyone can register a photo. Choose one to compare.",
+      "Anyone can register a photo: passing the local checks does not make a candidate the right one.",
+      "Bit agreement compares the global hashes only. It is not a confidence score or the share of the photo left unchanged.",
     );
   }
   if (truncated) {
-    notes.push("The server reports more eligible records than it returned, so some are missing here.");
+    warnings.push("The server reports more eligible records than it returned, so some are missing here.");
   }
   if (rejected.length > 0) {
     const reasons = [...new Set(rejected)].join(" ");
-    notes.push(`Records from the server rejected by local checks: ${rejected.length}. ${reasons}`);
+    warnings.push(`Records from the server rejected by local checks: ${rejected.length}. ${reasons}`);
   }
   return {
     headline:
       count === 0 ? "No match found" : `${count} candidate ${count === 1 ? "reference" : "references"}`,
     notes,
+    warnings,
+  };
+}
+
+/** One row of the candidate list. position counts from zero in distance order. */
+export function describeCandidate({ bundle, globalDistance }: Candidate, position: number) {
+  const { registrationId, payload } = bundle.reference.manifest;
+  return {
+    name: `Reference ${position + 1}`,
+    shortId: registrationId.slice(0, 12),
+    agreement: `${64 - globalDistance} of 64 global hash bits agree`,
+    claimed: payload.claimedAt
+      ? `Claimed time (device-declared, not verified): ${payload.claimedAt}`
+      : "Claimed time: not declared",
   };
 }

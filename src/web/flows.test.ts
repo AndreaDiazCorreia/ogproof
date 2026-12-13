@@ -270,10 +270,41 @@ test("a new photo, a bad photo and a new bundle each clear the region view", asy
   apply();
   assertCleared();
 
+  // The photo stays and is compared with the new reference, with nothing selected.
   await inspectAndSelect();
   await flow.selectBundle(file(text));
   apply();
+  assert.equal(shown.at(-1)?.selected, null);
+  assert.equal(shown.at(-1)?.inspection?.globalDistance, 64);
+
+  view.select(63);
+  await flow.selectBundle(file("not json"));
+  apply();
   assertCleared();
+});
+
+test("the preview belongs to the latest selection and is cleared before the next one", async () => {
+  const held = gate();
+  const previews: (DecodedImage | null)[] = [];
+  const older = { ...image, width: 2 };
+  const flow = createRegisterFlow({
+    fingerprint: async (bytes, preview) => {
+      if (bytes[0] === 1) await held.opened;
+      preview(bytes[0] === 1 ? older : image);
+      return describePhoto(bytes);
+    },
+    loadKey: () => loadDeviceKey(undefined),
+    now: () => new Date(),
+    show: () => {},
+    showPreview: (next) => previews.push(next),
+    submit: null,
+    showPublication: () => {},
+  });
+  const first = flow.select(photo(1));
+  await flow.select(photo(2));
+  held.open();
+  await first;
+  assert.deepEqual(previews, [null, null, image]);
 });
 
 test("a tampered bundle blocks comparison, even after a valid one", async () => {

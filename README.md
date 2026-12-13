@@ -34,9 +34,13 @@ Visual result, manifest integrity and timestamp status are reported separately. 
 
 Open https://ogproof-index.fly.dev in a current desktop or mobile browser. Only fingerprints and signed manifests are sent; pixels, file names and the private key stay on the device. Everything published to the public instance can be found by anyone, so only test photos belong there.
 
+### Layout
+
+The app opens on **Check a photo**. The header holds one button, to the other screen: **Register a photo**, or back to **Check a photo**. Both screens use the same workspace: a large photo stage that has its final size from the start, with the controls in a rail to its right, or below it on a narrow screen. A photo can be chosen with the button on the stage or dropped onto it. The preview is drawn from memory on the device.
+
 ### Register
 
-1. On **Register**, choose a JPEG, PNG or still WebP photo. The page fingerprints it, signs a manifest, verifies it. The registration ID and public key fingerprint are under **Registration details**.
+1. On **Register a photo**, choose a JPEG, PNG or still WebP photo. The page shows it, fingerprints it, signs a manifest and verifies it. The registration ID and public key fingerprint are under **Registration details**.
 2. Choose **Publish to index**. Nothing is sent before that. "Registered in the index" appears only after a valid acknowledgment for the same registration ID, with the server's receipt time and reported timestamp state.
 3. Publishing again sends the same signed manifest byte for byte: no new signature and no new time. This is the retry path after a failure, and also how to refresh the reported timestamp state.
 4. A registration is saved in the browser before it is sent. If the attempt fails, for example in airplane mode, it stays under **Waiting to be published**, survives a reload, and is sent again when the connection returns, every minute, or with **Send now**. It leaves the list once the server acknowledges that registration ID; **Remove** drops it without sending, also in other open tabs. An entry signed with comparison settings the page no longer uses stays in the list, marked, and can still be published.
@@ -44,24 +48,22 @@ Open https://ogproof-index.fly.dev in a current desktop or mobile browser. Only 
 
 ### Check
 
-The app opens on **Check**; **Register** is the second tab.
-
-1. On **Check**, choose **Search the index**, then a resized, recompressed or edited copy. Candidates within 16 bits of global distance are listed with a short ID and a distance computed in the browser; **Technical info** shows the full record.
-2. Choose **Compare** to see the regional map over the copy. Setup collapses after comparison; **Change photo or candidate** reopens it, including the selected bundle download.
-3. Alternatively, import a bundle and choose a copy. An imported bundle is an explicit reference, so every region is compared even above the search cutoff.
+1. **Index search** is the default. Choose or drop a resized, recompressed or edited copy. The photo stays on the stage while the index is searched, and also when nothing is found or the search fails. **Search the index with this photo** repeats a failed search without choosing the file again.
+2. If exactly one returned reference passes the local checks, within 16 bits of global distance, it is selected and compared. With more than one, they are listed nearest first as **Reference 1**, **Reference 2** and so on, each with a short ID, how many of the 64 global hash bits agree (not a confidence score or a share of the photo left unchanged) and the claimed time; **Key and integrity** holds the full values. Choosing one compares it. After a comparison the rail shows only the reference in use, its integrity and its timestamp state; **Change reference** (or **Reference details**) opens the list, the source switch and the full record.
+3. **Bundle file** compares with an imported bundle instead, as does dropping a `.json` file on the stage. An imported bundle is an explicit reference, so every region is compared even above the search cutoff. A photo already on the stage is compared as soon as the bundle verifies. **Keep the selected reference** downloads a search candidate's bundle or uses it as the imported one.
 
 How the website treats the server:
 
-- **Every candidate is verified locally** against the app's supported profile, and its distance is recomputed. Tampered, unsupported, repeated or out-of-range records are left out and counted. A valid candidate is not necessarily the right reference, so the page never selects one automatically.
+- **Every candidate is verified locally** against the app's supported profile, and its distance is recomputed. Tampered, unsupported, repeated or out-of-range records are left out and counted. Only what passes these checks is counted for automatic selection, never what the server reports. A valid candidate, even a single one, is not necessarily the right or original reference. When records were rejected or the server says the list is truncated, a note at the top of the rail says so.
 - **"No match found"** means the server returned nothing usable within the cutoff. A failed request is reported as a failure, not as no match.
-- **Timestamps** are checked on the device. Selecting a candidate or importing a bundle opens its **Reference record**: signature, signing key fingerprint, device-declared time and timestamp state. A proof is shown as confirmed only after the page fetches the Bitcoin block header it names from mempool.space, checks the header's hash and proof of work, and matches its merkle root. mempool.space is trusted for which block is on the main chain at that height. Otherwise it is pending, not checked or rejected. The state the server reports at publication stays labelled as the server's claim.
+- **Timestamps** are checked on the device. Selecting a candidate or importing a bundle shows its timestamp state, and under **Timestamp, key and signature** in the reference details the signature, signing key fingerprint and device-declared time. A timestamp error is also listed at the top of the rail. A proof is shown as confirmed only after the page fetches the Bitcoin block header it names from mempool.space, checks the header's hash and proof of work, and matches its merkle root. mempool.space is trusted for which block is on the main chain at that height. Otherwise it is pending, not checked or rejected. The state the server reports at publication stays labelled as the server's claim.
 - **Requests** go only to `/api` on the page's own origin, time out after 20 seconds and are limited to 2 MB, plus block header requests to mempool.space that carry only a block height or hash.
 
 ## Reading the result
 
-The photo takes priority after comparison: setup collapses, and one verdict with one count sits above the image. **Change photo or reference** reopens the controls. Errors reopen setup; timestamp errors remain indicated even when it is closed.
+The photo keeps the same place before and after a comparison. The verdict sits in a bar above it, which reports progress and errors until there is a result; the view controls and, when a region is selected, the inspector are in the rail.
 
-- **Differences detected**, **Inconclusive** and **No differences detected** come with **X of N regions flagged relative to the reference**: the regions above any threshold, each counted once. It does not represent edited pixels or confidence.
+- **Differences detected**, **Inconclusive** and **No differences detected** come with **X of N regions differ from the reference in structure**, **color** or **structure or color**, following the active view, so the count matches the outlines. When other views flag more, the line adds how many are flagged in all, each counted once. The verdict itself does not change with the view. The count does not represent edited pixels or confidence.
 - **Fingerprint matches** appears when the global hash and every region descriptor, including luminance variance, equal the reference. The photo is shown without overlay controls or marks, even where a flat area would otherwise leave the result inconclusive; the inspector and **Result details** still report that limit. It does not prove that the files or pixels are identical, or anything about authenticity.
 - **Structure**, **Color** and **Combined** show how many regions each view marks. Combined is the union, not the sum. Structure is the default, and reads `n/a` when no region could be assessed.
 - A line beside the verdict says how many regions have too little texture to assess structure. That is missing evidence, not an unchanged region. **Show unassessable structure** hatches them; it is off at first, applies to Structure and Combined, and keeps its setting for later comparisons. Color is measured everywhere.
@@ -74,7 +76,7 @@ The photo takes priority after comparison: setup collapses, and one verdict with
 
 - Marked regions have a thin outline and a shade that is stronger for larger values, scaled by the square root of the fraction of full scale. The scale is fixed across photos. It is not a probability or an object outline. Unmarked does not mean unchanged.
 - **Hold to hide** (pointer, Space or Enter) shows the bare photo. **View options** holds the shading strength (35% at first; outlines do not fade) and **Show overlay**.
-- Selecting a region by click, or arrow keys and Enter, opens the inspector beside the photo, or below it on a narrow screen, with what differs there. **Measurements** holds the bit and color values and the applied thresholds. **Close** or Escape closes it and returns to the region.
+- Selecting a region by click, or arrow keys and Enter, opens the inspector in the rail, with what differs there. **Measurements** holds the bit and color values and the applied thresholds. **Close** or Escape closes it and returns to the region.
 - **Result details** contains the structure and color counts with their denominators and overlap, caveats, global distance, search cutoff and global fingerprint agreement: `(64 - distance) / 64`, the share of matching hash bits, not the share of the image unchanged. It also names the applied comparison policy, its version and its region thresholds.
 
 Result wording follows the design: "No match found", never "not registered"; "Differences detected relative to the reference", never "altered". ogproof does not infer AI use, identity, authorship or capture time.
@@ -169,7 +171,7 @@ Each file in `demos/` is a self-contained HTML page that runs the real code with
 | [h1-4-fingerprints.html](demos/h1-4-fingerprints.html) | Global hash and per-region descriptors for any grid size, exportable as JSON ([docs](docs/fingerprints.md)) |
 | [h1-3-normalization.html](demos/h1-3-normalization.html) | Orientation, alpha handling and normalization to 512 x 512 ([docs](docs/normalization.md)) |
 
-To test the app demo, register a photo and download its bundle, then switch to **Check** and import that bundle. Compare the same photo, which shows no overlay controls, then an edited copy; try each view, shading strength, hold-to-hide, unassessable structure and region selection. Changing a tile value in the bundle must cause rejection and clear the previous result. The original photo is not needed for verification.
+To test the app demo, open it, choose **Register a photo**, register a photo and download its bundle, then choose **Check a photo** and import that bundle. The standalone file has no server, so it starts on bundle import and cannot search. Compare the same photo, which shows no overlay controls, then an edited copy; try each view, shading strength, hold-to-hide, unassessable structure and region selection. Changing a tile value in the bundle must cause rejection and clear the previous result. The original photo is not needed for verification.
 
 The demo photo set in [demos/photos/](demos/photos/) has all metadata removed. `original1.jpg` is the reference, `ia1.png` an AI-edited copy, and the `-compressed` files recompressed variants. `original1.jpg.ots` is an OpenTimestamps proof of the reference file.
 
