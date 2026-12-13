@@ -2,6 +2,7 @@ import type { FingerprintSet, TileDescriptor } from "#contract";
 import { createProfile, fingerprintNormalizedImage, normalizeImage } from "#engine";
 import type { NormalizedImage } from "#engine";
 import { decodeImage } from "./image-decoder.ts";
+import { serializeReference } from "./reference-file.ts";
 
 class DemoError extends Error {}
 
@@ -205,7 +206,7 @@ function showStatus(state: "idle" | "working" | "done" | "error", message: strin
 
 function download(): void {
   if (!fingerprints) return;
-  const blob = new Blob([`${JSON.stringify(fingerprints, null, 2)}\n`], { type: "application/json" });
+  const blob = new Blob([serializeReference(fingerprints)], { type: "application/json" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = `ogproof-fingerprint-grid${fingerprints.profile.grid.size}.json`;

@@ -55,7 +55,7 @@ Download [demos/h1-4-fingerprints.html](demos/h1-4-fingerprints.html) (on GitHub
 1. Choose a JPEG or PNG photo. The normalized preview, global hash and 64 tile descriptors appear.
 2. Change the grid to 4 x 4 or 16 x 16. The descriptors are recomputed (16 or 256 tiles) and the global hash stays the same.
 3. Click a region of the preview, or a row of the table, to see that tile's pixels, structure hash, mean, standard deviation and luminance variance.
-4. Download the fingerprint JSON. It is a `FingerprintSet` with the profile, global hash and tiles.
+4. Download the fingerprint JSON. It is compact JSON containing a `FingerprintSet` with the profile, global hash and tiles. Both fingerprint and comparison demos preserve every numeric value and default to 64 regions (8×8).
 5. Rename a text file to `.jpg` and choose it. An "Unsupported format" error replaces the results.
 
 To run it from source, use `npm run dev` and open http://localhost:5173/fingerprint-demo.html.

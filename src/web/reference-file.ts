@@ -3,7 +3,7 @@ import type { FingerprintSet, Result } from "#contract";
 import { validateFingerprintSet } from "#engine";
 
 export function serializeReference(fingerprints: FingerprintSet): string {
-  return `${JSON.stringify(fingerprints, null, 2)}\n`;
+  return `${JSON.stringify(fingerprints)}\n`;
 }
 
 export function parseReference(text: string): Result<FingerprintSet> {

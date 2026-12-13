@@ -461,7 +461,7 @@
 			variance: squares / (side * side)
 		};
 	}
-	// node_modules/exifr/dist/full.esm.mjs
+	// ../ogproof-h1-6/node_modules/exifr/dist/full.esm.mjs
 	var e = "undefined" != typeof self ? self : global;
 	var t = "undefined" != typeof navigator;
 	var i = t && "undefined" == typeof HTMLImageElement;
@@ -3606,6 +3606,10 @@
 			canvas.height = 0;
 		}
 	}
+	// src/web/reference-file.ts
+	function serializeReference(fingerprints) {
+		return `${JSON.stringify(fingerprints)}\n`;
+	}
 	// src/web/fingerprint-demo.ts
 	var DemoError = class extends Error {};
 	function element(id, type) {
@@ -3786,7 +3790,7 @@
 	}
 	function download() {
 		if (!fingerprints) return;
-		const blob = new Blob([`${JSON.stringify(fingerprints, null, 2)}\n`], { type: "application/json" });
+		const blob = new Blob([serializeReference(fingerprints)], { type: "application/json" });
 		const link = document.createElement("a");
 		link.href = URL.createObjectURL(blob);
 		link.download = `ogproof-fingerprint-grid${fingerprints.profile.grid.size}.json`;
