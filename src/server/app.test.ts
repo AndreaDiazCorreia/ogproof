@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -324,7 +324,7 @@ function rawRequest(base: string, requestLine: string): Promise<string> {
   const { hostname, port } = new URL(base);
   return new Promise((resolve, reject) => {
     const socket = connect(Number(port), hostname, () => {
-      socket.end(`${requestLine}\r\nHost: ${hostname}\r\nConnection: close\r\n\r\n`);
+      socket.write(`${requestLine}\r\nHost: ${hostname}\r\nConnection: close\r\n\r\n`);
     });
     let data = "";
     socket.on("data", (chunk) => (data += chunk.toString()));
@@ -690,5 +690,68 @@ describe("rate limiting", () => {
     } finally {
       await stop(harness);
     }
+  });
+});
+
+describe("website", () => {
+  let directory: string;
+  let harness: Harness;
+  before(async () => {
+    directory = await mkdtemp(join(tmpdir(), "ogproof-web-"));
+    const site = join(directory, "site");
+    await mkdir(join(site, "assets"), { recursive: true });
+    await writeFile(join(site, "index.html"), "<!doctype html><title>ogproof</title>");
+    await writeFile(join(site, "assets", "app-abc123.js"), "console.log(1);");
+    await writeFile(join(directory, "secret.txt"), "outside the site");
+    harness = await startServer(pendingStamp, undefined, undefined, undefined, { staticDir: site });
+  });
+  after(async () => {
+    await stop(harness);
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("serves the entry page with a content security policy and no caching", async () => {
+    const response = await fetch(`${harness.base}/`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");
+    assert.equal(response.headers.get("cache-control"), "no-cache");
+    assert.match(response.headers.get("content-security-policy") ?? "", /script-src 'self'/);
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(await response.text(), "<!doctype html><title>ogproof</title>");
+  });
+
+  it("serves hashed assets as immutable", async () => {
+    const response = await fetch(`${harness.base}/assets/app-abc123.js`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "text/javascript; charset=utf-8");
+    assert.match(response.headers.get("cache-control") ?? "", /immutable/);
+  });
+
+  it("answers HEAD without a body", async () => {
+    const response = await fetch(`${harness.base}/index.html`, { method: "HEAD" });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-length"), "37");
+    assert.equal(await response.text(), "");
+  });
+
+  it("never serves files outside the site", async () => {
+    for (const path of ["/../secret.txt", "/%2e%2e/secret.txt", "/assets/%2e%2e/%2e%2e/secret.txt", "/%2e%2e%2fsecret.txt"]) {
+      const reply = await rawRequest(harness.base, `GET ${path} HTTP/1.1`);
+      assert.doesNotMatch(reply, /outside the site/, path);
+      assert.match(reply, /^HTTP\/1\.1 (404|400) /, path);
+    }
+    assert.equal((await rawRequest(harness.base, "GET /%E0%A4%A HTTP/1.1")).split(" ")[1], "400");
+  });
+
+  it("returns 404 for missing files, directories and unknown types", async () => {
+    assert.equal((await fetch(`${harness.base}/missing.html`)).status, 404);
+    assert.equal((await fetch(`${harness.base}/assets`)).status, 404);
+    assert.equal((await fetch(`${harness.base}/index.php`)).status, 404);
+  });
+
+  it("keeps the API working alongside the site, under /api only for unknown API paths", async () => {
+    assert.deepEqual(await get(harness.base, "/api/health"), { status: 200, json: { ok: true } });
+    assert.equal((await get(harness.base, searchPath())).status, 200);
+    assert.equal((await fetch(`${harness.base}/api/index.html`)).status, 404);
   });
 });

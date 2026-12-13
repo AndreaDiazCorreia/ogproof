@@ -13,10 +13,15 @@ npm start            # or npm run dev:server, which reloads on changes
 | `PORT` | `3000` | Listening port |
 | `HOST` | `0.0.0.0` | Listening address; the default is reachable from other devices on the network |
 | `OGPROOF_DB` | `data/ogproof.db` | SQLite database file, created if missing; `*.db` is ignored by git |
+| `OGPROOF_WEB_DIR` | unset | Built website (`npx vite build` writes `dist/`) to serve next to the API; without it the server answers the API only |
 
 Databases created by earlier builds are migrated at startup; records and proofs are kept.
 
 A request whose URL cannot be parsed gets a 400 response. Every route is served at the root and under `/api`, which the Vite dev server proxies unchanged. Responses allow any origin (CORS), so a page served elsewhere on the network can call the server directly.
+
+## Website
+
+With `OGPROOF_WEB_DIR` set, every `GET` or `HEAD` outside the API serves a file from that directory, `/` being `index.html`, so the website and `/api` share one origin. Paths that resolve outside the directory, directories and unknown file types get 404; undecodable paths get 400. Hashed files under `/assets/` are cached as immutable; everything else is revalidated. HTML responses carry a Content Security Policy that allows scripts only from the same origin, which keeps injected scripts from reading the signing seed stored in IndexedDB, and allows inline styles, `blob:` images and same-origin requests, which the built page uses.
 
 ## Routes
 
@@ -44,7 +49,7 @@ The reported state is advisory. `confirmed` means the proof claims a Bitcoin blo
 
 ## Deployment
 
-The demo instance runs on fly.io at https://ogproof-index.fly.dev (app `ogproof-index`, region `iad`, the closest available to Buenos Aires). `fly.toml` mounts the `ogproof_data` volume at `/data` for the SQLite file and keeps exactly one machine running: SQLite cannot be shared between machines, and the periodic timestamp upgrade needs the process alive. The `Dockerfile` installs production dependencies only and runs the TypeScript sources with Node 24.
+The demo instance runs on fly.io at https://ogproof-index.fly.dev (app `ogproof-index`, region `iad`, the closest available to Buenos Aires). `fly.toml` mounts the `ogproof_data` volume at `/data` for the SQLite file and keeps exactly one machine running: SQLite cannot be shared between machines, and the periodic timestamp upgrade needs the process alive. The `Dockerfile` builds the website in a first stage, then installs production dependencies only, copies `dist/` and runs the TypeScript sources with Node 24, serving the website at https://ogproof-index.fly.dev/.
 
 ```sh
 fly deploy --app ogproof-index --ha=false
@@ -55,4 +60,4 @@ fly logs --app ogproof-index
 
 ## Not done
 
-- Serving the website from the same origin. The server allows any origin, so the website can call it from wherever it is served.
+- Bitcoin chain verification of timestamps in the website.
