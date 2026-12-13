@@ -870,19 +870,6 @@
 	}
 	// src/engine/compare.ts
 	/**
-	* The contract's compareFingerprints operation.
-	*
-	* This function performs no cryptographic verification. By TypeScript convention
-	* the caller passes only a VerifiedReference returned by registry verification;
-	* the signature, Merkle root, registration id and timestamp are not rechecked
-	* here. Only the shapes used for comparison and the profile and policy equality
-	* preconditions are.
-	*/
-	var compareFingerprints = (input) => {
-		const trusted = fromVerifiedReference(input);
-		return trusted.ok ? compareVisualOnly(trusted.value) : trusted;
-	};
-	/**
 	* Regional inspection of a verified reference that the user chose explicitly.
 	* compareFingerprints answers whether a search candidate is eligible; this
 	* measures every region at any global distance and only reports how that
@@ -939,36 +926,6 @@
 					tiles: reference.manifest.tiles
 				},
 				policy: local.value
-			}
-		};
-	}
-	/**
-	* Visual comparison of two fingerprint sets under an explicit policy. It does not
-	* establish provenance, signature validity, timestamps or any eligibility beyond
-	* the visual global threshold.
-	*/
-	function compareVisualOnly(input) {
-		const checked = validateComparison(input);
-		if (!checked.ok) return checked;
-		const { globalDistance, policy } = checked.value;
-		if (globalDistance > policy.globalMaxHamming) return {
-			ok: true,
-			value: {
-				eligibility: "outside_threshold",
-				globalDistance,
-				visual: null
-			}
-		};
-		const regions = measureRegions(checked.value).map(({ structureReliable: _reliable, exceeds: _exceeds, ...region }) => region);
-		return {
-			ok: true,
-			value: {
-				eligibility: "within_threshold",
-				globalDistance,
-				visual: {
-					status: aggregate(regions),
-					regions
-				}
 			}
 		};
 	}
@@ -1042,7 +999,7 @@
 			}
 		};
 	}
-	// node_modules/@noble/hashes/_u64.js
+	// ../ogproof-h1-6/node_modules/@noble/hashes/_u64.js
 	var fromNumH = (n) => n / 2 ** 32 | 0;
 	var fromNumL = (n) => n >>> 0;
 	function setU64FromNum(view, byteOffset, n, isLE) {
@@ -1051,7 +1008,7 @@
 		view.setUint32(byteOffset, isLE ? l : h, isLE);
 		view.setUint32(byteOffset + 4, isLE ? h : l, isLE);
 	}
-	// node_modules/@noble/hashes/utils.js
+	// ../ogproof-h1-6/node_modules/@noble/hashes/utils.js
 	/**
 	* Checks if something is Uint8Array. Be careful: nodejs Buffer will return true.
 	* @param a - value to test
@@ -1449,7 +1406,7 @@
 		2,
 		suffix
 	]) });
-	// node_modules/@noble/hashes/_md.js
+	// ../ogproof-h1-6/node_modules/@noble/hashes/_md.js
 	/**
 	* Internal Merkle-Damgard hash utils.
 	* @module
@@ -1622,7 +1579,7 @@
 	* square roots of the first eight prime numbers. Exported as a shared table; callers must treat
 	* it as read-only because constructors copy words from it by index. */
 	var SHA256_IV = /* @__PURE__ */ _primeRoots(/* @__PURE__ */ new Uint32Array(8), Math.sqrt, -0x5a65adff);
-	// node_modules/@noble/hashes/sha2.js
+	// ../ogproof-h1-6/node_modules/@noble/hashes/sha2.js
 	/**
 	* SHA2 hash function. A.k.a. sha256, sha384, sha512, sha512_224, sha512_256.
 	* SHA256 is the fastest hash implementable in JS, even faster than Blake3.
@@ -1867,7 +1824,7 @@
 	function canonicalBytes(value) {
 		return new TextEncoder().encode(canonicalize(value));
 	}
-	// node_modules/@noble/hashes/sha3.js
+	// ../ogproof-h1-6/node_modules/@noble/hashes/sha3.js
 	/**
 	* SHA3 (keccak) hash function, based on a new "Sponge function" design.
 	* Different from older hashes, the internal state is bigger than output size.
@@ -2594,7 +2551,7 @@
 	* ```
 	*/
 	var keccak_256 = /* @__PURE__ */ genKeccak(1, 136, 32);
-	// node_modules/@noble/post-quantum/utils.js
+	// ../ogproof-h1-6/node_modules/@noble/post-quantum/utils.js
 	/**
 	* Utilities for hex, bytearray and number handling.
 	* @module
@@ -2900,7 +2857,7 @@
 		const hashed = abytes(hash(msg), outputLen, "hash(msg)");
 		return concatBytes(new Uint8Array([1, ctx.length]), ctx, oid, hashed);
 	}
-	// node_modules/@noble/post-quantum/ml-dsa.js
+	// ../ogproof-h1-6/node_modules/@noble/post-quantum/ml-dsa.js
 	/**
 	* ML-DSA: Module Lattice-based Digital Signature Algorithm from
 	* [FIPS-204](https://csrc.nist.gov/pubs/fips/204/ipd). A.k.a. CRYSTALS-Dilithium.
@@ -4404,7 +4361,7 @@
 			}
 		};
 	}
-	// node_modules/@noble/hashes/legacy.js
+	// ../ogproof-h1-6/node_modules/@noble/hashes/legacy.js
 	/**
 	
 	SHA1 (RFC 3174), MD5 (RFC 1321), and RIPEMD160 legacy, weak hash functions.
@@ -6068,7 +6025,11 @@
 	}
 	// src/web/app-config.ts
 	var APP_PROFILE = supportedProfile(8);
-	/** Experimental and uncalibrated: the starting thresholds of the H1.5 comparison demo. */
+	/**
+	* Experimental and uncalibrated: the starting thresholds of the H1.5 comparison demo.
+	* globalMaxHamming stays because existing manifests sign it and must equal this
+	* policy. It does not control index search; SEARCH_MAX_HAMMING does.
+	*/
 	var APP_POLICY = {
 		id: "ogproof-comparison",
 		version: 1,
@@ -6322,7 +6283,7 @@
 		control.addEventListener("contextmenu", (event) => event.preventDefault());
 		page.addEventListener("blur", release);
 	}
-	// node_modules/exifr/dist/full.esm.mjs
+	// ../ogproof-h1-6/node_modules/exifr/dist/full.esm.mjs
 	var e = "undefined" != typeof self ? self : global;
 	var t = "undefined" != typeof navigator;
 	var i = t && "undefined" == typeof HTMLImageElement;
@@ -10026,17 +9987,17 @@
 	}
 	/** The global fingerprint and overall counts, for the technical details. */
 	function describeGlobal(inspection) {
-		const { globalDistance, exceedsGlobalThreshold, policy } = inspection;
+		const { globalDistance } = inspection;
 		const agreement = Number(((64 - globalDistance) / 64 * 100).toFixed(1));
 		const counts = regionCounts(inspection);
 		return {
 			rows: [
 				["Global fingerprint agreement", `${agreement}% (matching bits, not percentage of image unchanged)`],
 				["Global distance", `${globalDistance} of 64 bits`],
-				["Search cutoff", `${policy.globalMaxHamming} bits`],
+				["Search cutoff", `16 bits`],
 				["Inconclusive regions", `${counts.inconclusive} of ${counts.total}`]
 			],
-			note: exceedsGlobalThreshold ? "The global distance is above the search cutoff. The cutoff only picks search candidates; you chose this reference, so every region is still compared. A high value can come from large edits, different framing or a different photo." : "The global distance is within the search cutoff. It is context only."
+			note: globalDistance > 16 ? "The global distance is above the search cutoff. The cutoff only picks search candidates; you chose this reference, so every region is still compared. A high value can come from large edits, different framing or a different photo." : "The global distance is within the search cutoff. It is context only."
 		};
 	}
 	/** The two measurements of one region, each against its signed threshold. */
@@ -10134,7 +10095,7 @@
 			profileId: profile.id,
 			profileVersion: profile.version,
 			gridSize: profile.grid.size,
-			maxDistance: APP_POLICY.globalMaxHamming,
+			maxDistance: 16,
 			limit: 20
 		};
 	}
@@ -10167,14 +10128,14 @@
 			context: APP_CONTEXT
 		});
 		if (!verified.ok) return verified.error.message;
-		const compared = compareFingerprints({
+		const inspected = inspectRegions({
 			query,
 			reference: verified.value.reference,
 			policy: APP_POLICY
 		});
-		if (!compared.ok) return compared.error.message;
-		const { eligibility, globalDistance } = compared.value;
-		if (eligibility !== "within_threshold") return `Global distance ${globalDistance}, computed here, is above the requested cutoff of ${APP_POLICY.globalMaxHamming}.`;
+		if (!inspected.ok) return inspected.error.message;
+		const { globalDistance } = inspected.value;
+		if (globalDistance > 16) return `Global distance ${globalDistance}, computed here, is above the requested cutoff of 16.`;
 		const hasTimestampProof = timestampEvidence !== void 0;
 		const bundleText = serializeBundle({
 			manifest: verified.value.reference.manifest,
@@ -10582,7 +10543,7 @@
 		shownSearch = state;
 		byId("search").hidden = !state;
 		byId("candidate-actions").hidden = !state?.selected;
-		const summary = state && describeSearch(state, APP_POLICY.globalMaxHamming);
+		const summary = state && describeSearch(state, 16);
 		byId("search-headline").textContent = summary?.headline ?? "";
 		byId("search-notes").replaceChildren(...(summary?.notes ?? []).map((note) => {
 			const paragraph = document.createElement("p");

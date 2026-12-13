@@ -1,9 +1,9 @@
 // Turns untrusted search records into locally verified candidates. Passing here
 // means a candidate can be compared, not that it is the right reference.
 import type { FingerprintSet, SearchQuery, TimestampEvidence } from "#contract";
-import { compareFingerprints } from "#engine";
+import { inspectRegions } from "#engine";
 import { verifyManifest } from "#registry";
-import { APP_CONTEXT, APP_POLICY } from "./app-config.ts";
+import { APP_CONTEXT, APP_POLICY, SEARCH_MAX_HAMMING } from "./app-config.ts";
 import { MAX_BUNDLE_BYTES, serializeBundle, toVerifiedBundle } from "./bundle.ts";
 import type { VerifiedBundle } from "./bundle.ts";
 
@@ -31,7 +31,7 @@ export function searchQueryFor({ profile, globalHash }: FingerprintSet): SearchQ
     profileId: profile.id,
     profileVersion: profile.version,
     gridSize: profile.grid.size,
-    maxDistance: APP_POLICY.globalMaxHamming,
+    maxDistance: SEARCH_MAX_HAMMING,
     limit: SEARCH_LIMIT,
   };
 }
@@ -68,15 +68,17 @@ async function checkCandidate(record: unknown, query: FingerprintSet): Promise<C
   const verified = await verifyManifest({ manifest, timestampEvidence, context: APP_CONTEXT });
   if (!verified.ok) return verified.error.message;
 
-  const compared = compareFingerprints({
+  // Not compareFingerprints: its eligibility gate is the signed globalMaxHamming.
+  // This checks the same preconditions and measures the distance without gating.
+  const inspected = inspectRegions({
     query,
     reference: verified.value.reference,
     policy: APP_POLICY,
   });
-  if (!compared.ok) return compared.error.message;
-  const { eligibility, globalDistance } = compared.value;
-  if (eligibility !== "within_threshold") {
-    return `Global distance ${globalDistance}, computed here, is above the requested cutoff of ${APP_POLICY.globalMaxHamming}.`;
+  if (!inspected.ok) return inspected.error.message;
+  const { globalDistance } = inspected.value;
+  if (globalDistance > SEARCH_MAX_HAMMING) {
+    return `Global distance ${globalDistance}, computed here, is above the requested cutoff of ${SEARCH_MAX_HAMMING}.`;
   }
 
   const hasTimestampProof = timestampEvidence !== undefined;

@@ -45,7 +45,7 @@ Open https://ogproof-index.fly.dev in a current desktop or mobile browser. Only 
 
 The app opens on **Check**; **Register** is the second tab.
 
-1. On **Check**, choose **Search the index**, then a resized, recompressed or edited copy. Candidates within 12 bits of global distance are listed with a short ID and a distance computed in the browser; **Technical info** shows the full record.
+1. On **Check**, choose **Search the index**, then a resized, recompressed or edited copy. Candidates within 16 bits of global distance are listed with a short ID and a distance computed in the browser; **Technical info** shows the full record.
 2. Choose **Compare** to see the regional map over the copy. Setup collapses after comparison; **Change photo or candidate** reopens it, including the selected bundle download.
 3. Alternatively, import a bundle and choose a copy. An imported bundle is an explicit reference, so every region is compared even above the search cutoff.
 
@@ -82,7 +82,8 @@ Result wording follows the design: "No match found", never "not registered"; "Di
 
 - **Key.** A 32-byte ML-DSA-44 seed is generated in the browser and stored unencrypted in IndexedDB. It is never exported or included in a bundle. Clearing site data deletes it permanently, and the browser may evict it. If storage is unavailable, a clearly labelled session-only key is used. The served pages carry a Content Security Policy that only allows same-origin scripts.
 - **Bundle.** Compact `ManifestBundle` JSON. Import rejects duplicate keys, files over 256 kB, bare fingerprint files and any manifest whose profile or policy differs from the one built into the app.
-- **Policy.** Experimental: global distance at most 12, region structure distance 10, mean and standard deviation color delta 12, flat variance 25. Once the demo profile is frozen, changing it requires registering the references again.
+- **Search cutoff.** Index search accepts a global distance of at most 16, set once in `src/web/app-config.ts`. The browser sends it to the server and enforces it again on the distance it computes itself. It is experimental and uncalibrated, and it is not signed, so changing it does not require registering references again.
+- **Policy.** Experimental: region structure distance 10, mean and standard deviation color delta 12, flat variance 25. Once the demo profile is frozen, changing it requires registering the references again. The signed policy also contains `globalMaxHamming: 12`. It stays because existing manifests sign it and must match the app's policy exactly, but it does not control index search. This deviates from [docs/contract.md](docs/contract.md), where `maxDistance` is normally that signed value and a larger distance is not eligible. The evaluation CLI and the comparison demo still apply their own policy's `globalMaxHamming`.
 - **Matching is perceptual.** It tolerates resizing and recompression and can miss fine details. The first profile assumes the same framing: crop, perspective, rotation and mirroring are out of scope.
 - **Signatures.** A valid signature only shows that the manifest is unchanged since the holder of that key signed it. The key does not identify a person.
 - **Privacy.** Fingerprints are compact but not visually private: regional color descriptors allow a coarse sketch of the photo, and one public key links every registration made from the same browser.

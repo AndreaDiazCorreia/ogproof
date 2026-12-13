@@ -4,7 +4,18 @@ import { supportedProfile } from "#registry";
 
 export const APP_PROFILE: ProcessingProfile = supportedProfile(8);
 
-/** Experimental and uncalibrated: the starting thresholds of the H1.5 comparison demo. */
+/**
+ * Largest global distance the index search accepts, requested from the server and
+ * enforced again here. It is experimental, uncalibrated and not signed, so it can
+ * change without registering references again.
+ */
+export const SEARCH_MAX_HAMMING = 16;
+
+/**
+ * Experimental and uncalibrated: the starting thresholds of the H1.5 comparison demo.
+ * globalMaxHamming stays because existing manifests sign it and must equal this
+ * policy. It does not control index search; SEARCH_MAX_HAMMING does.
+ */
 export const APP_POLICY: ComparisonPolicy = {
   id: "ogproof-comparison",
   version: 1,
