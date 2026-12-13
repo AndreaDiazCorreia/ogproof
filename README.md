@@ -36,15 +36,17 @@ Open https://ogproof-index.fly.dev in a current desktop or mobile browser. Only 
 
 ### Register
 
-1. On **Register**, choose a JPEG, PNG or still WebP photo. The page fingerprints it, signs a manifest, verifies it and shows the registration ID and the public key fingerprint.
+1. On **Register**, choose a JPEG, PNG or still WebP photo. The page fingerprints it, signs a manifest, verifies it. The registration ID and public key fingerprint are under **Registration details**.
 2. Choose **Publish to index**. Nothing is sent before that. "Registered in the index" appears only after a valid acknowledgment for the same registration ID, with the server's receipt time and reported timestamp state.
 3. Publishing again sends the same signed manifest byte for byte: no new signature and no new time. This is the retry path after a failure, and also how to refresh the reported timestamp state.
 4. **Download bundle** exports the signed manifest as JSON for verification without the server. The page does not keep it after another photo is chosen or the tab is closed.
 
-### Verify
+### Check
 
-1. On **Verify**, choose **Search the index**, then a resized, recompressed or edited copy. Candidates within 12 bits of global distance are listed with their registration ID and a distance computed in the browser.
-2. Select a candidate to see the regional map over the copy. From there its bundle can be downloaded.
+The app opens on **Check**; **Register** is the second tab.
+
+1. On **Check**, choose **Search the index**, then a resized, recompressed or edited copy. Candidates within 12 bits of global distance are listed with a short ID and a distance computed in the browser; **Technical info** shows the full record.
+2. Choose **Compare** to see the regional map over the copy. Setup collapses after comparison; **Change photo or candidate** reopens it, including the selected bundle download.
 3. Alternatively, import a bundle and choose a copy. An imported bundle is an explicit reference, so every region is compared even above the search cutoff.
 
 How the website treats the server:
@@ -56,18 +58,23 @@ How the website treats the server:
 
 ## Reading the result
 
-The regional map is a graded heatmap over the copy, with three views:
+The photo takes priority after comparison: setup collapses, and one verdict with one count sits above the image. **Change photo or reference** reopens the controls. Errors reopen setup; timestamp errors remain indicated even when it is closed.
 
-| View | Shade | Fixed full scale |
-| --- | --- | --- |
-| Structure | Region structure hash distance | 64 bits |
-| Color | Larger of the mean and standard deviation RGB channel deltas | 255 |
-| Combined | Larger of the two fractions available | |
+- **Differences detected**, **Inconclusive** and **No differences detected** come with **X of N regions flagged relative to the reference**: the regions above any threshold, each counted once. It does not represent edited pixels or confidence.
+- **Fingerprint matches** appears when the global hash and every region descriptor, including luminance variance, equal the reference. The photo is shown without overlay controls or marks, even where a flat area would otherwise leave the result inconclusive; the inspector and **Result details** still report that limit. It does not prove that the files or pixels are identical, or anything about authenticity.
+- **Structure**, **Color** and **Combined** show how many regions each view marks. Combined is the union, not the sum. Structure is the default, and reads `n/a` when no region could be assessed.
+- A line beside the verdict says how many regions have too little texture to assess structure. That is missing evidence, not an unchanged region. **Show unassessable structure** hatches them; it is off at first, applies to Structure and Combined, and keeps its setting for later comparisons. Color is measured everywhere.
 
-- The shade is the square root of the fraction of full scale, so small differences stay visible. The scale is the same for every photo.
-- A shade is a size, not a verdict. Threshold crossings are counted separately and listed per region. The shade is not a probability and does not outline objects.
-- A region whose luminance variance is not above the flat threshold has no usable structure measurement. It is hatched in Structure and Combined, which does not mean unchanged. Color is measured normally.
-- Selecting a region, by click or with the arrow keys and Enter, shows its measurements against the signed thresholds.
+| View | Marks regions above | Shade | Fixed full scale |
+| --- | --- | --- | --- |
+| Structure | The structure threshold | Region structure hash distance | 64 bits |
+| Color | A color threshold | Larger of the mean and standard deviation RGB channel deltas | 255 |
+| Combined | Either | Larger of the two fractions available | |
+
+- Marked regions have a thin outline and a shade that is stronger for larger values, scaled by the square root of the fraction of full scale. The scale is fixed across photos. It is not a probability or an object outline. Unmarked does not mean unchanged.
+- **Hold to hide** (pointer, Space or Enter) shows the bare photo. **View options** holds the shading strength (35% at first; outlines do not fade) and **Show overlay**.
+- Selecting a region by click, or arrow keys and Enter, opens the inspector beside the photo, or below it on a narrow screen, with what differs there. **Measurements** holds the bit and color values and signed thresholds. **Close** or Escape closes it and returns to the region.
+- **Result details** contains the structure and color counts with their denominators and overlap, caveats, global distance, search cutoff and global fingerprint agreement: `(64 - distance) / 64`, the share of matching hash bits, not the share of the image unchanged.
 
 Result wording follows the design: "No match found", never "not registered"; "Differences detected relative to the reference", never "altered". ogproof does not infer AI use, identity, authorship or capture time.
 
@@ -153,6 +160,8 @@ Each file in `demos/` is a self-contained HTML page that runs the real code with
 | [h1-4-fingerprints.html](demos/h1-4-fingerprints.html) | Global hash and per-region descriptors for any grid size, exportable as JSON ([docs](docs/fingerprints.md)) |
 | [h1-3-normalization.html](demos/h1-3-normalization.html) | Orientation, alpha handling and normalization to 512 x 512 ([docs](docs/normalization.md)) |
 
+To test the app demo, register a photo and download its bundle, then switch to **Check** and import that bundle. Compare the same photo, which shows no overlay controls, then an edited copy; try each view, shading strength, hold-to-hide, unassessable structure and region selection. Changing a tile value in the bundle must cause rejection and clear the previous result. The original photo is not needed for verification.
+
 The demo photo set in [demos/photos/](demos/photos/) has all metadata removed. `original1.jpg` is the reference, `ia1.png` an AI-edited copy, and the `-compressed` files recompressed variants. `original1.jpg.ots` is an OpenTimestamps proof of the reference file.
 
 ## Architecture
@@ -211,6 +220,7 @@ The grid is part of the signed processing profile: 4 x 4 (16 regions), 8 x 8 (64
 - The grid is configurable (4 x 4, 8 x 8 or 16 x 16) instead of fixed at 64 regions.
 - With an imported bundle, the global threshold does not gate the regional comparison, because the reference was chosen explicitly. Search, `compareFingerprints` and the evaluation CLI still apply it.
 - The demo photo set is committed in `demos/photos/` instead of living only in the shared folder.
+- The website reports an exact fingerprint match as such. The comparison status defined in the contract, which the evaluation CLI reports, stays inconclusive for flat regions.
 
 ## License
 

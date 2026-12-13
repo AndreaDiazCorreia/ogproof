@@ -5,259 +5,425 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
     <meta name="ogproof-build" content="standalone" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ogproof - register and verify photo references</title>
+    <title>ogproof - check a photo against a reference</title>
     <style>
       :root {
-        color-scheme: light dark;
-        --bg: light-dark(#f4f5fb, #0f1020);
-        --card: light-dark(#ffffff, #191b31);
-        --text: light-dark(#191a2e, #ecedf8);
-        --muted: light-dark(#585b75, #a7aac6);
-        --line: light-dark(#dfe1ee, #30324f);
-        --accent: light-dark(#4c3fd6, #9d93ff);
-        --accent-text: light-dark(#ffffff, #14122e);
-        --ok: light-dark(#147a4b, #5fd39b);
-        --bad: light-dark(#c2242f, #ff7b83);
-        --warn: light-dark(#8a5a00, #f0bd5a);
-        font: 16px/1.55 system-ui, sans-serif;
+        color-scheme: dark;
+        --canvas: #1b1c1e;
+        --stage: #111214;
+        --surface: #242628;
+        --line: #3a3d41;
+        --ink: #eceded;
+        --muted: #a6abb1;
+        --accent: #ff7a3d;
+        --on-accent: #16171a;
+        --error: #ff8f88;
+        --warning: #efc15c;
+        font: 16px/1.5 system-ui, sans-serif;
       }
       * { box-sizing: border-box; }
-      body { margin: 0; background: var(--bg); color: var(--text); }
-      .page { max-width: 46rem; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
-      header { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: space-between; }
-      .brand { font-size: 1.35rem; font-weight: 800; letter-spacing: -0.02em; }
-      .brand span { color: var(--accent); }
-      nav { display: flex; gap: 0.25rem; padding: 0.25rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); }
-      nav button { border: 0; background: none; color: var(--muted); border-radius: 999px; padding: 0.4rem 1.2rem; }
-      nav button[aria-current="page"] { background: var(--accent); color: var(--accent-text); }
-      button { font: inherit; font-weight: 600; cursor: pointer; }
-      h1 { font-size: clamp(1.6rem, 6vw, 2.3rem); line-height: 1.15; letter-spacing: -0.025em; margin: 2rem 0 0.5rem; }
-      h2 { font-size: 1.05rem; margin: 0 0 0.75rem; }
-      p { margin: 0.5rem 0; }
+      body { margin: 0; background: var(--canvas); color: var(--ink); font-size: 0.9375rem; }
+      .page { max-width: 75rem; margin: 0 auto; padding: 0 1rem 2.5rem; }
+      header { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
+      .brand { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.02em; }
+      nav { display: flex; gap: 1.5rem; }
+      nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 0.7rem 0.1rem 0.55rem; color: var(--muted); }
+      nav button[aria-current="page"] { border-bottom-color: var(--accent); color: var(--ink); }
+
+      button { font: inherit; font-weight: 600; cursor: pointer; border: 1px solid var(--line); border-radius: 3px; background: transparent; color: var(--ink); padding: 0.4rem 0.8rem; }
+      button:hover:not(:disabled) { border-color: var(--muted); }
+      button:disabled { opacity: 0.45; cursor: not-allowed; }
+      button:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+      .secondary[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+
+      input[type="checkbox"] { appearance: none; flex: none; display: inline-grid; place-content: center; width: 1rem; height: 1rem; margin: 0; border: 1px solid var(--muted); border-radius: 2px; background: transparent; cursor: pointer; }
+      input[type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
+      input[type="checkbox"]:checked::after { content: ""; width: 0.3rem; height: 0.55rem; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
+      input[type="range"] { appearance: none; width: 100%; height: 1.5rem; margin: 0; background: transparent; cursor: pointer; }
+      input[type="range"]::-webkit-slider-runnable-track { height: 3px; background: var(--line); }
+      input[type="range"]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5.5px; border-radius: 50%; background: var(--ink); }
+      input[type="range"]::-moz-range-track { height: 3px; background: var(--line); }
+      input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--ink); }
+
+      h1 { font-size: clamp(1.5rem, 4vw, 2rem); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; margin: 1.75rem 0 0.25rem; }
+      h2 { font-size: 0.9375rem; font-weight: 600; margin: 0 0 0.6rem; }
+      p { margin: 0.4rem 0; }
       .lead, .hint { color: var(--muted); }
-      .hint { font-size: 0.875rem; }
-      .card { background: var(--card); border: 1px solid var(--line); border-radius: 1rem; padding: 1.25rem; margin-top: 1rem; box-shadow: 0 8px 24px rgb(20 20 60 / 0.06); }
-      .picker { position: relative; display: block; text-align: center; padding: 1.5rem 1rem; border: 2px dashed var(--line); border-radius: 0.75rem; }
-      .picker strong { display: block; color: var(--accent); }
+      .hint { font-size: 0.85rem; }
+      details { margin-top: 0.5rem; }
+      summary { cursor: pointer; font-size: 0.85rem; color: var(--muted); padding: 0.25rem 0; }
+      summary:hover { color: var(--ink); }
+      dl { margin: 0.25rem 0 0.5rem; }
+      dt { font-size: 0.8rem; color: var(--muted); margin-top: 0.6rem; }
+      dd { margin: 0; overflow-wrap: anywhere; }
+      code { font-family: ui-monospace, monospace; font-size: 0.85rem; overflow-wrap: anywhere; }
+      .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.75rem; }
+
+      .segmented { display: inline-flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+      .segmented button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); }
+      .segmented button[aria-pressed="true"] { border-bottom-color: var(--accent); color: var(--ink); }
+
+      #setup-summary { font-weight: 600; padding: 0.4rem 0; }
+      #setup-summary[data-alert="true"] { color: var(--error); }
+      .source { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; margin-top: 0.5rem; }
+      .source p { margin: 0; }
+      .setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 0 2rem; margin-top: 0.75rem; }
+      .step { min-width: 0; border-top: 1px solid var(--line); padding: 1rem 0; }
+      .picker { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; min-height: 9rem; padding: 0.75rem; border: 1px dashed #5a5f66; border-radius: 3px; background: var(--surface); }
+      .picker strong { color: var(--ink); }
       .picker small { color: var(--muted); }
       .picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
       .picker:hover, .picker:focus-within { border-color: var(--accent); }
-      .picker:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+      .picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
       .picker:has(input:disabled) { opacity: 0.5; border-color: var(--line); }
       .picker input:disabled { cursor: not-allowed; }
-      .status { font-weight: 600; margin: 0.75rem 0 0; }
+      /* With a result on screen the photo takes the room. The title stays for screen readers. */
+      #screen-verify:has(#result:not([hidden])) .picker { min-height: 0; }
+      #screen-verify:has(#result:not([hidden])) h1 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      #screen-verify:has(#result:not([hidden])) .lead { display: none; }
+      .status { font-size: 0.85rem; font-weight: 600; margin: 0.5rem 0 0; }
       .status:empty { display: none; }
       .status[data-state="idle"] { color: var(--muted); font-weight: 400; }
       .status[data-state="working"] { color: var(--accent); }
-      .status[data-state="done"] { color: var(--ok); }
-      .status[data-state="error"] { color: var(--bad); }
-      dl { margin: 0.75rem 0; }
-      dt { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-top: 0.75rem; }
-      dd { margin: 0; overflow-wrap: anywhere; }
-      code { font-family: ui-monospace, monospace; font-size: 0.875rem; overflow-wrap: anywhere; }
-      .primary { width: 100%; border: 0; border-radius: 0.75rem; padding: 0.75rem 1rem; background: var(--accent); color: var(--accent-text); }
-      .secondary { width: 100%; margin-top: 0.5rem; border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.6rem 1rem; background: var(--card); color: var(--text); }
-      .secondary[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
-      button:disabled { opacity: 0.5; cursor: not-allowed; }
-      #candidates { list-style: none; margin: 0.75rem 0 0; padding: 0; max-height: 24rem; overflow-y: auto; }
-      #candidates li { border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.25rem 0.75rem 0.75rem; margin-top: 0.5rem; }
-      #search-headline { font-weight: 800; font-size: 1.15rem; margin-top: 1rem; }
-      #key-panel[data-mode="session"] { border-color: var(--warn); }
-      #key-panel[data-mode="session"] h2 { color: var(--warn); }
-      #key-panel[data-mode="error"] { border-color: var(--bad); }
-      #key-panel[data-mode="error"] h2 { color: var(--bad); }
-      #headline { font-size: 1.3rem; font-weight: 800; line-height: 1.25; }
-      #result[data-tone="different"] #headline { color: var(--bad); }
-      #result[data-tone="same"] #headline { color: var(--ok); }
-      #frame { position: relative; margin: 1rem auto 0; line-height: 0; }
+      .status[data-state="error"] { color: var(--error); }
+
+      #search { border-top: 1px solid var(--line); padding: 0.75rem 0; }
+      #search-headline { font-size: 1.15rem; font-weight: 600; }
+      #candidates { list-style: none; margin: 0.5rem 0 0; padding: 0; max-height: 22rem; overflow-y: auto; }
+      #candidates li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 0.75rem; border-top: 1px solid var(--line); padding: 0.5rem 0.25rem; }
+      #candidates li p { margin: 0; overflow-wrap: anywhere; }
+      #candidates details { grid-column: 1 / -1; margin: 0; }
+
+      #result { border-top: 1px solid var(--line); }
+      .verdict { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 2rem; padding: 0.65rem 0; }
+      .verdict p { margin: 0; }
+      /* The rule style repeats what the words say, so color is never the only cue. */
+      .finding { border-left: 4px solid var(--muted); padding-left: 0.85rem; }
+      #headline { font-size: 1.75rem; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; margin: 0; }
+      #verdict-detail { color: var(--muted); font-variant-numeric: tabular-nums; }
+      #result[data-tone="match"] .finding { border-left: 6px double var(--ink); }
+      #result[data-tone="different"] .finding { border-left-color: var(--accent); }
+      #result[data-tone="neutral"] .finding { border-left: 4px dashed var(--warning); }
+      .coverage { display: flex; flex-direction: column; align-items: flex-end; gap: 0.2rem; font-size: 0.85rem; }
+      #coverage { color: var(--warning); }
+      .coverage label, .menu label { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+
+      .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 0rem; align-items: start; transition: grid-template-columns 160ms ease; }
+      .workspace.inspecting { grid-template-columns: minmax(0, 1fr) 19rem; }
+      .viewer, .side { min-width: 0; }
+      .toolbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; padding: 0.3rem 0; border-top: 1px solid var(--line); font-size: 0.85rem; }
+      .toolbar .segmented { border: 0; }
+      .toolbar .segmented button { padding: 0.35rem 0.75rem; font-variant-numeric: tabular-nums; }
+      .count { color: var(--muted); font-weight: 400; }
+      .tools { display: flex; align-items: center; gap: 0.75rem; }
+      #overlay-hold { padding: 0.25rem 0.7rem; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+      #overlay-hold[data-held="true"] { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+      #view-options { margin: 0; }
+      .menu { position: absolute; top: 100%; right: 0; z-index: 5; display: grid; gap: 0.75rem; width: min(17rem, 100%); padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); box-shadow: 0 10px 30px rgb(0 0 0 / 0.5); }
+      .menu .slider { display: grid; grid-template-columns: auto minmax(0, 1fr) 2.75rem; }
+      #overlay-opacity-value { text-align: right; font-variant-numeric: tabular-nums; }
+
+      .stage { padding: 12px; background: var(--stage); }
+      /* Regions are positioned in percent of the frame, which matches the canvas. */
+      #frame { position: relative; margin: 0 auto; line-height: 0; }
       #frame canvas { display: block; width: 100%; height: auto; background: #fff; }
-      .modes { display: flex; gap: 0.25rem; width: fit-content; margin: 1rem 0 0.5rem; padding: 0.25rem; border: 1px solid var(--line); border-radius: 999px; }
-      .modes button { border: 0; background: none; color: var(--muted); border-radius: 999px; padding: 0.35rem 1rem; }
-      .modes button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
-      #ramp { height: 0.75rem; border: 1px solid var(--line); border-radius: 0.25rem; }
-      .ticks { display: flex; justify-content: space-between; gap: 0.5rem; margin: 0; }
-      .region { position: absolute; margin: 0; padding: 0; border: 0; background-color: transparent; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28); }
-      .region.unavailable { background-color: rgb(128 128 128 / 0.6); }
-      .region.no-structure { background-image: repeating-linear-gradient(45deg, rgb(20 20 20 / 0.6) 0 1px, rgb(255 255 255 / 0.6) 1px 2px, transparent 2px 7px); }
-      .region[aria-pressed="true"] { z-index: 1; box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px #fff; }
-      .region:focus-visible { z-index: 2; outline: 3px solid var(--accent); outline-offset: 1px; }
-      #inspector { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
-      #region-summary { font-weight: 600; }
-      footer { margin-top: 1.5rem; font-size: 0.875rem; color: var(--muted); }
+      #regions { position: absolute; inset: 0; --overlay-opacity: 0.35; }
+      .region { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+      .region::before, .region::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+      .region::before { background-color: var(--shade, transparent); opacity: var(--overlay-opacity); }
+      .region.differs::after { box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px rgb(0 0 0 / 0.4); }
+      .region.no-structure::after { background-image: repeating-linear-gradient(45deg, rgb(0 0 0 / 0.45) 0 1px, rgb(255 255 255 / 0.45) 1px 2px, transparent 2px 8px); }
+      .region:hover:not(:disabled) { box-shadow: 0 0 0 1px #fff; z-index: 1; }
+      /* Selection is white and outside the region; differences are orange and inside it. */
+      .region[aria-pressed="true"] { z-index: 2; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #000; }
+      .region:focus-visible { z-index: 3; outline: 2px dashed #fff; outline-offset: 5px; }
+      /* A hidden overlay leaves the bare photo, but keyboard focus still shows. */
+      #regions.off .region::before, #regions.off .region::after { visibility: hidden; }
+      #regions.off .region:not(:focus-visible) { box-shadow: none; }
+      #stage-hint { margin: 0.4rem 0 0; text-align: center; }
+
+      .side { position: sticky; top: 0; max-height: 100vh; overflow: hidden auto; }
+      #inspector { width: 19rem; padding: 0.6rem 0.25rem 1rem 1.25rem; }
+      .inspector-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+      #region-title { margin: 0; color: var(--muted); font-size: 0.85rem; }
+      #inspector-close { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
+      #region-phrase { margin: 0.75rem 0 0.25rem; font-size: 1.2rem; font-weight: 600; line-height: 1.3; }
+      #region-limit { color: var(--muted); }
+      #region-limit:empty, #count-note:empty { display: none; }
+      #region-details { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: 0.4rem; }
+      .reading { margin-top: 0.75rem; }
+      .reading h4 { margin: 0; font-size: 0.85rem; }
+      .reading p { margin: 0.15rem 0; }
+      .bar { position: relative; height: 3px; margin: 0.5rem 0; background: var(--line); }
+      .bar span { position: absolute; inset: 0 auto 0 0; background: var(--ink); }
+      .bar i { position: absolute; top: -0.25rem; bottom: -0.25rem; width: 2px; background: var(--accent); }
+      #technical { border-top: 1px solid var(--line); margin-top: 1rem; max-width: 40rem; }
+
+      .register { max-width: 40rem; }
+      #registration, #key-panel { border-top: 1px solid var(--line); margin-top: 0.5rem; padding-top: 1rem; }
+      #key-panel { margin-top: 1.25rem; }
+      #registration-title, #key-title { margin: 0; }
+      #key-panel[data-mode="session"] #key-title, #key-panel[data-mode="session"] #key-warning { color: var(--warning); }
+      #key-panel[data-mode="error"] #key-title, #key-panel[data-mode="error"] #key-warning { color: var(--error); }
+
+      footer { margin-top: 2.5rem; border-top: 1px solid var(--line); }
+      footer p { font-size: 0.85rem; color: var(--muted); max-width: 40rem; }
       [hidden] { display: none !important; }
+
+      @media (max-width: 52rem) {
+        .workspace, .workspace.inspecting { grid-template-columns: minmax(0, 1fr); }
+        .side { position: static; max-height: none; overflow: visible; }
+        #inspector { width: auto; padding: 0.75rem 0 0; border-top: 1px solid var(--line); margin-top: 0.75rem; }
+        .coverage { align-items: flex-start; }
+      }
+      @media (max-width: 30rem) {
+        #candidates li { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; justify-items: start; }
+        .toolbar .segmented { display: flex; width: 100%; }
+        .toolbar .segmented button { flex: 1; padding: 0.4rem 0.2rem; font-size: 0.8125rem; }
+        .tools { width: 100%; justify-content: space-between; }
+        .stage { padding: 8px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .workspace { transition: none; }
+      }
     </style>
   </head>
   <body>
     <div class="page">
       <header>
-        <div class="brand">og<span>proof</span></div>
+        <div class="brand">ogproof</div>
         <nav aria-label="Screens">
-          <button id="tab-register" type="button" aria-current="page">Register</button>
-          <button id="tab-verify" type="button" aria-current="false">Verify</button>
+          <button id="tab-verify" type="button" aria-current="page">Check</button>
+          <button id="tab-register" type="button" aria-current="false">Register</button>
         </nav>
       </header>
 
       <main>
-        <section id="screen-register">
-          <h1>Register a photo reference</h1>
-          <p class="lead">
-            Compact fingerprints of 64 regions are signed with a key held by this
-            browser. The photo never leaves your device. Nothing is sent until you
-            choose to publish.
-          </p>
+        <section id="screen-verify">
+          <h1>Check a photo</h1>
+          <p class="lead">Compare it with a signed reference. The photo stays on this device.</p>
 
-          <div class="card">
-            <label class="picker">
-              <strong>Choose a photo</strong>
-              <small>JPEG, PNG or still WebP, processed on this device</small>
-              <input id="register-photo" type="file" accept="image/jpeg,image/png,image/webp" />
-            </label>
-            <p id="register-status" class="status" role="status"></p>
-          </div>
-
-          <div id="registration" class="card" hidden>
-            <h2 id="registration-title">Created locally, not published</h2>
-            <p>Manifest integrity verified on this device.</p>
-            <dl>
-              <dt>Registration ID</dt>
-              <dd><code id="registration-id"></code></dd>
-              <dt>Public key fingerprint (SHA-256)</dt>
-              <dd><code id="registration-key"></code></dd>
-              <dt>Device-declared time (signed, not a trusted timestamp)</dt>
-              <dd id="registration-time"></dd>
-              <dt>Photo file (not included in the bundle)</dt>
-              <dd id="registration-file"></dd>
-            </dl>
-            <button id="download" class="primary" type="button">Download bundle</button>
-            <button id="publish" class="secondary" type="button" disabled>Publish to index</button>
-            <p id="publish-status" class="status" role="status"></p>
-            <dl id="receipt" hidden></dl>
-            <p class="hint">
-              The page does not keep the bundle: download it before choosing another
-              photo or closing the tab. Publishing sends only the signed manifest
-              (fingerprints, signature, public key and declared time), never the
-              photo, its file name or the private key. The server then asks
-              OpenTimestamps calendars to stamp the registration ID. Fingerprints can
-              reveal information about the photo, and others can find a published
-              manifest, so share it with that in mind.
-            </p>
-          </div>
-
-          <div id="key-panel" class="card">
-            <h2 id="key-title">Preparing the signing key...</h2>
-            <p id="key-note" class="hint"></p>
-            <p><code id="key-id"></code></p>
-          </div>
-        </section>
-
-        <section id="screen-verify" hidden>
-          <h1>Check a copy against a reference</h1>
-          <p class="lead">
-            Import a signed bundle or search the index, then compare. The photo is
-            never uploaded.
-          </p>
-
-          <div class="modes" role="group" aria-label="Reference source">
-            <button id="source-bundle" type="button" aria-pressed="true">Imported bundle</button>
-            <button id="source-search" type="button" aria-pressed="false">Search the index</button>
-          </div>
-          <p id="source-note" class="hint">
-            Searching sends only the photo's global hash and the processing settings
-            to the index server.
-          </p>
-
-          <div id="bundle-card" class="card">
-            <h2>1. Signed bundle</h2>
-            <label class="picker">
-              <strong>Choose a bundle</strong>
-              <small>The JSON file downloaded from Register</small>
-              <input id="verify-bundle" type="file" accept="application/json,.json" />
-            </label>
-            <p id="bundle-status" class="status" role="status"></p>
-            <div id="reference" hidden>
-              <dl>
-                <dt>Registration ID</dt>
-                <dd><code id="reference-id"></code></dd>
-                <dt>Public key fingerprint (SHA-256)</dt>
-                <dd><code id="reference-key"></code></dd>
-                <dt>Device-declared time (signed, not a trusted timestamp)</dt>
-                <dd id="reference-time"></dd>
-                <dt>Timestamp</dt>
-                <dd id="reference-timestamp"></dd>
-              </dl>
-              <p class="hint">
-                A valid signature shows the bundle is unchanged since the holder of
-                this key signed it. It does not identify a person, and anyone can
-                sign a bundle with their own key.
+          <!-- Closed after a comparison, so the photo comes first. main.ts reopens it. -->
+          <details id="setup" open>
+            <summary id="setup-summary">Photo and reference</summary>
+            <div class="source">
+              <div class="segmented" role="group" aria-label="Reference source">
+                <button id="source-bundle" type="button" aria-pressed="true">Bundle file</button>
+                <button id="source-search" type="button" aria-pressed="false">Search the index</button>
+              </div>
+              <p id="source-note" class="hint" hidden>
+                Searching sends only the photo's global hash and the processing settings
+                to the index server.
               </p>
             </div>
-          </div>
 
-          <div class="card">
-            <h2 id="query-title">2. Copy to check</h2>
-            <label class="picker">
-              <strong>Choose a copy</strong>
-              <small>JPEG, PNG or still WebP, same framing as the reference</small>
-              <input id="verify-photo" type="file" accept="image/jpeg,image/png,image/webp" disabled />
-            </label>
-            <p id="query-status" class="status" role="status" data-state="idle">Verify a bundle first.</p>
+            <div class="setup">
+              <div id="bundle-card" class="step">
+                <h2>Reference</h2>
+                <label class="picker">
+                  <strong>Choose a bundle</strong>
+                  <small>The JSON file from Register</small>
+                  <input id="verify-bundle" type="file" accept="application/json,.json" />
+                </label>
+                <p id="bundle-status" class="status" role="status"></p>
+                <div id="reference" hidden>
+                  <p class="hint">The signature does not identify a person.</p>
+                  <details id="reference-details">
+                    <summary>Reference details</summary>
+                    <dl>
+                      <dt>Registration ID</dt>
+                      <dd><code id="reference-id"></code></dd>
+                      <dt>Public key fingerprint (SHA-256)</dt>
+                      <dd><code id="reference-key"></code></dd>
+                      <dt>Device-declared time (signed, not a trusted timestamp)</dt>
+                      <dd id="reference-time"></dd>
+                      <dt>Timestamp</dt>
+                      <dd id="reference-timestamp"></dd>
+                    </dl>
+                    <p class="hint">
+                      A valid signature shows the bundle is unchanged since the holder of
+                      this key signed it. Anyone can sign a bundle with their own key.
+                    </p>
+                  </details>
+                </div>
+              </div>
+
+              <div class="step">
+                <h2 id="query-title">Photo to check</h2>
+                <label class="picker">
+                  <strong>Choose a photo</strong>
+                  <small>JPEG, PNG or still WebP, same framing as the reference</small>
+                  <input id="verify-photo" type="file" accept="image/jpeg,image/png,image/webp" disabled />
+                </label>
+                <p id="query-status" class="status" role="status" data-state="idle">Verify a bundle first.</p>
+              </div>
+            </div>
+
             <div id="search" hidden>
               <div aria-live="polite">
                 <p id="search-headline"></p>
                 <div id="search-notes" class="hint"></div>
               </div>
               <ul id="candidates"></ul>
-              <div id="candidate-actions" hidden>
+              <div id="candidate-actions" class="actions" hidden>
                 <button id="candidate-download" class="secondary" type="button">Download the selected bundle</button>
                 <button id="candidate-import" class="secondary" type="button">Use it as the imported bundle</button>
               </div>
             </div>
-            <div id="result" hidden>
-              <div aria-live="polite">
-                <p id="headline"></p>
-                <p id="explanation"></p>
+          </details>
+
+          <div id="result" hidden>
+            <div class="verdict">
+              <div class="finding" aria-live="polite">
+                <h2 id="headline"></h2>
+                <p id="verdict-detail"></p>
               </div>
-              <p id="global-note"></p>
-              <p id="counts" class="hint"></p>
-              <div class="modes" role="group" aria-label="Heatmap view">
-                <button id="view-combined" type="button" aria-pressed="true">Combined</button>
-                <button id="view-structure" type="button" aria-pressed="false">Structure</button>
-                <button id="view-color" type="button" aria-pressed="false">Color</button>
-              </div>
-              <p id="mode-note" class="hint"></p>
-              <div id="ramp" aria-hidden="true"></div>
-              <p class="ticks hint"><span>0 (clear)</span><span>25% of full scale</span><span>full scale</span></p>
-              <p class="hint">
-                Square-root shading on a fixed scale, the same for every photo. It
-                shows the size of a measurement, not whether it is above a
-                threshold, and it is not a probability. Regions are grid squares,
-                not object outlines.
-              </p>
-              <div id="frame" hidden>
-                <canvas id="query-canvas" width="0" height="0" role="img" aria-label="Copy being checked"></canvas>
-                <div id="regions" role="group" aria-label="Photo regions"></div>
-              </div>
-              <div id="inspector" aria-live="polite">
-                <h2 id="region-title"></h2>
-                <p id="region-summary"></p>
-                <dl id="region-values"></dl>
+              <div id="coverage-block" class="coverage">
+                <p id="coverage"></p>
+                <label id="hatch-option"><input id="show-unassessable" type="checkbox" /> Show unassessable structure</label>
               </div>
             </div>
+
+            <div id="workspace" class="workspace">
+              <div class="viewer">
+                <div id="toolbar" class="toolbar">
+                  <div class="segmented" role="group" aria-label="Overlay view">
+                    <button id="view-structure" type="button" aria-pressed="true">Structure <span id="count-structure" class="count"></span></button>
+                    <button id="view-color" type="button" aria-pressed="false">Color <span id="count-color" class="count"></span></button>
+                    <button id="view-combined" type="button" aria-pressed="false">Combined <span id="count-combined" class="count"></span></button>
+                  </div>
+                  <div class="tools">
+                    <button id="overlay-hold" type="button" aria-label="Hold to hide overlay">Hold to hide</button>
+                    <details id="view-options">
+                      <summary>View options</summary>
+                      <div class="menu">
+                        <label class="slider">
+                          Shading
+                          <input id="overlay-opacity" type="range" min="0" max="100" step="5" value="35" aria-label="Shading opacity" />
+                          <output id="overlay-opacity-value" for="overlay-opacity">35%</output>
+                        </label>
+                        <label><input id="overlay-shown" type="checkbox" checked /> Show overlay</label>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+                <div class="stage">
+                  <div id="frame" hidden>
+                    <canvas id="query-canvas" width="0" height="0" role="img" aria-label="Photo being checked"></canvas>
+                    <div id="regions" role="group" aria-label="Photo regions. Arrow keys move, Enter inspects."></div>
+                  </div>
+                </div>
+                <p id="stage-hint" class="hint">Select a region to inspect it.</p>
+              </div>
+
+              <div class="side" aria-live="polite">
+                <aside id="inspector" aria-labelledby="region-phrase" hidden>
+                  <div class="inspector-head">
+                    <p id="region-title"></p>
+                    <button id="inspector-close" type="button">Close</button>
+                  </div>
+                  <h3 id="region-phrase"></h3>
+                  <p id="region-limit"></p>
+                  <details id="region-details">
+                    <summary>Measurements</summary>
+                    <div id="region-readings"></div>
+                    <dl id="region-values"></dl>
+                  </details>
+                </aside>
+              </div>
+            </div>
+
+            <details id="technical">
+              <summary>Result details</summary>
+              <p id="explanation" class="hint"></p>
+              <p id="count-note" class="hint"></p>
+              <p id="marks-note" class="hint">
+                An outline marks a region above a threshold in the selected view, with
+                stronger shading for larger measurements on a scale fixed for every
+                photo. Unmarked does not mean unchanged. Regions are grid squares, not
+                object outlines.
+              </p>
+              <p class="hint">A valid signature does not identify a person.</p>
+              <dl id="global-values"></dl>
+              <p id="global-note" class="hint"></p>
+            </details>
+          </div>
+        </section>
+
+        <section id="screen-register" class="register" hidden>
+          <h1>Register a photo</h1>
+          <p class="lead">Sign its fingerprints on this device. Nothing is sent until you publish.</p>
+
+          <div class="step">
+            <label class="picker">
+              <strong>Choose a photo</strong>
+              <small>JPEG, PNG or still WebP</small>
+              <input id="register-photo" type="file" accept="image/jpeg,image/png,image/webp" />
+            </label>
+            <p id="register-status" class="status" role="status"></p>
+          </div>
+
+          <div id="registration" hidden>
+            <h2 id="registration-title">Created locally, not published</h2>
+            <p>Manifest integrity verified on this device.</p>
+            <div class="actions">
+              <button id="download" class="primary" type="button">Download bundle</button>
+              <button id="publish" class="secondary" type="button" disabled>Publish to index</button>
+            </div>
+            <p id="publish-status" class="status" role="status"></p>
+            <dl id="receipt" hidden></dl>
+            <p class="hint">
+              Download the bundle before leaving: the page does not keep it. Publishing
+              sends the signed manifest, never the photo. Others can find it, and
+              fingerprints can reveal information about the photo.
+            </p>
+            <details>
+              <summary>Registration details</summary>
+              <dl>
+                <dt>Registration ID</dt>
+                <dd><code id="registration-id"></code></dd>
+                <dt>Public key fingerprint (SHA-256)</dt>
+                <dd><code id="registration-key"></code></dd>
+                <dt>Device-declared time (signed, not a trusted timestamp)</dt>
+                <dd id="registration-time"></dd>
+                <dt>Photo file (not included in the bundle)</dt>
+                <dd id="registration-file"></dd>
+              </dl>
+              <p class="hint">
+                The manifest holds fingerprints of 64 regions, the signature, the public
+                key and the declared time. The file name and private key are never sent.
+                After publishing, the server asks OpenTimestamps calendars to stamp the
+                registration ID.
+              </p>
+            </details>
+          </div>
+
+          <div id="key-panel">
+            <h2 id="key-title">Preparing the signing key...</h2>
+            <p id="key-warning" class="hint" role="status" hidden></p>
+            <details>
+              <summary>Signing key details</summary>
+              <p id="key-note" class="hint"></p>
+              <p><code id="key-id"></code></p>
+            </details>
           </div>
         </section>
       </main>
 
       <footer>
-        <p>
-          Matching is perceptual: it allows resizing and recompression, and fine
-          details can be missed. The comparison policy is experimental and not
-          calibrated. Crops, rotation and mirroring are not supported.
-        </p>
-        <p>
-          A result says nothing about who took a photo, when it was captured,
-          whether the reference was edited before registration, or whether two
-          files are identical.
-        </p>
+        <details>
+          <summary>Experimental, uncalibrated comparison. Limits of a result</summary>
+          <p>
+            Matching is perceptual: it allows resizing and recompression, and fine
+            details can be missed. Crops, rotation and mirroring are not supported.
+          </p>
+          <p>
+            A result says nothing about who took a photo, when it was captured,
+            whether the reference was edited before registration, or whether two
+            files are identical.
+          </p>
+        </details>
       </footer>
     </div>
 
@@ -702,9 +868,21 @@
 				exceedsGlobalThreshold: globalDistance > policy.globalMaxHamming,
 				policy,
 				status: aggregate(regions),
-				regions
+				regions,
+				fingerprintsEqual: sameFingerprints(checked.value)
 			}
 		};
+	}
+	/**
+	* Compares the stored fields themselves, never distances or thresholds. Both
+	* sides are validated and share a grid size, which fixes the whole profile.
+	*/
+	function sameFingerprints({ query, reference }) {
+		const sameRgb = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+		return query.globalHash === reference.globalHash && query.tiles.every((tile, position) => {
+			const other = reference.tiles[position];
+			return tile.index === other.index && tile.structureHash === other.structureHash && sameRgb(tile.meanRgb, other.meanRgb) && sameRgb(tile.stdRgb, other.stdRgb) && tile.lumaVariance === other.lumaVariance;
+		});
 	}
 	/** The preconditions shared by both operations on a verified reference. */
 	function fromVerifiedReference(input) {
@@ -3973,6 +4151,35 @@
 		supportedProfile: APP_PROFILE,
 		supportedPolicy: APP_POLICY
 	};
+	// src/web/hold-button.ts
+	var HOLD_KEYS = [" ", "Enter"];
+	function bindHold(control, page, hold, release) {
+		control.addEventListener("pointerdown", (event) => {
+			const { button, pointerId } = event;
+			if (button !== 0) return;
+			control.setPointerCapture?.(pointerId);
+			hold();
+		});
+		for (const type of [
+			"pointerup",
+			"pointercancel",
+			"lostpointercapture",
+			"blur"
+		]) control.addEventListener(type, release);
+		control.addEventListener("keydown", (event) => {
+			const { key, repeat } = event;
+			if (!HOLD_KEYS.includes(key)) return;
+			event.preventDefault();
+			if (!repeat) hold();
+		});
+		control.addEventListener("keyup", (event) => {
+			if (!HOLD_KEYS.includes(event.key)) return;
+			event.preventDefault();
+			release();
+		});
+		control.addEventListener("contextmenu", (event) => event.preventDefault());
+		page.addEventListener("blur", release);
+	}
 	// ../ogproof-h1-6/node_modules/exifr/dist/full.esm.mjs
 	var e = "undefined" != typeof self ? self : global;
 	var t = "undefined" != typeof navigator;
@@ -7670,11 +7877,18 @@
 		};
 	}
 	// src/web/region-view.ts
+	/** In toolbar order; the first is the default. */
 	var VIEW_MODES = [
-		"combined",
 		"structure",
-		"color"
+		"color",
+		"combined"
 	];
+	/** Shading opacity in percent. Outlines do not fade with it. */
+	var OPACITY = {
+		min: 0,
+		max: 100,
+		initial: 35
+	};
 	/** Fixed full-scale values, the same for every photo: hash bits and RGB byte units. */
 	var FULL_SCALE = {
 		structure: 64,
@@ -7687,48 +7901,164 @@
 			color: Math.max(region.meanColorDistance, region.stdColorDistance) / FULL_SCALE.color
 		};
 	}
-	function overlayFor(region, mode) {
+	var colorDiffers = ({ exceeds }) => exceeds.meanColor || exceeds.stdColor;
+	function overlayFor(region, mode, { fingerprintsEqual = false, hatch = false } = {}) {
 		const { structure, color } = signals(region);
 		const fraction = mode === "structure" ? structure : mode === "color" ? color : Math.max(color, structure ?? 0);
 		return {
 			strength: fraction === null ? null : Math.sqrt(fraction),
-			structureMissing: mode !== "color" && structure === null
+			hatched: hatch && !fingerprintsEqual && mode !== "color" && structure === null,
+			differs: mode !== "color" && region.exceeds.structure || mode !== "structure" && colorDiffers(region)
 		};
 	}
-	/** Yellow and faint for small values, red and dense for large ones; clear at zero. */
-	function heatColor(strength) {
-		return `hsl(${Math.round(60 * (1 - strength))} 100% 45% / ${(.75 * strength).toFixed(3)})`;
+	/** Whether asking for unassessable structure would show anything. */
+	function hatchApplies(inspection, mode) {
+		return !inspection.fingerprintsEqual && mode !== "color" && inspection.regions.some((region) => !region.structureReliable);
 	}
-	/** Which kind of measurement is above its threshold, never how large it looks. */
-	function summarizeRegion({ exceeds, structureReliable }) {
-		const color = exceeds.meanColor || exceeds.stdColor;
-		if (!structureReliable) return color ? "Color above threshold; structure unavailable" : "Color below thresholds; structure unavailable";
-		if (color) return exceeds.structure ? "Both color and structure above thresholds" : "Mostly color";
-		return exceeds.structure ? "Mostly structure" : "Below thresholds";
+	/** One hue, denser for larger values; clear at zero. */
+	function shadeColor(strength) {
+		return `rgb(255 112 48 / ${(.75 * strength).toFixed(3)})`;
 	}
+	/** What a region shows, in words. It follows threshold crossings, never how large they look. */
+	function regionVerdict(region, fingerprintsEqual = false) {
+		const { structureReliable, exceeds } = region;
+		if (fingerprintsEqual) return {
+			phrase: "Descriptors match",
+			limit: structureReliable ? "" : "Too little texture: structure evidence is limited here."
+		};
+		const color = colorDiffers(region);
+		if (!structureReliable) return color ? {
+			phrase: "Color differs here",
+			limit: "Structure cannot be assessed here."
+		} : {
+			phrase: "Structure cannot be assessed here",
+			limit: "Color is not above its thresholds. This does not mean unchanged."
+		};
+		return {
+			phrase: exceeds.structure ? color ? "Structure and color differ here" : "Structure differs here" : color ? "Color differs here" : "No differences detected here",
+			limit: ""
+		};
+	}
+	/** The values behind the two readings. */
 	function describeRegion(region, { policy }) {
-		const { structureDistance, meanColorDistance, stdColorDistance, exceeds } = region;
+		const { meanColorDistance, stdColorDistance, exceeds } = region;
 		const against = (limit, above) => `${above ? "above" : "not above"} the threshold of ${limit}`;
-		const { structure, color } = signals(region);
 		return [
-			["Structure distance", region.structureReliable ? `${structureDistance} of 64 bits, ${against(policy.structureMaxHamming, exceeds.structure)}` : `Unavailable: too little texture. The raw hash distance, ${structureDistance} of 64 bits, is not used.`],
 			["Largest mean RGB channel delta", `${meanColorDistance} of 255, ${against(policy.meanColorMaxDelta, exceeds.meanColor)}`],
 			["Largest standard deviation RGB delta", `${stdColorDistance} of 255, ${against(policy.stdColorMaxDelta, exceeds.stdColor)}`],
-			["Structural reliability", region.structureReliable ? `Reliable: both luminance variances are above ${policy.flatVarianceThreshold}` : `Unreliable: a luminance variance is not above ${policy.flatVarianceThreshold}`],
-			["Size on the fixed display scales (not a threshold test)", `Color ${percent(color)}, structure ${structure === null ? "unavailable" : percent(structure)}`]
+			["Structural reliability", region.structureReliable ? `Reliable: both luminance variances are above ${policy.flatVarianceThreshold}` : `Unreliable: a luminance variance is not above ${policy.flatVarianceThreshold}`]
 		];
 	}
-	var percent = (fraction) => `${(100 * fraction).toFixed(1)}%`;
 	function regionCounts({ regions }) {
 		const count = (matches) => regions.filter(matches).length;
 		return {
 			total: regions.length,
 			different: count((region) => region.status === "difference_detected"),
 			inconclusive: count((region) => region.status === "inconclusive"),
-			color: count((region) => region.exceeds.meanColor || region.exceeds.stdColor),
+			color: count(colorDiffers),
 			structure: count((region) => region.exceeds.structure),
 			structureUnavailable: count((region) => !region.structureReliable)
 		};
+	}
+	/** Regions marked by each view. Combined is their union, not their sum. */
+	function modeCounts(inspection) {
+		const { total, structure, color, structureUnavailable } = regionCounts(inspection);
+		return {
+			/** Null when no region could be assessed, which is not the same as zero. */
+			structure: structureUnavailable === total ? null : structure,
+			color,
+			combined: inspection.regions.filter((region) => overlayFor(region, "combined").differs).length
+		};
+	}
+	var HEADLINES = {
+		differences_detected: {
+			tone: "different",
+			headline: "Differences detected",
+			explanation: "Recompression or color processing can also cause differences."
+		},
+		inconclusive: {
+			tone: "neutral",
+			headline: "Inconclusive",
+			explanation: "No region is above a threshold, but a structural change cannot be ruled out where the photo is too flat."
+		},
+		no_differences_detected: {
+			tone: "same",
+			headline: "No differences detected",
+			explanation: "This does not show that the files are identical: fine details can be missed."
+		}
+	};
+	var plural = (count) => count === 1 ? "region" : "regions";
+	/**
+	* Equal fingerprints are stronger evidence than the thresholds, so they replace
+	* the verdict. How much structure was assessable stays in the note.
+	*/
+	function summarizeMatch({ total, structureUnavailable }) {
+		return {
+			tone: "match",
+			headline: "Fingerprint matches",
+			detail: `${total} of ${total} region descriptors match the reference`,
+			coverage: "",
+			explanation: "This does not prove identical files or pixels, or anything about authenticity. Where a photo has little texture, what its structure descriptors can show stays limited.",
+			note: structureUnavailable === 0 ? "" : `Structure was assessable in ${total - structureUnavailable} of ${total} regions; ${structureUnavailable} ${structureUnavailable === 1 ? "has" : "have"} too little texture.`
+		};
+	}
+	/**
+	* One verdict and one count: the regions above any threshold, each counted once.
+	* The count is not a share of pixels or a confidence.
+	*/
+	function summarizeResult(inspection) {
+		const counts = regionCounts(inspection);
+		if (inspection.fingerprintsEqual) return summarizeMatch(counts);
+		const { total, structureUnavailable: flat } = counts;
+		const assessable = total - flat;
+		const both = inspection.regions.filter((region) => region.exceeds.structure && colorDiffers(region)).length;
+		const notes = [assessable === 0 ? `Structure could not be assessed in any of ${total} ${plural(total)}.` : `Structure differs in ${counts.structure} of ${assessable} assessable ${plural(assessable)}.`, `Color differs in ${counts.color} of ${total} ${plural(total)}.`];
+		if (both > 0) notes.push(`${both} ${plural(both)} in both ${both === 1 ? "is" : "are"} flagged once.`);
+		return {
+			...HEADLINES[inspection.status],
+			detail: `${modeCounts(inspection).combined} of ${total} ${plural(total)} flagged relative to the reference`,
+			/** Always visible when evidence is missing, so it is not read as no change. */
+			coverage: flat === 0 ? "" : flat === total ? "Structure not assessable in any region" : `Structure not assessable in ${flat} of ${total} regions`,
+			note: notes.join(" ")
+		};
+	}
+	/** The global fingerprint and overall counts, for the technical details. */
+	function describeGlobal(inspection) {
+		const { globalDistance, exceedsGlobalThreshold, policy } = inspection;
+		const agreement = Number(((64 - globalDistance) / 64 * 100).toFixed(1));
+		const counts = regionCounts(inspection);
+		return {
+			rows: [
+				["Global fingerprint agreement", `${agreement}% (matching bits, not percentage of image unchanged)`],
+				["Global distance", `${globalDistance} of 64 bits`],
+				["Search cutoff", `${policy.globalMaxHamming} bits`],
+				["Inconclusive regions", `${counts.inconclusive} of ${counts.total}`]
+			],
+			note: exceedsGlobalThreshold ? "The global distance is above the search cutoff. The cutoff only picks search candidates; you chose this reference, so every region is still compared. A high value can come from large edits, different framing or a different photo." : "The global distance is within the search cutoff. It is context only."
+		};
+	}
+	/** The two measurements of one region, each against its signed threshold. */
+	function regionReadings(region, { policy, fingerprintsEqual }) {
+		const { structureReliable, structureDistance, meanColorDistance, stdColorDistance } = region;
+		const { structureMaxHamming, meanColorMaxDelta, stdColorMaxDelta } = policy;
+		const delta = Math.max(meanColorDistance, stdColorDistance);
+		const oneColorLimit = meanColorMaxDelta === stdColorMaxDelta ? meanColorMaxDelta : null;
+		const limits = oneColorLimit === null ? `thresholds (mean ${meanColorMaxDelta}, standard deviation ${stdColorMaxDelta})` : `threshold of ${oneColorLimit}`;
+		return [{
+			label: "Structure",
+			value: structureReliable ? structureDistance : null,
+			max: FULL_SCALE.structure,
+			threshold: structureMaxHamming,
+			text: structureReliable ? `${structureDistance} of 64 bits differ` : "Unavailable: too little texture",
+			context: structureReliable ? `${region.exceeds.structure ? "Above" : "Not above"} the threshold of ${structureMaxHamming}` : fingerprintsEqual ? "The stored descriptors match. This is not a structural assessment." : "Not assessed. This does not mean unchanged."
+		}, {
+			label: "Color",
+			value: delta,
+			max: FULL_SCALE.color,
+			threshold: oneColorLimit,
+			text: `Largest RGB difference ${delta} of 255`,
+			context: `${colorDiffers(region) ? "Above" : "Not above"} the ${limits}`
+		}];
 	}
 	/** Arrow, Home and End movement over a square row-major grid. Null for other keys. */
 	function moveInGrid(index, key, size) {
@@ -7744,12 +8074,19 @@
 			default: return null;
 		}
 	}
-	/** The view mode is a preference and survives a new copy; the selection does not. */
+	/**
+	* The view mode, opacity and hatching are preferences and survive a new copy. The
+	* selection and any hiding do not, so a new result never appears unmarked.
+	*/
 	function createRegionView(show) {
 		let state = {
 			inspection: null,
-			mode: "combined",
-			selected: null
+			mode: VIEW_MODES[0],
+			selected: null,
+			opacity: OPACITY.initial,
+			hatch: false,
+			shown: true,
+			held: false
 		};
 		const update = (change) => {
 			state = {
@@ -7758,18 +8095,33 @@
 			};
 			show(state);
 		};
+		const reset = (inspection) => update({
+			inspection,
+			selected: null,
+			shown: true,
+			held: false
+		});
 		return {
-			load: (inspection) => update({
-				inspection,
-				selected: null
-			}),
-			clear: () => update({
-				inspection: null,
-				selected: null
-			}),
+			load: (inspection) => reset(inspection),
+			clear: () => reset(null),
 			setMode: (mode) => update({ mode }),
 			select(index) {
 				if (state.inspection?.regions[index]) update({ selected: index });
+			},
+			close() {
+				if (state.selected !== null) update({ selected: null });
+			},
+			setOpacity(percent) {
+				if (!Number.isFinite(percent)) return;
+				update({ opacity: Math.min(OPACITY.max, Math.max(OPACITY.min, percent)) });
+			},
+			setHatch: (hatch) => update({ hatch }),
+			setShown: (shown) => update({ shown }),
+			hold() {
+				if (state.inspection && !state.held) update({ held: true });
+			},
+			release() {
+				if (state.held) update({ held: false });
 			}
 		};
 	}
@@ -8012,7 +8364,7 @@
 	var describe = (error) => error instanceof Error ? error.message : "The file could not be processed.";
 	// src/web/main.ts
 	var MAX_DISPLAY_SIDE = 1600;
-	var SCREENS = ["register", "verify"];
+	var SCREENS = ["verify", "register"];
 	function element(id, type) {
 		const found = document.getElementById(id);
 		if (!(found instanceof type)) throw new Error(`Missing element: ${id}`);
@@ -8024,10 +8376,19 @@
 	var queryPicker = element("verify-photo", HTMLInputElement);
 	var canvas = element("query-canvas", HTMLCanvasElement);
 	var regionLayer = element("regions", HTMLDivElement);
+	var opacityRange = element("overlay-opacity", HTMLInputElement);
+	var overlayShown = element("overlay-shown", HTMLInputElement);
+	var holdButton = element("overlay-hold", HTMLButtonElement);
+	var hatchToggle = element("show-unassessable", HTMLInputElement);
+	var viewOptions = element("view-options", HTMLDetailsElement);
+	var setup = element("setup", HTMLDetailsElement);
+	/** The imported reference has a timestamp problem, to be named even with setup closed. */
+	var referenceTimestampError = false;
 	var regionView = createRegionView(showRegions);
 	/** One button per region of the inspection on screen, in row-major order. */
 	var cells = [];
-	var shownInspection = null;
+	/** What was last drawn, so overlay controls do not redraw or re-announce the regions. */
+	var drawn = null;
 	var loadKey = createKeyLoader(browserStorage());
 	var index = document.querySelector("meta[name=\"ogproof-build\"][content=\"standalone\"]") !== null ? null : createIndexClient({ fetch: (url, init) => fetch(url, init) });
 	/** The search on screen, for the actions on its selected candidate. */
@@ -8087,9 +8448,24 @@
 	byId("candidate-download").addEventListener("click", downloadCandidate);
 	byId("candidate-import").addEventListener("click", () => void verify.importCandidate());
 	for (const mode of VIEW_MODES) byId(`view-${mode}`).addEventListener("click", () => regionView.setMode(mode));
+	opacityRange.addEventListener("input", () => regionView.setOpacity(opacityRange.valueAsNumber));
+	overlayShown.addEventListener("change", () => regionView.setShown(overlayShown.checked));
+	bindHold(holdButton, window, regionView.hold, regionView.release);
+	hatchToggle.addEventListener("change", () => regionView.setHatch(hatchToggle.checked));
+	byId("inspector-close").addEventListener("click", closeInspector);
+	document.addEventListener("keydown", (event) => {
+		if (event.key !== "Escape" || byId("screen-verify").hidden) return;
+		if (!viewOptions.open) return closeInspector();
+		viewOptions.open = false;
+		viewOptions.querySelector("summary")?.focus();
+	});
+	document.addEventListener("pointerdown", ({ target }) => {
+		if (target instanceof Node && !viewOptions.contains(target)) viewOptions.open = false;
+	});
 	if (!index) {
 		element("source-search", HTMLButtonElement).disabled = true;
 		byId("source-note").textContent = OFFLINE_NOTE;
+		byId("source-note").hidden = false;
 	}
 	showPublication(NOT_PUBLISHED);
 	showKey();
@@ -8101,19 +8477,21 @@
 		});
 	}
 	async function showKey() {
+		const show = (mode, title, warning, note, fingerprint) => {
+			byId("key-panel").dataset["mode"] = mode;
+			byId("key-title").textContent = title;
+			byId("key-warning").textContent = warning;
+			byId("key-warning").hidden = !warning;
+			byId("key-note").textContent = note;
+			byId("key-id").textContent = fingerprint;
+		};
 		try {
 			const { mode, fingerprint } = await loadKey();
-			const session = mode === "session";
-			byId("key-title").textContent = session ? "Session-only signing key" : "Signing key saved in this browser";
-			byId("key-note").textContent = session ? "Browser storage is unavailable. This key will not survive: it is lost when you close or reload this page. Bundles you download still verify." : "It is reused after a reload. This app does not offer key export. Clearing this site's data deletes it for good. Downloaded bundles still verify.";
-			byId("key-id").textContent = fingerprint;
-			byId("key-panel").dataset["mode"] = mode;
+			if (mode === "session") show(mode, "Session-only signing key", "Browser storage is unavailable. This key will not survive: it is lost when you close or reload this page. Bundles you download still verify.", "", fingerprint);
+			else show(mode, "Signing key saved in this browser", "", "It is reused after a reload. This app does not offer key export. Clearing this site's data deletes it for good. Downloaded bundles still verify.", fingerprint);
 		} catch (error) {
 			console.error(error);
-			byId("key-title").textContent = "Signing key unavailable";
-			byId("key-note").textContent = `${error instanceof Error ? error.message : "Unknown error."} Choosing a photo tries again.`;
-			byId("key-id").textContent = "";
-			byId("key-panel").dataset["mode"] = "error";
+			show("error", "Signing key unavailable", `${error instanceof Error ? error.message : "Unknown error."} Choosing a photo tries again.`, "", "");
 		}
 	}
 	function showRegistration(state) {
@@ -8163,18 +8541,22 @@
 		setTimeout(() => URL.revokeObjectURL(link.href), 1e3);
 	}
 	function showTerms(id, rows) {
-		byId(id).replaceChildren(...rows.flatMap(([label, value]) => {
+		byId(id).replaceChildren(...termNodes(rows));
+	}
+	function termNodes(rows) {
+		return rows.flatMap(([label, value]) => {
 			const term = document.createElement("dt");
 			term.textContent = label;
 			const detail = document.createElement("dd");
 			detail.textContent = value;
 			return [term, detail];
-		}));
+		});
 	}
 	function showSource(source) {
 		for (const each of ["bundle", "search"]) byId(`source-${each}`).setAttribute("aria-pressed", String(each === source));
 		byId("bundle-card").hidden = source !== "bundle";
-		byId("query-title").textContent = source === "bundle" ? "2. Copy to check" : "Photo to search for";
+		byId("source-note").hidden = source !== "search";
+		byId("query-title").textContent = source === "bundle" ? "Photo to check" : "Photo to search for";
 	}
 	function showSearch(state) {
 		const list = byId("candidates");
@@ -8194,34 +8576,37 @@
 	function createCandidate({ bundle, globalDistance }) {
 		const { registrationId, payload } = bundle.reference.manifest;
 		const item = document.createElement("li");
-		const details = document.createElement("dl");
-		details.id = `candidate-${registrationId}`;
+		const summary = document.createElement("p");
+		summary.id = `candidate-${registrationId}`;
+		summary.textContent = `Reference ${registrationId.slice(0, 12)}: ${globalDistance} of 64 bits global distance, integrity verified`;
 		const button = document.createElement("button");
 		button.type = "button";
 		button.className = "secondary";
 		button.dataset["id"] = registrationId;
-		button.textContent = "Compare with this candidate";
-		button.setAttribute("aria-describedby", details.id);
+		button.textContent = "Compare";
+		button.setAttribute("aria-describedby", summary.id);
 		button.addEventListener("click", () => verify.selectCandidate(registrationId));
-		item.append(details, button);
-		for (const [label, value] of [
+		const details = document.createElement("details");
+		details.open = bundle.timestamp.status === "error";
+		const toggle = document.createElement("summary");
+		toggle.textContent = "Technical info";
+		const terms = document.createElement("dl");
+		terms.append(...termNodes([
 			["Registration ID", registrationId],
 			["Global distance (computed here)", `${globalDistance} of 64 bits`],
 			["Manifest integrity", "Verified on this device"],
 			["Public key fingerprint (SHA-256)", keyFingerprint(payload.publicKey)],
 			["Device-declared time (signed, not a trusted timestamp)", payload.claimedAt ?? "Not declared"],
 			["Timestamp", describeTimestamp(bundle)]
-		]) {
-			const term = document.createElement("dt");
-			term.textContent = label;
-			const detail = document.createElement("dd");
-			detail.textContent = value;
-			details.append(term, detail);
-		}
+		]));
+		details.append(toggle, terms);
+		item.append(summary, button, details);
 		return item;
 	}
 	function showBundle(state) {
 		byId("reference").hidden = state.status !== "verified";
+		referenceTimestampError = state.status === "verified" && state.bundle.timestamp.status === "error";
+		if (state.status === "error") openSetup();
 		if (state.status === "working") return setStatus("bundle-status", "working", "Verifying the bundle...");
 		if (state.status === "error") return setStatus("bundle-status", "error", `Bundle rejected. ${state.message}`);
 		const { registrationId, payload } = state.bundle.reference.manifest;
@@ -8229,10 +8614,12 @@
 		byId("reference-key").textContent = keyFingerprint(payload.publicKey);
 		byId("reference-time").textContent = payload.claimedAt ?? "Not declared";
 		byId("reference-timestamp").textContent = describeTimestamp(state.bundle);
+		element("reference-details", HTMLDetailsElement).open = state.bundle.timestamp.status === "error";
 		setStatus("bundle-status", "done", "Manifest integrity verified on this device.");
 	}
 	function showQuery(state) {
 		clearResult();
+		if (state.status !== "compared") openSetup();
 		queryPicker.disabled = state.status === "locked";
 		switch (state.status) {
 			case "locked": return setStatus("query-status", "idle", "Verify a bundle first.");
@@ -8247,11 +8634,32 @@
 					paint(state.image);
 				} catch (error) {
 					clearResult();
+					openSetup();
 					return setStatus("query-status", "error", error instanceof Error ? error.message : "Display failed.");
 				}
 				render(state.result);
-				return setStatus("query-status", "done", "Compared on this device.");
+				setStatus("query-status", "done", "Compared on this device.");
+				return closeSetup();
 		}
+	}
+	function openSetup() {
+		setup.open = true;
+		labelSetup("Photo and reference", []);
+	}
+	/** Makes room for the photo. Problems hidden inside are named on the closed section. */
+	function closeSetup() {
+		const selected = shownSearch?.candidates.find(({ bundle }) => bundle.reference.manifest.registrationId === shownSearch?.selected);
+		const alerts = [];
+		if (shownSearch ? selected?.bundle.timestamp.status === "error" : referenceTimestampError) alerts.push("Reference timestamp error");
+		if (shownSearch?.rejected.length) alerts.push(`Records rejected by local checks: ${shownSearch.rejected.length}`);
+		labelSetup(shownSearch ? "Change photo or candidate" : "Change photo or reference", alerts);
+		const hadFocus = setup.contains(document.activeElement);
+		setup.open = false;
+		if (hadFocus) byId("setup-summary").focus({ preventScroll: true });
+	}
+	function labelSetup(label, alerts) {
+		byId("setup-summary").textContent = [label, ...alerts].join(". ");
+		byId("setup-summary").dataset["alert"] = String(alerts.length > 0);
 	}
 	function clearResult() {
 		byId("frame").hidden = true;
@@ -8274,7 +8682,7 @@
 		context(canvas).drawImage(full, 0, 0, canvas.width, canvas.height);
 		full.width = 0;
 		full.height = 0;
-		byId("frame").style.width = `min(100%, ${canvas.width}px, ${70 * canvas.width / canvas.height}vh)`;
+		byId("frame").style.width = `min(100%, ${canvas.width}px, calc(max(20rem, 100vh - 15rem) * ${canvas.width / canvas.height}))`;
 		byId("frame").hidden = false;
 	}
 	function context(target) {
@@ -8282,71 +8690,124 @@
 		if (!found) throw new Error("This browser could not create a canvas of the image size.");
 		return found;
 	}
-	var HEADLINES = {
-		differences_detected: {
-			tone: "different",
-			headline: "Differences detected relative to the reference",
-			explanation: "At least one region is above a color or structure threshold. Recompression or color processing can also cause this."
-		},
-		inconclusive: {
-			tone: "neutral",
-			headline: "Inconclusive",
-			explanation: "No region is above a threshold, but some are too flat to compare structure, so a structural change there cannot be ruled out."
-		},
-		no_differences_detected: {
-			tone: "same",
-			headline: "No differences detected",
-			explanation: "No region is above the thresholds. This does not show that the files are identical: fine details can be missed."
-		}
-	};
-	var MODE_NOTES = {
-		combined: "Shade: the larger of the structure and color values, each on its own fixed scale. Hatched regions have no usable structure, so their shade is color only.",
-		structure: "Shade: structure hash distance out of 64 bits. Gray hatched regions have too little texture: structure is unavailable there, which does not mean unchanged.",
-		color: "Shade: the larger of the mean and standard deviation RGB channel deltas, out of 255. Flat regions are measured like any other."
-	};
-	byId("ramp").style.background = `linear-gradient(to right, ${[
-		0,
-		.25,
-		.5,
-		.75,
-		1
-	].map((strength) => heatColor(strength)).join(", ")})`;
 	function render(inspection) {
-		const { status, globalDistance, exceedsGlobalThreshold, policy } = inspection;
-		const { tone, headline, explanation } = HEADLINES[status];
-		const counts = regionCounts(inspection);
-		byId("headline").textContent = headline;
-		byId("explanation").textContent = explanation;
-		byId("global-note").textContent = exceedsGlobalThreshold ? `Global distance ${globalDistance} of 64 bits, above the search cutoff of ${policy.globalMaxHamming}. The cutoff picks candidate references in a search; you chose this reference, so every region is still compared. A high value can come from large edits, different framing or a different photo.` : `Global distance ${globalDistance} of 64 bits, within the search cutoff of ${policy.globalMaxHamming}. It is context only.`;
-		byId("counts").textContent = `${counts.different} of ${counts.total} regions are above at least one threshold and ${counts.inconclusive} are inconclusive. Color above threshold: ${counts.color}. Structure above threshold: ${counts.structure}. Structure unavailable (too little texture): ${counts.structureUnavailable}.`;
+		const summary = summarizeResult(inspection);
+		byId("headline").textContent = summary.headline;
+		byId("verdict-detail").textContent = summary.detail;
+		byId("coverage").textContent = summary.coverage;
+		byId("coverage-block").hidden = !summary.coverage;
+		byId("explanation").textContent = summary.explanation;
+		byId("count-note").textContent = summary.note;
+		const global = describeGlobal(inspection);
+		showTerms("global-values", global.rows);
+		byId("global-note").textContent = global.note;
+		const counts = modeCounts(inspection);
+		for (const mode of VIEW_MODES) {
+			const count = counts[mode];
+			byId(`count-${mode}`).textContent = `· ${count ?? "n/a"}`;
+			byId(`view-${mode}`).title = count === null ? "No region could be assessed" : `Regions flagged in this view: ${count}`;
+		}
+		byId("toolbar").hidden = inspection.fingerprintsEqual;
+		byId("marks-note").hidden = inspection.fingerprintsEqual;
+		viewOptions.open = false;
+		element("region-details", HTMLDetailsElement).open = false;
 		regionView.load(inspection);
-		byId("result").dataset["tone"] = tone;
+		byId("result").dataset["tone"] = summary.tone;
 		byId("result").hidden = false;
 	}
-	function showRegions({ inspection, mode, selected }) {
+	function showRegions(state) {
+		const { inspection, mode, selected, opacity, hatch, shown, held } = state;
 		for (const each of VIEW_MODES) byId(`view-${each}`).setAttribute("aria-pressed", String(each === mode));
-		byId("mode-note").textContent = MODE_NOTES[mode];
-		if (inspection !== shownInspection) {
-			shownInspection = inspection;
+		opacityRange.value = String(opacity);
+		byId("overlay-opacity-value").textContent = `${opacity}%`;
+		overlayShown.checked = shown;
+		hatchToggle.checked = hatch;
+		byId("hatch-option").hidden = !inspection || !hatchApplies(inspection, mode);
+		holdButton.dataset["held"] = String(held);
+		regionLayer.style.setProperty("--overlay-opacity", String(opacity / 100));
+		regionLayer.classList.toggle("off", !shown || held);
+		const previous = drawn;
+		drawn = state;
+		const replaced = inspection !== (previous?.inspection ?? null);
+		const reselected = selected !== (previous?.selected ?? null);
+		if (previous && !replaced && !reselected && mode === previous.mode && hatch === previous.hatch) return;
+		if (replaced) {
 			cells = inspection ? inspection.regions.map(createCell) : [];
 			regionLayer.replaceChildren(...cells);
 		}
 		cells.forEach((cell, index) => {
 			const region = inspection.regions[index];
-			const { strength, structureMissing } = overlayFor(region, mode);
-			cell.style.backgroundColor = strength === null ? "" : heatColor(strength);
-			cell.classList.toggle("unavailable", strength === null);
-			cell.classList.toggle("no-structure", structureMissing);
+			const { fingerprintsEqual } = inspection;
+			const { strength, hatched, differs } = overlayFor(region, mode, {
+				fingerprintsEqual,
+				hatch
+			});
+			cell.style.setProperty("--shade", differs && strength !== null ? shadeColor(strength) : "transparent");
+			cell.classList.toggle("differs", differs);
+			cell.classList.toggle("no-structure", hatched);
 			cell.setAttribute("aria-pressed", String(index === selected));
-			cell.setAttribute("aria-label", `${regionName(region)}: ${summarizeRegion(region)}`);
+			const { phrase, limit } = regionVerdict(region, fingerprintsEqual);
+			cell.setAttribute("aria-label", [`${regionName(region)}: ${phrase}`, limit].filter(Boolean).join(". "));
 		});
-		showDetails(inspection, selected);
+		if (!previous || replaced || reselected) showInspector(inspection, selected);
 	}
-	function showDetails(inspection, selected) {
+	/** Open only while a region is selected, so the photo otherwise has the whole width. */
+	function showInspector(inspection, selected) {
 		const region = selected === null ? void 0 : inspection?.regions[selected];
-		byId("region-title").textContent = region ? regionName(region) : "No region selected";
-		byId("region-summary").textContent = region ? summarizeRegion(region) : "Click a region of the photo, or focus one, move with the arrow keys and press Enter.";
-		showTerms("region-values", inspection && region ? describeRegion(region, inspection) : []);
+		byId("inspector").hidden = !region;
+		byId("stage-hint").hidden = !!region;
+		byId("workspace").classList.toggle("inspecting", !!region);
+		if (!inspection || !region) return;
+		const { phrase, limit } = regionVerdict(region, inspection.fingerprintsEqual);
+		byId("region-title").textContent = regionName(region);
+		byId("region-phrase").textContent = phrase;
+		byId("region-limit").textContent = limit;
+		byId("region-readings").replaceChildren(...regionReadings(region, inspection).map(createReading));
+		showTerms("region-values", describeRegion(region, inspection));
+	}
+	/** Focus returns to the region that was inspected. */
+	function closeInspector() {
+		const selected = drawn?.selected ?? null;
+		if (selected === null) return;
+		regionView.close();
+		const cell = cells[selected];
+		if (!cell) return;
+		setTabStop(cell);
+		cell.focus();
+	}
+	/** The bar repeats the text on a linear scale, with a tick at the threshold. */
+	function createReading({ label, value, max, threshold, text, context }) {
+		const reading = document.createElement("div");
+		reading.className = "reading";
+		const heading = document.createElement("h4");
+		heading.textContent = label;
+		const amount = document.createElement("p");
+		amount.textContent = text;
+		const limit = document.createElement("p");
+		limit.className = "hint";
+		limit.textContent = context;
+		reading.append(heading, amount);
+		if (value !== null) {
+			const bar = document.createElement("div");
+			bar.className = "bar";
+			bar.setAttribute("role", "meter");
+			bar.setAttribute("aria-label", `${label} measurement`);
+			bar.setAttribute("aria-valuemin", "0");
+			bar.setAttribute("aria-valuemax", String(max));
+			bar.setAttribute("aria-valuenow", String(value));
+			bar.setAttribute("aria-valuetext", `${text}. ${context}`);
+			const fill = document.createElement("span");
+			fill.style.width = `${100 * value / max}%`;
+			bar.append(fill);
+			if (threshold !== null) {
+				const tick = document.createElement("i");
+				tick.style.left = `${100 * threshold / max}%`;
+				bar.append(tick);
+			}
+			reading.append(bar);
+		}
+		reading.append(limit);
+		return reading;
 	}
 	function createCell({ index, box: { x, y, width, height } }) {
 		const cell = document.createElement("button");

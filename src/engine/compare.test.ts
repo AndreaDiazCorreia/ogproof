@@ -377,6 +377,55 @@ test("inspection reports unreliable structure even when color settles the status
   assert.deepEqual(textured!.exceeds, { structure: true, meanColor: true, stdColor: false });
 });
 
+/** Region 1 is flat: its structure is unreliable on both sides. */
+const WITH_FLAT = { 1: { lumaVariance: 0 } } as const;
+
+test("identical fingerprints are flagged equal without changing reliability or status", () => {
+  const textured = valueOf(inspect());
+  assert.equal(textured.fingerprintsEqual, true);
+  assert.equal(textured.status, "no_differences_detected");
+
+  const query = set(4, WITH_FLAT);
+  const ref = reference(set(4, WITH_FLAT));
+  const flat = valueOf(inspect(query, ref));
+  assert.equal(flat.fingerprintsEqual, true);
+  assert.equal(flat.status, "inconclusive");
+  assert.equal(flat.regions[1]!.structureReliable, false);
+  assert.equal(flat.regions[1]!.status, "inconclusive");
+  // The contract operation reports exactly what it did before.
+  const visual = visualOf(valueOf(compareFingerprints({ query, reference: ref, policy: POLICY })));
+  assert.equal(visual.status, "inconclusive");
+  assert.deepEqual(Object.keys(visual), ["status", "regions"]);
+});
+
+test("any single fingerprint field breaks equality, even where no measurement moves", () => {
+  const changes: readonly Partial<TileDescriptor>[] = [
+    { structureHash: "0000000000000001" },
+    { lumaVariance: 0.25 },
+    ...[0, 1, 2].flatMap((channel) => {
+      const nudged = (base: number): [number, number, number] => {
+        const tuple: [number, number, number] = [base, base, base];
+        tuple[channel] = base + 1;
+        return tuple;
+      };
+      return [{ meanRgb: nudged(100) }, { stdRgb: nudged(20) }];
+    }),
+  ];
+  const ref = reference(set(4, WITH_FLAT));
+  // Once in a textured region and once in the flat one, whose hash is otherwise ignored.
+  for (const index of [0, 1]) {
+    for (const change of changes) {
+      const query = set(4, { ...WITH_FLAT, [index]: { ...(index === 1 ? WITH_FLAT[1] : {}), ...change } });
+      const inspected = valueOf(inspect(query, ref));
+      assert.equal(inspected.fingerprintsEqual, false, `tile ${index}: ${JSON.stringify(change)}`);
+      assert.ok(inspected.regions.every((region) => region.status !== "difference_detected"));
+    }
+  }
+  const globalOnly = valueOf(inspect(set(4, WITH_FLAT, "0000000000000001"), ref));
+  assert.equal(globalOnly.fingerprintsEqual, false);
+  assert.ok(globalOnly.regions.every((region) => region.structureDistance === 0));
+});
+
 test("inspection keeps every trust precondition", () => {
   assert.equal(
     errorCode(inspect(set(), { ...reference(), integrity: "invalid" as "valid" })),
