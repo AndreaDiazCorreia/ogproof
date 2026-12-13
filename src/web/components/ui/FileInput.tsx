@@ -8,7 +8,7 @@ interface FileInputProps {
   readonly onPick: (file: File) => void;
 }
 
-export const PHOTO_TYPES = "image/jpeg,image/png,image/webp";
+export const PHOTO_TYPES = "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif";
 export const BUNDLE_TYPES = "application/json,.json";
 
 /** A hidden picker opened by other buttons. */

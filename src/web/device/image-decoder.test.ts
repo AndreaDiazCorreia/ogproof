@@ -72,7 +72,7 @@ test("does not take other RIFF files or partial signatures for WebP", async () =
   for (const bytes of others) {
     const error = await decodeFailure(bytes);
     assert.equal(error.code, "unsupported_image_format");
-    assert.match(error.message, /JPEG, PNG or WebP/);
+    assert.match(error.message, /JPEG, PNG, WebP or HEIC/);
   }
 });
 

@@ -5,7 +5,7 @@ import { build } from "vite";
 
 // Blocks all network access from the standalone file.
 const POLICY =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+  "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const source = new URL("../src/web/", import.meta.url);

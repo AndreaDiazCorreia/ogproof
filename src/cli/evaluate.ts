@@ -7,7 +7,7 @@ import type { ComparisonPolicy, ComparisonResult, ContractError, FingerprintSet,
 import { compareVisualOnly, createProfile, fingerprintImage, hammingDistance, validatePolicy } from "#engine";
 import { parseDataset, SPLITS } from "./dataset.ts";
 import type { QueryEntry, ReferenceEntry, Split } from "./dataset.ts";
-import { decodeImageBytes, MAX_FILE_BYTES } from "./decode.ts";
+import { decodeImageBytes, MAX_FILE_BYTES, type NodeDecodedImage } from "./decode.ts";
 import { ConfigError } from "./errors.ts";
 import { classifyRegions, summarize } from "./metrics.ts";
 import type { RegionTruth, SplitMetrics } from "./metrics.ts";
@@ -15,9 +15,9 @@ import type { RegionTruth, SplitMetrics } from "./metrics.ts";
 const MAX_CONFIG_BYTES = 8 * 1024 * 1024;
 
 export interface ImageInfo {
-  readonly format: "jpeg" | "png";
+  readonly format: NodeDecodedImage["format"];
   readonly sha256: string;
-  /** Stored layout, before EXIF orientation. */
+  /** Decoded layout before any remaining EXIF orientation. */
   readonly width: number;
   readonly height: number;
   readonly orientation: number;
@@ -210,7 +210,8 @@ export async function runEvaluation(datasetPath: string, policyPath: string): Pr
         "jpeg-js": packageVersion("jpeg-js"),
         pngjs: packageVersion("pngjs"),
         exifr: packageVersion("exifr"),
-        colorManagement: "none; unsupported color metadata is rejected and untagged files are assumed sRGB",
+        "libheif-js": packageVersion("libheif-js"),
+        colorManagement: "JPEG and HEIC Display P3 ICC converted to sRGB, untagged files assumed sRGB",
       },
       runtime: { node: process.version, v8: process.versions.v8, platform: process.platform, arch: process.arch },
     },

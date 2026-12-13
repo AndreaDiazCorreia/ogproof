@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { crc32 } from "node:zlib";
 import { createProfile, fingerprintImage, hammingDistance } from "#engine";
@@ -151,4 +152,12 @@ test("rejects unsupported, corrupt and oversized input", async () => {
     const result = await decodeImageBytes(bytes);
     assert.equal(result.ok, false, name);
   }
+});
+
+test("decodes a still HEIC for evaluation without a second orientation pass", async () => {
+  const bytes = readFileSync(new URL("../../tests/fixtures/gradient.heic", import.meta.url));
+  const { format, image } = await decode(bytes);
+  assert.equal(format, "heic");
+  assert.equal(image.orientationApplied, true);
+  assert.equal((await globalHash(bytes)).length, 16);
 });

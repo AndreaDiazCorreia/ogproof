@@ -1,9 +1,8 @@
-// Browser decoder adapter. Orientation, color conversion and alpha handling are
-// the browser's, so results are not guaranteed to match other decoders.
 import exifr from "exifr";
 import type { ErrorCode, LocalImage, OgproofOperations, Result } from "#contract";
 import { fingerprintImage, MAX_DIMENSION, MAX_PIXELS, validateProfile } from "#engine";
 import type { DecodedImage, ExifOrientation } from "#engine";
+import { decodeHeic, isHeic } from "../../image/heic.ts";
 
 /** Each signature part is the bytes expected at an offset. All parts must match. */
 const FORMATS: readonly {
@@ -27,9 +26,10 @@ export interface DecodedSource {
   readonly image: DecodedImage;
   /** The file's EXIF orientation tag, described for display. */
   readonly orientationTag: string;
+  readonly jpegWithoutIcc?: boolean;
 }
 
-/** The contract's computeFingerprint operation on encoded JPEG, PNG or still WebP bytes. */
+/** The contract's computeFingerprint operation on encoded JPEG, PNG, still WebP or HEIC bytes. */
 export const computeFingerprint: OgproofOperations["computeFingerprint"] = async (input) => {
   const profile = validateProfile(input?.profile);
   if (!profile.ok) return profile;
@@ -48,11 +48,17 @@ export async function decodeImage(source: LocalImage): Promise<Result<DecodedSou
   if (!(bytes instanceof Uint8Array) || bytes.length === 0) {
     return failure("invalid_image", "Image bytes are missing or empty.");
   }
+  if (isHeic(bytes)) {
+    const decoded = await decodeHeic(bytes);
+    return decoded.ok
+      ? { ok: true, value: { image: decoded.value, orientationTag: "Applied by the HEIC decoder" } }
+      : decoded;
+  }
   const format = FORMATS.find(({ signature }) =>
     signature.every(([offset, part]) => part.every((byte, i) => bytes[offset + i] === byte)),
   );
   if (!format) {
-    return failure("unsupported_image_format", "Unsupported format. Choose a JPEG, PNG or WebP file.");
+    return failure("unsupported_image_format", "Unsupported format. Choose a JPEG, PNG, WebP or HEIC file.");
   }
   const isWebp = format.mediaType === "image/webp";
   if (isWebp) {
@@ -101,6 +107,7 @@ export async function decodeImage(source: LocalImage): Promise<Result<DecodedSou
         // The browser decoder already oriented the pixels.
         image: { data: data.value, width, height, orientation: tag.value, orientationApplied: true },
         orientationTag: tag.label,
+        jpegWithoutIcc: format.mediaType === "image/jpeg" && !hasIccMarker(bytes),
       },
     };
   } catch {
@@ -111,6 +118,17 @@ export async function decodeImage(source: LocalImage): Promise<Result<DecodedSou
   } finally {
     bitmap?.close();
   }
+}
+
+function hasIccMarker(bytes: Uint8Array): boolean {
+  for (let offset = bytes.indexOf(0x49); offset >= 0; offset = bytes.indexOf(0x49, offset + 1)) {
+    if (
+      bytes[offset - 4] === 0xff &&
+      bytes[offset - 3] === 0xe2 &&
+      String.fromCharCode(...bytes.subarray(offset, offset + 12)) === "ICC_PROFILE\0"
+    ) return true;
+  }
+  return false;
 }
 
 function failure(code: ErrorCode, message: string): Result<never> {

@@ -12,7 +12,7 @@ export interface EmptyStage {
   readonly formats: string;
 }
 
-const PHOTO_FORMATS = "JPEG, PNG or still WebP, same framing as the reference";
+const PHOTO_FORMATS = "JPEG, PNG, still WebP or HEIC, same framing as the reference";
 
 export function describeEmptyStage(
   status: QueryState["status"],

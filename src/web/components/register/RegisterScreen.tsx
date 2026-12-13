@@ -55,7 +55,7 @@ export function RegisterScreen({ active }: { readonly active: boolean }) {
                 title={working ? "Reading the photo..." : "Drop the photo to register"}
                 message="Your photo stays on this device."
                 action={working ? null : { label: "Choose a photo", onClick: choose }}
-                formats="JPEG, PNG or still WebP"
+                formats="JPEG, PNG, still WebP or HEIC"
                 focusFallback={title}
               />
             }
