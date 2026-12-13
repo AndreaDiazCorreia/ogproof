@@ -36,7 +36,17 @@ On the first registration of an id, the server submits the decoded registration 
 
 The reported state is advisory. `confirmed` means the proof claims a Bitcoin block; only the client's timestamp verifier checks it against block headers.
 
+## Deployment
+
+The demo instance runs on fly.io at https://ogproof-index.fly.dev (app `ogproof-index`, region `iad`, the closest available to Buenos Aires). `fly.toml` mounts the `ogproof_data` volume at `/data` for the SQLite file and keeps exactly one machine running: SQLite cannot be shared between machines, and the periodic timestamp upgrade needs the process alive. The `Dockerfile` installs production dependencies only and runs the TypeScript sources with Node 24.
+
+```sh
+fly deploy --app ogproof-index --ha=false
+fly logs --app ogproof-index
+```
+
+`--ha=false` is required on every deploy; without it fly.io creates a second machine with its own empty volume.
+
 ## Not done
 
-- Deployment to a URL reachable from the demo phone.
-- Serving the built website from the same origin.
+- Serving the website from the same origin. The server allows any origin, so the website can call it from wherever it is served.
