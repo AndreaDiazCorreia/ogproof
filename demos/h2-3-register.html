@@ -220,6 +220,13 @@
       .badge[data-state="error"]::before { border-radius: 0; transform: rotate(45deg); }
 
       #registration-title { font-size: 1.15rem; letter-spacing: -0.01em; }
+      #registration:not([hidden]) + #register-intro { display: none; }
+      #register-intro { border-top: 0; margin-top: 0; padding-top: 0.25rem; }
+      .steps { list-style: none; margin: 0.9rem 0 0; padding: 0; counter-reset: step; border-top: 1px solid var(--line); }
+      .steps li { position: relative; counter-increment: step; padding: 0.8rem 0 0.8rem 2.4rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 0.8125rem; }
+      .steps li:last-child { border-bottom: 0; }
+      .steps li strong { display: block; color: var(--ink); font-size: 0.875rem; font-weight: 600; }
+      .steps li::before { content: counter(step); position: absolute; left: 0; top: 0.85rem; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border: 1px solid transparent; border-radius: 50%; font-size: 0.75rem; font-weight: 600; color: var(--ink); background: linear-gradient(#11191e, #11191e) padding-box, conic-gradient(#4db7c5, #7bb67c, #d5a45c, #c96d60, #7869a6, #4db7c5) border-box; }
       .stacked { flex-direction: column; }
       #pending h2 { margin: 0; }
       #pending-list { list-style: none; margin: 0.5rem 0 0; padding: 0; }
@@ -559,6 +566,16 @@
                     browser only to be sent again.
                   </p>
                 </details>
+              </div>
+
+              <!-- Shown until a photo is registered: the sibling rule hides it after that. -->
+              <div id="register-intro" class="panel">
+                <h2>Registration</h2>
+                <ol class="steps">
+                  <li><strong>Choose a photo.</strong> It stays on this device.</li>
+                  <li><strong>Sign a reference.</strong> Fingerprints of 64 regions, signed with this browser's key.</li>
+                  <li><strong>Publish to the index.</strong> Only the signed manifest is sent, and the server requests a Bitcoin timestamp for it.</li>
+                </ol>
               </div>
 
               <input id="register-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden />
