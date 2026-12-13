@@ -161,6 +161,12 @@
       .register { max-width: 40rem; }
       #registration, #key-panel { border-top: 1px solid var(--line); margin-top: 0.5rem; padding-top: 1rem; }
       #key-panel { margin-top: 1.25rem; }
+      #pending { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1rem; }
+      #pending h2 { margin: 0; }
+      #pending-list { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+      #pending-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.2rem 0.75rem; border-top: 1px solid var(--line); padding: 0.5rem 0; }
+      #pending-list li p { margin: 0; overflow-wrap: anywhere; }
+      #pending-list .error { grid-column: 1; color: var(--warning); font-size: 0.85rem; }
       #registration-title, #key-title { margin: 0; }
       #key-panel[data-mode="session"] #key-title, #key-panel[data-mode="session"] #key-warning { color: var(--warning); }
       #key-panel[data-mode="error"] #key-title, #key-panel[data-mode="error"] #key-warning { color: var(--error); }
@@ -430,6 +436,16 @@
                 registration ID.
               </p>
             </details>
+          </div>
+
+          <div id="pending" hidden>
+            <h2 id="pending-title">Waiting to be published</h2>
+            <p id="pending-note" class="hint"></p>
+            <ul id="pending-list"></ul>
+            <div class="actions">
+              <button id="pending-send" class="secondary" type="button">Send now</button>
+            </div>
+            <p id="pending-status" class="status" role="status"></p>
           </div>
 
           <div id="key-panel">

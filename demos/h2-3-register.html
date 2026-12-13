@@ -163,6 +163,12 @@
       .register { max-width: 40rem; }
       #registration, #key-panel { border-top: 1px solid var(--line); margin-top: 0.5rem; padding-top: 1rem; }
       #key-panel { margin-top: 1.25rem; }
+      #pending { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1rem; }
+      #pending h2 { margin: 0; }
+      #pending-list { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+      #pending-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.2rem 0.75rem; border-top: 1px solid var(--line); padding: 0.5rem 0; }
+      #pending-list li p { margin: 0; overflow-wrap: anywhere; }
+      #pending-list .error { grid-column: 1; color: var(--warning); font-size: 0.85rem; }
       #registration-title, #key-title { margin: 0; }
       #key-panel[data-mode="session"] #key-title, #key-panel[data-mode="session"] #key-warning { color: var(--warning); }
       #key-panel[data-mode="error"] #key-title, #key-panel[data-mode="error"] #key-warning { color: var(--error); }
@@ -432,6 +438,16 @@
                 registration ID.
               </p>
             </details>
+          </div>
+
+          <div id="pending" hidden>
+            <h2 id="pending-title">Waiting to be published</h2>
+            <p id="pending-note" class="hint"></p>
+            <ul id="pending-list"></ul>
+            <div class="actions">
+              <button id="pending-send" class="secondary" type="button">Send now</button>
+            </div>
+            <p id="pending-status" class="status" role="status"></p>
           </div>
 
           <div id="key-panel">
@@ -6293,6 +6309,57 @@
 			return verifyBlockHeader(await text(`/block/${hash}/header`), hash);
 		};
 	}
+	/** Keeps a proof that passed the format checks of verifyManifest, for a later chain check. */
+	function toVerifiedBundle(verification, evidence) {
+		const hasTimestampProof = evidence !== void 0;
+		const checkable = hasTimestampProof && verification.timestamp.status === "not_checked";
+		return {
+			...verification,
+			hasTimestampProof,
+			...checkable ? { timestampEvidence: evidence } : {}
+		};
+	}
+	function serializeBundle(bundle) {
+		return `${JSON.stringify(bundle)}\n`;
+	}
+	/** Checks the container only. The manifest stays untrusted until verifyManifest succeeds. */
+	function parseBundle(text) {
+		if (text.length > 262144) return invalid("The bundle file is too large.");
+		let data;
+		try {
+			data = parseJsonStrict(text);
+		} catch (error) {
+			return invalid(error instanceof Error && error.message.startsWith("Duplicate JSON key") ? "The file repeats a JSON key, so it is rejected." : "The file is not valid JSON.");
+		}
+		if (typeof data !== "object" || data === null || !Object.hasOwn(data, "manifest") || Object.keys(data).some((key) => key !== "manifest" && key !== "timestampEvidence") || data.timestampEvidence === null) return invalid("This is not a signed ogproof bundle.");
+		return {
+			ok: true,
+			value: data
+		};
+	}
+	/** Parses, then verifies against the locally approved profile and policy. */
+	async function verifyBundle(text) {
+		const parsed = parseBundle(text);
+		if (!parsed.ok) return parsed;
+		const verified = await verifyManifest({
+			...parsed.value,
+			context: APP_CONTEXT
+		});
+		if (!verified.ok) return verified;
+		return {
+			ok: true,
+			value: toVerifiedBundle(verified.value, parsed.value.timestampEvidence)
+		};
+	}
+	function invalid(message) {
+		return {
+			ok: false,
+			error: {
+				code: "invalid_manifest",
+				message
+			}
+		};
+	}
 	// src/web/hold-button.ts
 	var HOLD_KEYS = [" ", "Enter"];
 	function bindHold(control, page, hold, release) {
@@ -9640,8 +9707,8 @@
 		};
 	}
 	// src/web/key-store.ts
-	var DATABASE = "ogproof-device-key";
-	var STORE = "keys";
+	var DATABASE$1 = "ogproof-device-key";
+	var STORE$1 = "keys";
 	var SEED_KEY = "signing-seed";
 	/** Storage cannot be opened at all, so no saved key can be read or written. */
 	var StorageUnavailable = class extends Error {};
@@ -9678,7 +9745,7 @@
 		};
 	}
 	async function readOrCreateSeed(storage) {
-		const database = await open(storage);
+		const database = await open$1(storage);
 		try {
 			const seed = await readOrAdd(database, generateSigningSeed());
 			if (!(seed instanceof Uint8Array) || seed.length !== 32) throw new Error("The saved signing key is unreadable. It was not replaced.");
@@ -9687,13 +9754,13 @@
 			database.close();
 		}
 	}
-	function open(storage) {
+	function open$1(storage) {
 		return new Promise((resolve, reject) => {
 			const unavailable = () => reject(new StorageUnavailable("IndexedDB is unavailable."));
 			if (!storage) return unavailable();
 			try {
-				const request = storage.open(DATABASE, 1);
-				request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+				const request = storage.open(DATABASE$1, 1);
+				request.onupgradeneeded = () => request.result.createObjectStore(STORE$1);
 				request.onsuccess = () => resolve(request.result);
 				request.onerror = unavailable;
 			} catch {
@@ -9707,8 +9774,8 @@
 	*/
 	function readOrAdd(database, candidate) {
 		return new Promise((resolve, reject) => {
-			const transaction = database.transaction(STORE, "readwrite", { durability: "strict" });
-			const store = transaction.objectStore(STORE);
+			const transaction = database.transaction(STORE$1, "readwrite", { durability: "strict" });
+			const store = transaction.objectStore(STORE$1);
 			const read = store.get(SEED_KEY);
 			let seed;
 			read.onsuccess = () => {
@@ -9722,55 +9789,180 @@
 			transaction.onabort = () => reject(/* @__PURE__ */ new Error("The signing key could not be read or saved. Nothing was replaced."));
 		});
 	}
-	/** Keeps a proof that passed the format checks of verifyManifest, for a later chain check. */
-	function toVerifiedBundle(verification, evidence) {
-		const hasTimestampProof = evidence !== void 0;
-		const checkable = hasTimestampProof && verification.timestamp.status === "not_checked";
+	// src/web/pending-store.ts
+	var DATABASE = "ogproof-pending";
+	var STORE = "manifests";
+	function createMemoryPendingStore() {
+		const entries = /* @__PURE__ */ new Map();
 		return {
-			...verification,
-			hasTimestampProof,
-			...checkable ? { timestampEvidence: evidence } : {}
+			mode: "session",
+			list: async () => [...entries.values()],
+			put: async (entry) => void entries.set(entry.registrationId, entry),
+			remove: async (registrationId) => void entries.delete(registrationId)
 		};
 	}
-	function serializeBundle(bundle) {
-		return `${JSON.stringify(bundle)}\n`;
-	}
-	/** Checks the container only. The manifest stays untrusted until verifyManifest succeeds. */
-	function parseBundle(text) {
-		if (text.length > 262144) return invalid("The bundle file is too large.");
-		let data;
+	/** Falls back to memory only when IndexedDB cannot be opened; later failures throw. */
+	async function openPendingStore(storage) {
+		let database;
 		try {
-			data = parseJsonStrict(text);
-		} catch (error) {
-			return invalid(error instanceof Error && error.message.startsWith("Duplicate JSON key") ? "The file repeats a JSON key, so it is rejected." : "The file is not valid JSON.");
+			database = await open(storage);
+		} catch {
+			return createMemoryPendingStore();
 		}
-		if (typeof data !== "object" || data === null || !Object.hasOwn(data, "manifest") || Object.keys(data).some((key) => key !== "manifest" && key !== "timestampEvidence") || data.timestampEvidence === null) return invalid("This is not a signed ogproof bundle.");
-		return {
-			ok: true,
-			value: data
-		};
-	}
-	/** Parses, then verifies against the locally approved profile and policy. */
-	async function verifyBundle(text) {
-		const parsed = parseBundle(text);
-		if (!parsed.ok) return parsed;
-		const verified = await verifyManifest({
-			...parsed.value,
-			context: APP_CONTEXT
+		const run = (mode, action) => new Promise((resolve, reject) => {
+			const transaction = database.transaction(STORE, mode, { durability: "strict" });
+			const request = action(transaction.objectStore(STORE));
+			transaction.oncomplete = () => resolve(request.result);
+			transaction.onabort = () => reject(/* @__PURE__ */ new Error("The pending registrations could not be read or saved."));
 		});
-		if (!verified.ok) return verified;
 		return {
-			ok: true,
-			value: toVerifiedBundle(verified.value, parsed.value.timestampEvidence)
+			mode: "persistent",
+			list: async () => await run("readonly", (store) => store.getAll()),
+			put: async (entry) => void await run("readwrite", (store) => store.put(entry)),
+			remove: async (registrationId) => void await run("readwrite", (store) => store.delete(registrationId))
 		};
 	}
-	function invalid(message) {
-		return {
-			ok: false,
-			error: {
-				code: "invalid_manifest",
-				message
+	function open(storage) {
+		return new Promise((resolve, reject) => {
+			if (!storage) return reject(/* @__PURE__ */ new Error("IndexedDB is unavailable."));
+			try {
+				const request = storage.open(DATABASE, 1);
+				request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: "registrationId" });
+				request.onsuccess = () => resolve(request.result);
+				request.onerror = () => reject(/* @__PURE__ */ new Error("IndexedDB could not be opened."));
+			} catch (error) {
+				reject(error);
 			}
+		});
+	}
+	// src/web/publish-queue.ts
+	function createPublishQueue({ store, submit, now, show, acknowledged }) {
+		const items = /* @__PURE__ */ new Map();
+		let sending = 0;
+		let dropped = 0;
+		let problem = null;
+		let retrying = null;
+		function render() {
+			show({
+				mode: store.mode,
+				items: [...items.values()].sort((a, b) => a.queuedAt.localeCompare(b.queuedAt)),
+				sending: sending > 0,
+				dropped,
+				problem
+			});
+		}
+		function report(error) {
+			problem = error instanceof Error ? error.message : "The pending registrations could not be saved.";
+		}
+		async function load() {
+			try {
+				for (const entry of await store.list()) {
+					const verified = await verifyBundle(entry.bundleText);
+					const manifest = verified.ok ? verified.value.reference.manifest : null;
+					if (!manifest || manifest.registrationId !== entry.registrationId) {
+						dropped++;
+						await store.remove(entry.registrationId);
+						continue;
+					}
+					items.set(entry.registrationId, {
+						...entry,
+						manifest,
+						error: null
+					});
+				}
+			} catch (error) {
+				report(error);
+			}
+			render();
+		}
+		async function attempt(item) {
+			sending++;
+			render();
+			let result;
+			try {
+				result = await submit(item.manifest);
+			} catch (error) {
+				result = {
+					ok: false,
+					error: {
+						code: "network_error",
+						message: error instanceof Error ? error.message : "The request failed."
+					}
+				};
+			}
+			sending--;
+			if (result.ok && result.value.registrationId === item.registrationId) {
+				items.delete(item.registrationId);
+				try {
+					await store.remove(item.registrationId);
+				} catch (error) {
+					report(error);
+				}
+				acknowledged(result.value);
+			} else if (items.has(item.registrationId)) {
+				const error = result.ok ? {
+					code: "invalid_response",
+					message: "The acknowledgment names another registration."
+				} : result.error;
+				items.set(item.registrationId, {
+					...item,
+					error
+				});
+			}
+			render();
+			return result;
+		}
+		/** Saves the registration first, so it survives a failed attempt or a reload. */
+		async function send(manifest, bundleText, label) {
+			const existing = items.get(manifest.registrationId);
+			const item = existing ?? {
+				registrationId: manifest.registrationId,
+				bundleText,
+				label,
+				queuedAt: now().toISOString(),
+				manifest,
+				error: null
+			};
+			if (!existing) {
+				items.set(item.registrationId, item);
+				try {
+					await store.put({
+						registrationId: item.registrationId,
+						bundleText,
+						label,
+						queuedAt: item.queuedAt
+					});
+				} catch (error) {
+					report(error);
+				}
+			}
+			return attempt(item);
+		}
+		/** One run at a time; a request during a run waits for it instead of sending twice. */
+		function retryAll() {
+			retrying ??= sendAll().finally(() => {
+				retrying = null;
+			});
+			return retrying;
+		}
+		async function sendAll() {
+			for (const item of [...items.values()]) await attempt(item);
+		}
+		async function discard(registrationId) {
+			if (!items.delete(registrationId)) return;
+			try {
+				await store.remove(registrationId);
+			} catch (error) {
+				report(error);
+			}
+			render();
+		}
+		return {
+			load,
+			send,
+			retryAll,
+			discard,
+			has: (id) => items.has(id)
 		};
 	}
 	// src/web/register-flow.ts
@@ -9872,9 +10064,19 @@
 				error: result.error
 			});
 		}
+		/** An acknowledgment that arrived another way, such as a retry from the pending list. */
+		function acknowledge(receipt) {
+			if (registration?.manifest.registrationId !== receipt.registrationId || publication.publishing) return;
+			update({
+				publishing: false,
+				receipt,
+				error: null
+			});
+		}
 		return {
 			select,
 			publish,
+			acknowledge,
 			current: () => registration
 		};
 	}
@@ -10421,9 +10623,26 @@
 		loadKey,
 		now: () => /* @__PURE__ */ new Date(),
 		show: showRegistration,
-		submit: index ? index.register : null,
+		submit: index ? publishThroughQueue : null,
 		showPublication
 	});
+	var RETRY_INTERVAL_MS = 6e4;
+	var ONLINE_SETTLE_MS = 2e3;
+	/** Registrations are saved before they are sent, so a failed or interrupted one is retried. */
+	var queue = index ? openPendingStore(browserStorage()).then(async (store) => {
+		const created = createPublishQueue({
+			store,
+			submit: index.register,
+			now: () => /* @__PURE__ */ new Date(),
+			show: showPending,
+			acknowledged: (receipt) => register.acknowledge(receipt)
+		});
+		await created.load();
+		created.retryAll();
+		globalThis.addEventListener("online", () => setTimeout(() => void created.retryAll(), ONLINE_SETTLE_MS));
+		setInterval(() => void created.retryAll(), RETRY_INTERVAL_MS);
+		return created;
+	}) : null;
 	var verify = createVerifyFlow({
 		readPhoto: async (bytes) => {
 			await paintStatus();
@@ -10461,6 +10680,7 @@
 	onPick(queryPicker, verify.selectPhoto);
 	byId("download").addEventListener("click", download);
 	byId("publish").addEventListener("click", () => void register.publish());
+	byId("pending-send").addEventListener("click", () => void queue?.then((pending) => pending.retryAll()));
 	byId("source-bundle").addEventListener("click", () => verify.setSource("bundle"));
 	byId("source-search").addEventListener("click", () => verify.setSource("search"));
 	byId("candidate-download").addEventListener("click", downloadCandidate);
@@ -10532,6 +10752,44 @@
 		byId("registration-file").textContent = fileName;
 		setStatus("register-status", "done", "Signed and verified on this device.");
 		showKey();
+	}
+	async function publishThroughQueue(manifest) {
+		const pending = await queue;
+		const current = register.current();
+		const same = current?.manifest.registrationId === manifest.registrationId;
+		return pending.send(manifest, same ? current.bundleText : serializeBundle({ manifest }), same ? current.fileName : "");
+	}
+	function showPending({ mode, items, sending, dropped, problem }) {
+		byId("pending").hidden = items.length === 0 && dropped === 0 && problem === null;
+		byId("pending-title").textContent = `Waiting to be published (${items.length})`;
+		byId("pending-note").textContent = mode === "session" ? "Browser storage is unavailable, so this list is lost when the page closes. Download the bundles to keep them." : "Kept in this browser and sent again when the connection returns, every minute, or with Send now. Each attempt sends the manifest signed once: same registration ID, no new signature or time.";
+		byId("pending-list").replaceChildren(...items.map(createPendingItem));
+		element("pending-send", HTMLButtonElement).disabled = sending || items.length === 0;
+		const notes = [
+			sending ? "Sending..." : "",
+			dropped > 0 ? `${dropped} saved ${dropped === 1 ? "entry no longer verifies and was" : "entries no longer verify and were"} removed.` : "",
+			problem ? `The pending list could not be saved: ${problem}` : ""
+		].filter(Boolean);
+		setStatus("pending-status", problem ? "error" : sending ? "working" : "idle", notes.join(" "));
+	}
+	function createPendingItem({ registrationId, label, queuedAt, error }) {
+		const item = document.createElement("li");
+		const summary = document.createElement("p");
+		summary.textContent = `${label || "Registration"} · ${registrationId.slice(0, 12)} · saved ${queuedAt.slice(0, 16).replace("T", " ")} UTC`;
+		const discard = document.createElement("button");
+		discard.type = "button";
+		discard.className = "secondary";
+		discard.textContent = "Remove";
+		discard.setAttribute("aria-label", `Remove ${registrationId.slice(0, 12)} from the pending list`);
+		discard.addEventListener("click", () => void queue?.then((pending) => pending.discard(registrationId)));
+		item.append(summary, discard);
+		if (error) {
+			const reason = document.createElement("p");
+			reason.className = "error";
+			reason.textContent = `Last attempt: ${error.message}`;
+			item.append(reason);
+		}
+		return item;
 	}
 	function showPublication(publication) {
 		const view = describePublication(publication, index !== null);
