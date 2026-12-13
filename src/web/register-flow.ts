@@ -122,5 +122,11 @@ export function createRegisterFlow({
     );
   }
 
-  return { select, publish, current: () => registration };
+  /** An acknowledgment that arrived another way, such as a retry from the pending list. */
+  function acknowledge(receipt: RegistrationReceipt): void {
+    if (registration?.manifest.registrationId !== receipt.registrationId || publication.publishing) return;
+    update({ publishing: false, receipt, error: null });
+  }
+
+  return { select, publish, acknowledge, current: () => registration };
 }

@@ -1,10 +1,11 @@
 // The ogproof web app: Register and Verify screens. Everything runs in this browser.
-import type { VerifiedTimestamp } from "#contract";
+import type { Manifest, RegistrationReceipt, Result, VerifiedTimestamp } from "#contract";
 import { fingerprintImage } from "#engine";
 import { createTimestampVerifier } from "#registry";
 import type { DecodedImage, RegionalInspection, RegionMeasurement } from "#engine";
 import { APP_PROFILE, SEARCH_MAX_HAMMING } from "./app-config.ts";
 import { createBlockHeaderLookup } from "./block-source.ts";
+import { serializeBundle } from "./bundle.ts";
 import type { VerifiedBundle } from "./bundle.ts";
 import { bindHold } from "./hold-button.ts";
 import { computeFingerprint, decodeImage } from "./image-decoder.ts";
@@ -12,6 +13,9 @@ import { createIndexClient } from "./index-client.ts";
 import { describePublication, describeRecordTimestamp, describeSearch, OFFLINE_NOTE } from "./index-view.ts";
 import type { RecordTimestampState, RecordTimestampView } from "./index-view.ts";
 import { createKeyLoader, keyFingerprint } from "./key-store.ts";
+import { openPendingStore } from "./pending-store.ts";
+import { createPublishQueue } from "./publish-queue.ts";
+import type { PendingItem, QueueState } from "./publish-queue.ts";
 import { createRegisterFlow, NOT_PUBLISHED } from "./register-flow.ts";
 import type { Publication, RegisterState } from "./register-flow.ts";
 import {
@@ -84,9 +88,30 @@ const register = createRegisterFlow({
   loadKey,
   now: () => new Date(),
   show: showRegistration,
-  submit: index ? index.register : null,
+  submit: index ? publishThroughQueue : null,
   showPublication,
 });
+
+const RETRY_INTERVAL_MS = 60_000;
+const ONLINE_SETTLE_MS = 2_000;
+/** Registrations are saved before they are sent, so a failed or interrupted one is retried. */
+const queue = index
+  ? openPendingStore(browserStorage()).then(async (store) => {
+      const created = createPublishQueue({
+        store,
+        submit: index.register,
+        now: () => new Date(),
+        show: showPending,
+        acknowledged: (receipt) => register.acknowledge(receipt),
+      });
+      await created.load();
+      void created.retryAll();
+      // The online event can fire before requests go through, so the retry waits a moment.
+      globalThis.addEventListener("online", () => setTimeout(() => void created.retryAll(), ONLINE_SETTLE_MS));
+      setInterval(() => void created.retryAll(), RETRY_INTERVAL_MS);
+      return created;
+    })
+  : null;
 
 const verify = createVerifyFlow({
   readPhoto: async (bytes) => {
@@ -119,6 +144,7 @@ onPick(bundlePicker, verify.selectBundle);
 onPick(queryPicker, verify.selectPhoto);
 byId("download").addEventListener("click", download);
 byId("publish").addEventListener("click", () => void register.publish());
+byId("pending-send").addEventListener("click", () => void queue?.then((pending) => pending.retryAll()));
 byId("source-bundle").addEventListener("click", () => verify.setSource("bundle"));
 byId("source-search").addEventListener("click", () => verify.setSource("search"));
 byId("candidate-download").addEventListener("click", downloadCandidate);
@@ -204,6 +230,63 @@ function showRegistration(state: RegisterState): void {
   byId("registration-file").textContent = fileName;
   setStatus("register-status", "done", "Signed and verified on this device.");
   void showKey();
+}
+
+async function publishThroughQueue(manifest: Manifest): Promise<Result<RegistrationReceipt>> {
+  const pending = await queue!;
+  const current = register.current();
+  const same = current?.manifest.registrationId === manifest.registrationId;
+  return pending.send(manifest, same ? current.bundleText : serializeBundle({ manifest }), same ? current.fileName : "");
+}
+
+function showPending({ mode, items, sending, dropped, problem }: QueueState): void {
+  byId("pending").hidden = items.length === 0 && dropped === 0 && problem === null;
+  byId("pending-title").textContent = `Waiting to be published (${items.length})`;
+  byId("pending-note").textContent =
+    mode === "session"
+      ? "Browser storage is unavailable, so this list is lost when the page closes. Download the bundles to keep them."
+      : "Kept in this browser and sent again when the connection returns, every minute, or with Send now. Each attempt sends the manifest signed once: same registration ID, no new signature or time.";
+  byId("pending-list").replaceChildren(...items.map(createPendingItem));
+  element("pending-send", HTMLButtonElement).disabled = sending || items.length === 0;
+  const notes = [
+    sending ? "Sending..." : "",
+    dropped > 0 ? `${dropped} saved ${dropped === 1 ? "entry no longer verifies and was" : "entries no longer verify and were"} removed.` : "",
+    problem ? `The pending list could not be saved: ${problem}` : "",
+  ].filter(Boolean);
+  setStatus("pending-status", problem ? "error" : sending ? "working" : "idle", notes.join(" "));
+}
+
+function createPendingItem({ registrationId, label, queuedAt, outdated, error, acknowledged }: PendingItem): HTMLLIElement {
+  const item = document.createElement("li");
+  const summary = document.createElement("p");
+  summary.textContent = `${label || "Registration"} · ${registrationId.slice(0, 12)} · saved ${queuedAt.slice(0, 16).replace("T", " ")} UTC`;
+  const discard = document.createElement("button");
+  discard.type = "button";
+  discard.className = "secondary";
+  discard.textContent = "Remove";
+  discard.setAttribute("aria-label", `Remove ${registrationId.slice(0, 12)} from the pending list`);
+  discard.addEventListener("click", () => void queue?.then((pending) => pending.discard(registrationId)));
+  item.append(summary, discard);
+  if (outdated) {
+    const note = document.createElement("p");
+    note.className = "error";
+    note.textContent =
+      "Signed with comparison settings this page no longer uses. The index still accepts it, but this page cannot compare against it.";
+    item.append(note);
+  }
+  if (acknowledged) {
+    const note = document.createElement("p");
+    note.className = "error";
+    note.textContent = "Acknowledged by the index. Removing it from this browser failed and is retried; it is not sent again.";
+    item.append(note);
+  }
+  if (error) {
+    const reason = document.createElement("p");
+    reason.className = "error";
+    reason.textContent = `Last attempt: ${error.message}`;
+    item.append(reason);
+  }
+  return item;
 }
 
 function showPublication(publication: Publication): void {

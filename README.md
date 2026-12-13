@@ -39,7 +39,8 @@ Open https://ogproof-index.fly.dev in a current desktop or mobile browser. Only 
 1. On **Register**, choose a JPEG, PNG or still WebP photo. The page fingerprints it, signs a manifest, verifies it. The registration ID and public key fingerprint are under **Registration details**.
 2. Choose **Publish to index**. Nothing is sent before that. "Registered in the index" appears only after a valid acknowledgment for the same registration ID, with the server's receipt time and reported timestamp state.
 3. Publishing again sends the same signed manifest byte for byte: no new signature and no new time. This is the retry path after a failure, and also how to refresh the reported timestamp state.
-4. **Download bundle** exports the signed manifest as JSON for verification without the server. The page does not keep it after another photo is chosen or the tab is closed.
+4. A registration is saved in the browser before it is sent. If the attempt fails, for example in airplane mode, it stays under **Waiting to be published**, survives a reload, and is sent again when the connection returns, every minute, or with **Send now**. It leaves the list once the server acknowledges that registration ID; **Remove** drops it without sending, also in other open tabs. An entry signed with comparison settings the page no longer uses stays in the list, marked, and can still be published.
+5. **Download bundle** exports the signed manifest as JSON for verification without the server.
 
 ### Check
 
@@ -54,7 +55,7 @@ How the website treats the server:
 - **Every candidate is verified locally** against the app's profile and policy, and its distance is recomputed. Tampered, unsupported, repeated or out-of-range records are left out and counted. A valid candidate is not necessarily the right reference, so the page never selects one automatically.
 - **"No match found"** means the server returned nothing usable within the cutoff. A failed request is reported as a failure, not as no match.
 - **Timestamps** are checked on the device. Selecting a candidate or importing a bundle opens its **Reference record**: signature, signing key fingerprint, device-declared time and timestamp state. A proof is shown as confirmed only after the page fetches the Bitcoin block header it names from mempool.space, checks the header's hash and proof of work, and matches its merkle root. mempool.space is trusted for which block is on the main chain at that height. Otherwise it is pending, not checked or rejected. The state the server reports at publication stays labelled as the server's claim.
-- **Requests** go only to `/api` on the page's own origin, time out after 20 seconds and are limited to 2 MB, plus block header requests to mempool.space that carry only a block height or hash. There is no offline publication queue.
+- **Requests** go only to `/api` on the page's own origin, time out after 20 seconds and are limited to 2 MB, plus block header requests to mempool.space that carry only a block height or hash.
 
 ## Reading the result
 
@@ -80,7 +81,7 @@ Result wording follows the design: "No match found", never "not registered"; "Di
 
 ## Keys, bundles and limits
 
-- **Key.** A 32-byte ML-DSA-44 seed is generated in the browser and stored unencrypted in IndexedDB. It is never exported or included in a bundle. Clearing site data deletes it permanently, and the browser may evict it. If storage is unavailable, a clearly labelled session-only key is used. The served pages carry a Content Security Policy that only allows same-origin scripts.
+- **Key.** A 32-byte ML-DSA-44 seed is generated in the browser and stored unencrypted in IndexedDB. It is never exported or included in a bundle. Clearing site data deletes it permanently, and the browser may evict it. If storage is unavailable, a clearly labelled session-only key is used. Registrations waiting to be published are kept in IndexedDB as well, with the photo's file name, which never leaves the device; when storage is unavailable the list lasts only until the page closes. The served pages carry a Content Security Policy that only allows same-origin scripts.
 - **Bundle.** Compact `ManifestBundle` JSON. Import rejects duplicate keys, files over 256 kB, bare fingerprint files and any manifest whose profile or policy differs from the one built into the app.
 - **Search cutoff.** Index search accepts a global distance of at most 16, set once in `src/web/app-config.ts`. The browser sends it to the server and enforces it again on the distance it computes itself. It is experimental and uncalibrated, and it is not signed, so changing it does not require registering references again.
 - **Policy.** Experimental: region structure distance 10, mean and standard deviation color delta 12, flat variance 25. Once the demo profile is frozen, changing it requires registering the references again. The signed policy also contains `globalMaxHamming: 12`. It stays because existing manifests sign it and must match the app's policy exactly, but it does not control index search. This deviates from [docs/contract.md](docs/contract.md), where `maxDistance` is normally that signed value and a larger distance is not eligible. The evaluation CLI and the comparison demo still apply their own policy's `globalMaxHamming`.
