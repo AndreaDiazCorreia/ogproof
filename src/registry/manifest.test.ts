@@ -2,19 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, concatBytes } from "@noble/hashes/utils.js";
-import type {
-  ErrorCode,
-  FingerprintSet,
-  GridSize,
-  Manifest,
-  Result,
-  TileDescriptor,
-  VerificationContext,
-} from "#contract";
+import type { ErrorCode, Manifest, Result, VerificationContext } from "#contract";
+import { fingerprints, flipHexBit, TAMPER_CASES } from "../../tests/fixtures/manifests.ts";
 import { decodeBase64Url, encodeBase64Url } from "./encoding.ts";
 import { canonicalize } from "./jcs.ts";
 import { createLocalSigner, generateSigningSeed } from "./keys.ts";
-import { LEGACY_POLICY, signLegacyManifest } from "./legacy-manifest.fixture.ts";
+import { LEGACY_POLICY, signLegacyManifest } from "../../tests/fixtures/legacy-manifest.ts";
 import { checkManifestIntegrity, computeRegistrationId, createManifest, verifyManifest } from "./manifest.ts";
 import { computeMerkleRoot } from "./merkle.ts";
 import { supportedProfile } from "./validation.ts";
@@ -22,21 +15,6 @@ import { supportedProfile } from "./validation.ts";
 const SEED = new Uint8Array(32).fill(42);
 const SIGNER = createLocalSigner(SEED);
 const CLAIMED_AT = "2026-12-13T16:30:00.000Z";
-
-function hash64(seed: number): string {
-  return ((seed * 0x9e3779b1) >>> 0).toString(16).padStart(8, "0") + (seed * 7919).toString(16).padStart(8, "0");
-}
-
-function fingerprints(size: GridSize = 8): FingerprintSet {
-  const tiles: TileDescriptor[] = Array.from({ length: size * size }, (_, index) => ({
-    index,
-    structureHash: hash64(index + 1),
-    meanRgb: [index % 256, (index * 3) % 256, (index * 7) % 256],
-    stdRgb: [index % 40, 5, 9],
-    lumaVariance: index * 1.25,
-  }));
-  return { profile: supportedProfile(size), globalHash: "0123456789abcdef", tiles };
-}
 
 function context(overrides: Partial<VerificationContext> = {}): VerificationContext {
   return { supportedProfile: supportedProfile(8), ...overrides };
@@ -60,11 +38,6 @@ const legacy = () => signLegacyManifest(fingerprints(), SIGNER, LEGACY_POLICY, C
 /** A JSON round trip, as a manifest arrives from the network. */
 function wire(manifest: Manifest): Record<string, any> {
   return JSON.parse(JSON.stringify(manifest)) as Record<string, any>;
-}
-
-function flipHexBit(hex: string): string {
-  const last = Number.parseInt(hex.slice(-1), 16) ^ 1;
-  return hex.slice(0, -1) + last.toString(16);
 }
 
 describe("createManifest", () => {
@@ -111,6 +84,22 @@ describe("createManifest", () => {
     const mismatched = { ...SIGNER, sign: other.sign };
     const result = await createManifest({ fingerprints: fingerprints(), signer: mismatched });
     assert.equal(errorCode(result), "signing_failed");
+  });
+
+  it("does not invoke the signer with an invalid public key or an impossible date", async () => {
+    let calls = 0;
+    const sign = async () => {
+      calls++;
+      return new Uint8Array();
+    };
+    for (const [publicKey, claimedAt, expected] of [
+      [encodeBase64Url(new Uint8Array(32)), CLAIMED_AT, "signing_failed"],
+      [SIGNER.publicKey, "2026-02-29T12:00:00.000Z", "invalid_manifest"],
+    ] as const) {
+      const result = await createManifest({ fingerprints: fingerprints(), signer: { ...SIGNER, publicKey, sign }, claimedAt });
+      assert.equal(errorCode(result), expected);
+    }
+    assert.equal(calls, 0);
   });
 
   it("reports a throwing signer as signing_failed", async () => {
@@ -169,40 +158,13 @@ describe("manifests signed with a historical policy", () => {
 });
 
 describe("verifyManifest tamper detection", () => {
-  const cases: [string, (m: Record<string, any>) => void, ErrorCode][] = [
-    ["one bit of a regional fingerprint", (m) => (m.tiles[5].structureHash = flipHexBit(m.tiles[5].structureHash)), "merkle_mismatch"],
-    ["a mean color descriptor", (m) => (m.tiles[9].meanRgb[1] ^= 1), "merkle_mismatch"],
-    ["a std color descriptor", (m) => (m.tiles[9].stdRgb[2] ^= 1), "merkle_mismatch"],
-    ["a luma variance", (m) => (m.tiles[3].lumaVariance += 0.25), "merkle_mismatch"],
-    ["one bit of the global fingerprint", (m) => (m.payload.globalHash = flipHexBit(m.payload.globalHash)), "invalid_signature"],
-    ["the merkle root", (m) => (m.payload.merkleRoot = computeMerkleRoot(m.tiles.map((t: TileDescriptor) => ({ ...t, lumaVariance: 0 })))), "merkle_mismatch"],
-    ["claimedAt", (m) => (m.payload.claimedAt = "2026-12-13T16:30:00.001Z"), "invalid_signature"],
-    ["the signature", (m) => {
-      const bytes = decodeBase64Url(m.signature) as Uint8Array;
-      bytes[100] = (bytes[100] as number) ^ 1;
-      m.signature = encodeBase64Url(bytes);
-    }, "invalid_signature"],
-    ["the registration id", (m) => (m.registrationId = flipHexBit(m.registrationId)), "id_mismatch"],
-    ["a profile parameter", (m) => (m.payload.profile.resize.width = 513), "unsupported_profile"],
-    ["a policy added after signing", (m) => (m.payload.policy = { ...LEGACY_POLICY }), "invalid_signature"],
-  ];
-
-  for (const [name, tamper, expected] of cases) {
+  for (const [name, tamper, expected, overrides] of TAMPER_CASES) {
     it(`rejects a change to ${name}`, async () => {
       const manifest = wire(await signed());
       tamper(manifest);
-      assert.equal(errorCode(await verifyManifest({ manifest, context: context() })), expected);
+      assert.equal(errorCode(await verifyManifest({ manifest, context: context(overrides) })), expected);
     });
   }
-
-  it("rejects a profile change even when the verifier supports the changed profile", async () => {
-    const manifest = wire(await signed());
-    manifest.payload.profile = supportedProfile(4);
-    manifest.tiles = manifest.tiles.slice(0, 16);
-    manifest.payload.merkleRoot = computeMerkleRoot(manifest.tiles);
-    const result = await verifyManifest({ manifest, context: context({ supportedProfile: supportedProfile(4) }) });
-    assert.equal(errorCode(result), "invalid_signature");
-  });
 
   it("rejects a manifest signed by a different key under the original public key", async () => {
     const manifest = wire(await signed());
@@ -223,6 +185,9 @@ describe("verifyManifest structure", () => {
     ["a string where a number belongs", (m) => (m.tiles[0].lumaVariance = "0")],
     ["uppercase hex", (m) => (m.payload.globalHash = m.payload.globalHash.toUpperCase())],
     ["padded base64url", (m) => (m.signature = `${m.signature}==`)],
+    ["a short public key", (m) => (m.payload.publicKey = encodeBase64Url(new Uint8Array(32)))],
+    ["a malformed root", (m) => (m.payload.merkleRoot = "f".repeat(63))],
+    ["a malformed registration id", (m) => (m.registrationId = "g".repeat(64))],
     ["a missing signature", (m) => delete m.signature],
   ];
 
@@ -248,6 +213,24 @@ describe("verifyManifest structure", () => {
 
 describe("verifyManifest timestamp", () => {
   const evidence = { format: "opentimestamps", proof: encodeBase64Url(Uint8Array.of(1, 2, 3)) };
+
+  it("rejects changed signed data before any external timestamp lookup", async () => {
+    let lookups = 0;
+    const trusted = context({
+      verifyTimestamp: async () => {
+        lookups++;
+        return { status: "pending" };
+      },
+    });
+    const original = await signed();
+    for (const [name, change, expected, overrides] of TAMPER_CASES) {
+      const manifest = wire(original);
+      change(manifest);
+      const result = await verifyManifest({ manifest, timestampEvidence: evidence, context: { ...trusted, ...overrides } });
+      assert.equal(errorCode(result), expected, name);
+    }
+    assert.equal(lookups, 0);
+  });
 
   it("is not_checked without a verifier", async () => {
     const result = unwrap(await verifyManifest({ manifest: wire(await signed()), timestampEvidence: evidence, context: context() }));

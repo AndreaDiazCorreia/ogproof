@@ -1,22 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { FingerprintSet, Manifest } from "#contract";
+import type { Manifest } from "#contract";
 import { createLocalSigner, createManifest, supportedProfile } from "#registry";
-import { LEGACY_POLICY, signLegacyManifest } from "../../registry/legacy-manifest.fixture.ts";
-import { APP_PROFILE } from "../config/app-config.ts";
+import { LEGACY_POLICY, signLegacyManifest } from "../../../tests/fixtures/legacy-manifest.ts";
+import { bundleFingerprints as fingerprints } from "../../../tests/fixtures/fingerprints.ts";
 import { MAX_BUNDLE_BYTES, parseBundle, serializeBundle, verifyBundle } from "./bundle.ts";
-
-const fingerprints: FingerprintSet = {
-  profile: APP_PROFILE,
-  globalHash: "0123456789abcdef",
-  tiles: Array.from({ length: 64 }, (_, index) => ({
-    index,
-    structureHash: "00000000000000ff",
-    meanRgb: [10, 20, 30],
-    stdRgb: [4, 5, 6],
-    lumaVariance: 100,
-  })),
-};
 
 const signer = createLocalSigner(new Uint8Array(32).fill(7));
 

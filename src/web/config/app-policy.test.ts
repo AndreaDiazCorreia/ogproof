@@ -5,7 +5,7 @@ import { test } from "node:test";
 import type { FingerprintSet, TileDescriptor } from "#contract";
 import { compareFingerprints, compareVisualOnly } from "#engine";
 import { createLocalSigner, createManifest } from "#registry";
-import { LEGACY_POLICY, signLegacyManifest } from "../../registry/legacy-manifest.fixture.ts";
+import { LEGACY_POLICY, signLegacyManifest } from "../../../tests/fixtures/legacy-manifest.ts";
 import { APP_POLICY, APP_PROFILE, SEARCH_MAX_HAMMING } from "./app-config.ts";
 import { serializeBundle, verifyBundle } from "../index/bundle.ts";
 

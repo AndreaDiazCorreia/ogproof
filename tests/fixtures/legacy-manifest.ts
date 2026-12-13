@@ -5,9 +5,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, concatBytes } from "@noble/hashes/utils.js";
 import type { ComparisonPolicy, FingerprintSet, LocalSigner, Manifest, SignedPayload, UtcTimestamp } from "#contract";
-import { encodeBase64Url } from "./encoding.ts";
-import { canonicalBytes } from "./jcs.ts";
-import { computeMerkleRoot } from "./merkle.ts";
+import { canonicalBytes, computeMerkleRoot, encodeBase64Url } from "#registry";
 
 /** The first policy the app signed. */
 export const LEGACY_POLICY: ComparisonPolicy = {

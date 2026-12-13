@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { after, before, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import { bytesToHex, concatBytes, hexToBytes } from "@noble/hashes/utils.js";
 import { stampDigest, upgradeOtsProof } from "#registry";
 import { STAMP_IN_PROGRESS, STAMP_RETRY_DELAY_MS, retryMissingTimestamps, upgradePendingTimestamps } from "./timestamps.ts";
-import { CALENDAR, fakeCalendar, get, manifestWith, pendingAttestation, pendingStamp, post, searchPath, startServer, stop } from "./server.fixture.ts";
+import { CALENDAR, fakeCalendar, get, manifestWith, pendingAttestation, pendingStamp, post, searchPath, startServer, stop } from "../../tests/fixtures/server.ts";
 import type { StampFunction } from "./timestamps.ts";
 
 describe("upgradePendingTimestamps", () => {
@@ -32,6 +31,31 @@ describe("upgradePendingTimestamps", () => {
     } finally {
       await stop(harness);
     }
+  });
+
+  it("preserves the original proof after a failed or mismatched upgrade and continues the batch", async (t) => {
+    const harness = await startServer();
+    t.after(() => stop(harness));
+    const log = t.mock.method(console, "error", () => {});
+    const ids: string[] = [];
+    for (const suffix of ["01", "02", "03"]) {
+      const manifest = await manifestWith("00000000000000" + suffix);
+      assert.equal((await post(harness.base, JSON.stringify(manifest))).status, 201);
+      ids.push(manifest.registrationId);
+    }
+    const [failed, mismatched, valid] = ids.map((id) => harness.store.get(id)!);
+    const block = concatBytes(Uint8Array.of(0x08), attestation("0588960d73d71901", Uint8Array.of(1)));
+    const count = await upgradePendingTimestamps(harness.store, async (proof) => {
+      if (Buffer.from(proof).equals(failed!.proof!)) throw new Error("calendar offline");
+      if (Buffer.from(proof).equals(mismatched!.proof!)) return failed!.proof!;
+      return (await upgradeOtsProof(proof, { calendars: [CALENDAR], fetch: calendarReplying(block) })).proof;
+    });
+    assert.equal(count, 1);
+    assert.equal(log.mock.callCount(), 2);
+    for (const before of [failed!, mismatched!]) {
+      assert.deepEqual(harness.store.get(before.manifest.registrationId), before);
+    }
+    assert.deepEqual(harness.store.get(valid!.manifest.registrationId)?.timestamp, { status: "confirmed" });
   });
 
   it("leaves pending proofs alone while calendars have nothing", async () => {

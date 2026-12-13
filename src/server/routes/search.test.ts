@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { hexToBytes } from "@noble/hashes/utils.js";
+import { VECTORS } from "../../../tests/fixtures/hamming-vectors.ts";
 import { decodeBase64Url, inspectOtsProof } from "#registry";
-import { get, manifestWith, post, searchPath, startServer, stop } from "../server.fixture.ts";
-import type { Harness } from "../server.fixture.ts";
+import { get, manifestWith, post, searchPath, startServer, stop } from "../../../tests/fixtures/server.ts";
+import type { Harness } from "../../../tests/fixtures/server.ts";
 import { hamming } from "./search.ts";
 
 describe("GET /search", () => {
@@ -48,6 +49,49 @@ describe("GET /search", () => {
     assert.equal(limited.json.value.truncated, true);
   });
 
+  it("keeps the closest records and breaks ties by ID even when better candidates arrive last", async () => {
+    const hash = "0000000000000000";
+    const tied = await Promise.all([1, 2, 3].map((seed) => manifestWith("0000000000000001", 16, seed)));
+    tied.sort((a, b) => b.registrationId.localeCompare(a.registrationId));
+    const closest = await manifestWith(hash, 16);
+    for (const manifest of [...tied, closest]) {
+      assert.equal((await post(harness.base, JSON.stringify(manifest))).status, 201);
+    }
+    const limited = await get(harness.base, searchPath({ gridSize: "16", limit: "2" }));
+    assert.equal(limited.json.value.truncated, true);
+    assert.deepEqual(
+      limited.json.value.candidates.map((c: any) => c.manifest.registrationId),
+      [closest.registrationId, tied[2]!.registrationId],
+    );
+    const exact = await get(harness.base, searchPath({ gridSize: "16", limit: "1", maxDistance: "0" }));
+    assert.equal(exact.json.value.truncated, false);
+  });
+
+  it("matches an exhaustive ranking at the API limit, including ties and exact cutoffs", async (t) => {
+    const local = await startServer();
+    t.after(() => stop(local));
+    const ranking: { id: string; distance: number }[] = [];
+    for (let i = 0; i < 25; i++) {
+      const distance = 1 + ((i * 7) % 5);
+      const hash = ((1n << BigInt(distance)) - 1n).toString(16).padStart(16, "0");
+      const manifest = await manifestWith(hash, 4, i);
+      assert.equal((await post(local.base, JSON.stringify(manifest))).status, 201);
+      ranking.push({ id: manifest.registrationId, distance });
+    }
+    ranking.sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id));
+    for (const [limit, cutoff] of [[1, 0], [3, 1], [20, 4], [20, 5]] as const) {
+      const path = searchPath({ gridSize: "4", limit: String(limit), maxDistance: String(cutoff) });
+      const { status, json } = await get(local.base, path);
+      assert.equal(status, 200);
+      const eligible = ranking.filter(({ distance }) => distance <= cutoff);
+      assert.equal(json.value.truncated, eligible.length > limit);
+      assert.deepEqual(
+        json.value.candidates.map((c: any) => ({ id: c.manifest.registrationId, distance: c.reportedGlobalDistance })),
+        eligible.slice(0, limit),
+      );
+    }
+  });
+
   it("returns an empty result for an unknown profile instead of an error", async () => {
     const { status, json } = await get(harness.base, searchPath({ profileId: "other" }));
     assert.equal(status, 200);
@@ -63,6 +107,8 @@ describe("GET /search", () => {
       searchPath({ maxDistance: "65" }),
       searchPath({ gridSize: "5" }),
       searchPath({ profileVersion: "01" }),
+      searchPath({ profileId: "" }),
+      searchPath({ profileId: "x".repeat(101) }),
       `${searchPath()}&extra=1`,
       `${searchPath()}&limit=3`,
       "/search?globalHash=0000000000000000",
@@ -78,15 +124,6 @@ describe("GET /search", () => {
     assert.equal((await get(harness.base, "/nope")).status, 404);
   });
 });
-
-// The same vectors as src/engine/dhash.test.ts: the server may not import the engine.
-const VECTORS = [
-  ["0000000000000000", "0000000000000000", 0],
-  ["0000000000000000", "ffffffffffffffff", 64],
-  ["8000000000000000", "0000000000000001", 2],
-  ["0f0f0f0f0f0f0f0f", "f0f0f0f0f0f0f0f0", 64],
-  ["123456789abcdef0", "123456789abcdef1", 1],
-] as const;
 
 describe("hamming", () => {
   it("agrees with the engine's distance on shared vectors", () => {

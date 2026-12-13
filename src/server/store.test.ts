@@ -3,10 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { before, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import { hexToBytes } from "@noble/hashes/utils.js";
 import { ManifestStore } from "./store.ts";
-import { get, manifestWith, pendingStamp, post, searchPath, startServer, stop } from "./server.fixture.ts";
+import { get, manifestWith, pendingStamp, post, searchPath, startServer, stop } from "../../tests/fixtures/server.ts";
 
 describe("database migration", () => {
   it("migrates a database created before last_stamp_attempt, keeping records and proofs", async () => {

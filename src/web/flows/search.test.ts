@@ -1,238 +1,21 @@
-// Publish and search, through the real client with an injected fetch.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { FingerprintSet, Manifest } from "#contract";
-import type { DecodedImage } from "#engine";
+import type { FingerprintSet } from "#contract";
 import { createManifest, supportedProfile } from "#registry";
-import { LEGACY_POLICY, signLegacyManifest } from "../../registry/legacy-manifest.fixture.ts";
-import { APP_POLICY, APP_PROFILE } from "../config/app-config.ts";
-import { createIndexClient } from "../index/index-client.ts";
-import { describeCandidate, describePublication, describeSearch, OFFLINE_NOTE } from "../views/index-view.ts";
+import { fingerprints } from "../../../tests/fixtures/fingerprints.ts";
+import { LEGACY_POLICY, signLegacyManifest } from "../../../tests/fixtures/legacy-manifest.ts";
+import { gate, image, offline, photo, respond } from "../../../tests/fixtures/web-flow.ts";
+import { APP_POLICY } from "../config/app-config.ts";
 import { loadDeviceKey } from "../device/key-store.ts";
-import { createRegisterFlow, NOT_PUBLISHED } from "./register-flow.ts";
-import type { PickedFile, Publication } from "./register-flow.ts";
+import type { VerifiedBundle } from "../index/bundle.ts";
+import { createIndexClient } from "../index/index-client.ts";
+import { describeCandidate, describeSearch } from "../views/index-view.ts";
 import { createVerifyFlow } from "./verify-flow.ts";
 import type { BundleState, QueryState, SearchState, VerifySource } from "./verify-flow.ts";
-import type { VerifiedBundle } from "../index/bundle.ts";
-
-const image: DecodedImage = {
-  data: new Uint8Array(4),
-  width: 1,
-  height: 1,
-  orientation: 1,
-  orientationApplied: true,
-};
-
-/** A fake photo's first byte is the number of bits set in its global hash. */
-function fingerprints(bits: number, red = 0): FingerprintSet {
-  return {
-    profile: APP_PROFILE,
-    globalHash: ((1n << BigInt(bits)) - 1n).toString(16).padStart(16, "0"),
-    tiles: Array.from({ length: 64 }, (_, index) => ({
-      index,
-      structureHash: "0000000000000000",
-      meanRgb: [index === 0 ? red : 0, 0, 0],
-      stdRgb: [0, 0, 0],
-      lumaVariance: 100,
-    })),
-  };
-}
-
-function photo(value: number): PickedFile {
-  const bytes = Uint8Array.of(value);
-  return { name: `private-name-${value}.jpg`, size: 1, arrayBuffer: async () => bytes.buffer };
-}
-
-function gate() {
-  let open = () => {};
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 async function sent(requests: readonly unknown[]) {
   while (requests.length === 0) await new Promise((resolve) => setImmediate(resolve));
 }
-
-const respond = (value: unknown, status = 200) =>
-  new Response(JSON.stringify({ ok: true, value }), { status });
-
-function receiptFor(body: string, change: object = {}) {
-  return {
-    status: "registered",
-    registrationId: (JSON.parse(body) as Manifest).registrationId,
-    disposition: "created",
-    receivedAt: "2026-12-13T17:00:00.000Z",
-    reportedTimestamp: { status: "pending" },
-    ...change,
-  };
-}
-
-/** Each POST is answered by the next handler; the last one repeats. */
-async function publisher(...handlers: ((body: string) => Response | Promise<Response>)[]) {
-  const bodies: string[] = [];
-  const client = createIndexClient({
-    fetch: async (_url, init) => {
-      const body = init.body as string;
-      bodies.push(body);
-      return handlers[Math.min(bodies.length, handlers.length) - 1]!(body);
-    },
-  });
-  const key = await loadDeviceKey(undefined);
-  let signatures = 0;
-  const signer = {
-    ...key.signer,
-    sign: (message: Uint8Array) => {
-      signatures++;
-      return key.signer.sign(message);
-    },
-  };
-  const shown: Publication[] = [];
-  const flow = createRegisterFlow({
-    fingerprint: async (bytes) => ({ ok: true, value: fingerprints(bytes[0]!) }),
-    loadKey: async () => ({ ...key, signer }),
-    now: () => new Date(),
-    show: () => {},
-    submit: client.register,
-    showPublication: (publication) => shown.push(publication),
-  });
-  const last = () => shown.at(-1)!;
-  return { flow, bodies, last, signatures: () => signatures };
-}
-
-const accepted = (change: object = {}, status = 201) => (body: string) =>
-  respond(receiptFor(body, change), status);
-const offline = () => Promise.reject(new TypeError("fetch failed"));
-
-test("publishes only on request, uploading nothing but the manifest", async () => {
-  const { flow, bodies, last } = await publisher(accepted());
-  await flow.publish();
-  await flow.select(photo(1));
-  assert.equal(bodies.length, 0);
-  assert.equal(last(), NOT_PUBLISHED);
-
-  await flow.publish();
-  assert.equal(bodies.length, 1);
-  assert.deepEqual(JSON.parse(bodies[0]!), flow.current()!.manifest);
-  assert.doesNotMatch(bodies[0]!, /private-name/);
-  assert.equal(last().receipt?.registrationId, flow.current()!.manifest.registrationId);
-});
-
-test("an acknowledgment from a retry updates only the registration it names", async () => {
-  const { flow, last } = await publisher(offline);
-  await flow.select(photo(1));
-  await flow.publish();
-  assert.equal(last().receipt, null);
-  const id = flow.current()!.manifest.registrationId;
-  const receipt = {
-    status: "registered",
-    registrationId: id,
-    disposition: "already_exists",
-    receivedAt: "2026-12-13T19:00:00.000Z",
-    reportedTimestamp: { status: "pending" },
-  } as const;
-
-  flow.acknowledge({ ...receipt, registrationId: "f".repeat(64) });
-  assert.equal(last().receipt, null);
-  flow.acknowledge(receipt);
-  assert.deepEqual(last(), { publishing: false, receipt, error: null });
-});
-
-test("a double click sends one request", async () => {
-  const held = gate();
-  const { flow, bodies, last } = await publisher(async (body) => {
-    await held.opened;
-    return accepted()(body);
-  });
-  await flow.select(photo(1));
-  const first = flow.publish();
-  const second = flow.publish();
-  assert.equal(last().publishing, true);
-  assert.equal(last().receipt, null);
-  held.open();
-  await Promise.all([first, second]);
-  assert.equal(bodies.length, 1);
-  assert.equal(last().publishing, false);
-});
-
-test("retries send the same bytes and never sign again", async () => {
-  const { flow, bodies, last, signatures } = await publisher(
-    offline,
-    () => new Response("", { status: 500 }),
-    accepted(),
-  );
-  await flow.select(photo(1));
-  const bundleText = flow.current()!.bundleText;
-
-  await flow.publish();
-  assert.equal(last().receipt, null);
-  assert.equal(last().error?.code, "network_error");
-  assert.equal(flow.current()!.bundleText, bundleText);
-  await flow.publish();
-  assert.equal(last().error?.code, "invalid_response");
-  await flow.publish();
-  assert.ok(last().receipt);
-  assert.equal(last().error, null);
-
-  assert.equal(new Set(bodies).size, 1);
-  assert.equal(bodies.length, 3);
-  assert.equal(signatures(), 1);
-});
-
-test("a receipt with a timestamp error is kept and can be updated", async () => {
-  const failed = { status: "error", message: "calendars down" };
-  const { flow, last } = await publisher(
-    accepted({ reportedTimestamp: failed }),
-    offline,
-    accepted({ disposition: "already_exists" }, 200),
-  );
-  await flow.select(photo(1));
-  await flow.publish();
-  assert.deepEqual(last().receipt?.reportedTimestamp, failed);
-  assert.equal(last().error, null);
-
-  await flow.publish();
-  assert.deepEqual(last().receipt?.reportedTimestamp, failed);
-  assert.equal(last().error?.code, "network_error");
-
-  await flow.publish();
-  assert.deepEqual(last().receipt?.reportedTimestamp, { status: "pending" });
-  assert.equal(last().receipt?.disposition, "already_exists");
-});
-
-test("a late acknowledgment for an earlier photo does not mark the new one", async () => {
-  const held = gate();
-  const { flow, bodies, last } = await publisher(async (body) => {
-    await held.opened;
-    return accepted()(body);
-  }, accepted());
-  await flow.select(photo(1));
-  const older = flow.publish();
-  await flow.select(photo(2));
-  held.open();
-  await older;
-  assert.deepEqual(last(), NOT_PUBLISHED);
-
-  // The earlier request does not block publishing the new registration.
-  await flow.publish();
-  assert.equal(bodies.length, 2);
-  assert.equal(last().receipt?.registrationId, flow.current()!.manifest.registrationId);
-});
-
-test("an earlier request still in flight does not block the new photo", async () => {
-  const held = gate();
-  const { flow, last } = await publisher(async (body) => {
-    await held.opened;
-    return accepted()(body);
-  }, accepted());
-  await flow.select(photo(1));
-  const older = flow.publish();
-  await flow.select(photo(2));
-  await flow.publish();
-  const newId = flow.current()!.manifest.registrationId;
-  held.open();
-  await older;
-  assert.equal(last().receipt?.registrationId, newId);
-});
 
 async function manifestFor(set: FingerprintSet) {
   const key = await loadDeviceKey(undefined);
@@ -319,7 +102,7 @@ test("lists only candidates that pass local checks, with distances computed here
   assert.match(results()!.rejected[0]!, /Global distance 17, computed here, .*cutoff of 16/);
   assert.ok(results()!.rejected.includes("The same registration ID was returned twice."));
 
-  const summary = describeSearch(results()!, 16);
+  const summary = describeSearch(results()!);
   assert.equal(summary.headline, "2 candidate references");
   assert.match(summary.notes.join(" "), /not a confidence score or the share of the photo left unchanged/);
   assert.match(summary.warnings.join(" "), /returned, so some are missing/);
@@ -347,7 +130,7 @@ test("the only candidate that passes local checks is selected and compared by it
   assert.equal(compared.result.regions[0]!.meanColorDistance, 200);
   assert.equal(records.at(-1)?.reference.manifest.registrationId, only.registrationId);
 
-  const { headline, notes, warnings } = describeSearch(results()!, 16);
+  const { headline, notes, warnings } = describeSearch(results()!);
   assert.equal(headline, "1 candidate reference");
   assert.match(notes.join(" "), /does not make it the right or original reference/);
   assert.equal(warnings.length, 2);
@@ -364,7 +147,7 @@ test("rejected records are never selected, whatever the server says about them",
   assert.equal(results()!.selected, null);
   assert.deepEqual(query(), { status: "searched", image });
   assert.ok(records.every((shown) => shown === null));
-  assert.equal(describeSearch(results()!, 16).headline, "No match found");
+  assert.equal(describeSearch(results()!).headline, "No match found");
 });
 
 test("several candidates wait for a choice", async () => {
@@ -530,8 +313,8 @@ test("the selected candidate keeps its proof for offline use, still not checked"
 test("an empty result is worded as no match, and a failure is not an empty result", async () => {
   const { flow, query, results } = searcher(found([]), offline);
   await flow.selectPhoto(photo(0));
-  assert.equal(describeSearch(results()!, 16).headline, "No match found");
-  assert.match(describeSearch(results()!, 16).notes[0]!, /never registered/);
+  assert.equal(describeSearch(results()!).headline, "No match found");
+  assert.match(describeSearch(results()!).notes[0]!, /never registered/);
 
   await flow.selectPhoto(photo(0));
   assert.equal(results(), null);
@@ -624,44 +407,6 @@ test("importing a candidate never shows the previously imported bundle again", a
   assert.equal(records.at(-1)?.reference.manifest.registrationId, manifest.registrationId);
 });
 
-test("publication and timestamp states are worded separately", () => {
-  const receipt = {
-    status: "registered",
-    registrationId: "a".repeat(64),
-    disposition: "created",
-    receivedAt: "2026-12-13T17:00:00.000Z",
-    reportedTimestamp: { status: "error", message: "calendars down" },
-  } as const;
-  const error = { code: "network_error", message: "The index server could not be reached." } as const;
-
-  const local = describePublication(NOT_PUBLISHED, true);
-  assert.equal(local.title, "Created locally, not published");
-  assert.equal(local.disabled, false);
-
-  const failed = describePublication({ publishing: false, receipt: null, error }, true);
-  assert.equal(failed.title, "Created locally, not published");
-  assert.match(failed.message, /Publication not confirmed.*may or may not have stored/);
-
-  const stamped = describePublication({ publishing: false, receipt, error: null }, true);
-  assert.equal(stamped.title, "Registered in the index");
-  assert.equal(stamped.tone, "done");
-  assert.match(stamped.receipt![2]![1], /Server reports an error: calendars down\. The registration stands/);
-
-  const later = describePublication({ publishing: false, receipt, error }, true);
-  assert.equal(later.title, "Registered in the index");
-  assert.match(later.message, /earlier acknowledgment still stands/);
-
-  const confirmed = describePublication(
-    { publishing: false, receipt: { ...receipt, reportedTimestamp: { status: "confirmed" } }, error: null },
-    true,
-  );
-  assert.match(confirmed.receipt![2]![1], /Server reports: confirmed.*not a verified date/);
-
-  const standalone = describePublication(NOT_PUBLISHED, false);
-  assert.equal(standalone.disabled, true);
-  assert.equal(standalone.message, OFFLINE_NOTE);
-});
-
 test("without a server, the flow starts on bundle import and search cannot be turned on", async () => {
   const sources: VerifySource[] = [];
   const queries: QueryState[] = [];
@@ -680,4 +425,33 @@ test("without a server, the flow starts on bundle import and search cannot be tu
   await flow.searchCurrent();
   assert.deepEqual(sources, ["bundle"]);
   assert.deepEqual(queries, [{ status: "locked" }]);
+});
+
+test("expanded search checks the wider cutoff locally and requires an explicit choice", async () => {
+  const edge = await manifestFor(fingerprints(21));
+  const far = await manifestFor(fingerprints(22));
+  const { flow, urls, query, results, reads } = searcher(found([]), found([record(edge, 64), record(far, 0)]));
+  await flow.selectPhoto(photo(0));
+  await flow.searchCurrent("expanded");
+  assert.equal(reads(), 1);
+  assert.equal(new URL(urls[1]!, "http://localhost").searchParams.get("maxDistance"), "21");
+  assert.equal(results()!.candidates.length, 1);
+  assert.equal(results()!.selected, null);
+  assert.equal(query().status, "searched");
+  assert.match(results()!.rejected[0]!, /cutoff of 21/);
+  assert.match(describeSearch(results()!).warnings[0]!, /Unrelated photos/);
+  flow.selectCandidate(edge.registrationId);
+  assert.equal(query().status, "compared");
+  await flow.selectPhoto(photo(0));
+  assert.equal(results()!.cutoff, 16);
+  assert.equal(results()!.candidates.length, 0);
+});
+
+test("expanded search cannot replace a successful search", async () => {
+  const only = await manifestFor(fingerprints(5));
+  const { flow, urls, results } = searcher(found([record(only)]));
+  await flow.selectPhoto(photo(0));
+  await flow.searchCurrent("expanded");
+  assert.equal(urls.length, 1);
+  assert.equal(results()!.selected, only.registrationId);
 });

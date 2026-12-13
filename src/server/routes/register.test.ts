@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { canonicalize } from "#registry";
-import { LEGACY_POLICY, signLegacyManifest } from "../../registry/legacy-manifest.fixture.ts";
-import { SIGNER, get, manifestWith, pendingStamp, post, searchPath, stampCount, startServer, stop } from "../server.fixture.ts";
-import type { Harness } from "../server.fixture.ts";
+import { LEGACY_POLICY, signLegacyManifest } from "../../../tests/fixtures/legacy-manifest.ts";
+import { SIGNER, get, manifestWith, pendingStamp, post, searchPath, stampCount, startServer, stop } from "../../../tests/fixtures/server.ts";
+import type { Harness } from "../../../tests/fixtures/server.ts";
 
 describe("POST /manifests", () => {
   let harness: Harness;

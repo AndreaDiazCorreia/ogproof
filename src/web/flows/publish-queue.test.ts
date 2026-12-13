@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { FingerprintSet, Manifest, RegistrationReceipt, Result } from "#contract";
+import type { Manifest, RegistrationReceipt, Result } from "#contract";
 import { createManifest, supportedProfile } from "#registry";
-import { LEGACY_POLICY, signLegacyManifest } from "../../registry/legacy-manifest.fixture.ts";
-import { APP_PROFILE } from "../config/app-config.ts";
+import { LEGACY_POLICY, signLegacyManifest } from "../../../tests/fixtures/legacy-manifest.ts";
+import { fingerprints as photoFingerprints } from "../../../tests/fixtures/fingerprints.ts";
 import { serializeBundle } from "../index/bundle.ts";
 import { loadDeviceKey } from "../device/key-store.ts";
 import { createMemoryPendingStore } from "../device/pending-store.ts";
@@ -11,19 +11,7 @@ import type { PendingStore } from "../device/pending-store.ts";
 import { createPublishQueue } from "./publish-queue.ts";
 import type { QueueState } from "./publish-queue.ts";
 
-function fingerprints(red: number): FingerprintSet {
-  return {
-    profile: APP_PROFILE,
-    globalHash: "00000000000000ff",
-    tiles: Array.from({ length: 64 }, (_, index) => ({
-      index,
-      structureHash: "0000000000000000",
-      meanRgb: [index === 0 ? red : 0, 0, 0],
-      stdRgb: [0, 0, 0],
-      lumaVariance: 100,
-    })),
-  };
-}
+const fingerprints = (red: number) => photoFingerprints(8, red);
 
 async function signed(red: number, set = fingerprints(red)): Promise<Manifest> {
   const key = await loadDeviceKey(undefined);
@@ -166,7 +154,9 @@ test("an acknowledgment for another registration leaves the entry pending", asyn
     ok: true,
     value: receiptFor(other),
   }));
-  await queue.send(manifest, serializeBundle({ manifest }), "a.jpg");
+  const result = await queue.send(manifest, serializeBundle({ manifest }), "a.jpg");
+  assert.ok(!result.ok);
+  assert.equal(result.error.code, "invalid_response");
   assert.deepEqual(receipts, []);
   assert.equal(state().items[0]?.error?.code, "invalid_response");
 });
@@ -394,4 +384,52 @@ test("an acknowledged entry that storage keeps is not sent again, only removed",
   assert.deepEqual(backend.received, []);
   assert.deepEqual(state().items, []);
   assert.deepEqual(await memory.list(), []);
+});
+
+for (const operation of ["list", "has"] as const) {
+  test(`a failed storage ${operation} blocks retries until the pending entry can be checked again`, async (t) => {
+    const store = createMemoryPendingStore();
+    const backend = server();
+    const manifest = await signed(30);
+    await queueOn(store, backend.submit).queue.send(manifest, serializeBundle({ manifest }), "pending.jpg");
+    backend.setOnline(true);
+
+    const failure = t.mock.method(store, operation, async () => {
+      throw new Error("Storage unavailable");
+    });
+    const { queue, receipts, state } = queueOn(store, backend.submit);
+    await queue.retryAll();
+    assert.equal(state().problem, "Storage unavailable");
+    assert.equal(state().sending, false);
+    assert.equal(backend.received.length, 1);
+    assert.equal(failure.mock.callCount(), 1);
+    failure.mock.restore();
+    assert.ok(await store.has(manifest.registrationId));
+    await queue.retryAll();
+    assert.deepEqual(backend.received, [JSON.stringify(manifest), JSON.stringify(manifest)]);
+    assert.equal(receipts.length, 1);
+    assert.deepEqual(await store.list(), []);
+  });
+}
+
+test("a thrown submission leaves only that manifest pending and releases the retry lock", async () => {
+  const store = createMemoryPendingStore();
+  const first = await signed(31);
+  const second = await signed(32);
+  for (const manifest of [first, second]) {
+    await queueOn(store, async () => offline).queue.send(manifest, serializeBundle({ manifest }), "pending.jpg");
+  }
+  let fail = true;
+  const { queue, state, receipts } = queueOn(store, async (manifest) => {
+    if (fail && manifest.registrationId === first.registrationId) throw new Error("Connection lost");
+    return { ok: true, value: receiptFor(manifest) };
+  });
+  await queue.retryAll();
+  assert.equal(state().sending, false);
+  assert.deepEqual(state().items.map((item) => item.registrationId), [first.registrationId]);
+  assert.deepEqual(state().items[0]?.error, { code: "network_error", message: "Connection lost" });
+  fail = false;
+  await queue.retryAll();
+  assert.deepEqual(receipts.map((receipt) => receipt.registrationId), [second.registrationId, first.registrationId]);
+  assert.deepEqual(state().items, []);
 });

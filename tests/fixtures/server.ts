@@ -7,9 +7,9 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, concatBytes, hexToBytes } from "@noble/hashes/utils.js";
 import type { GridSize, Manifest, TileDescriptor } from "#contract";
 import { createLocalSigner, createManifest, stampDigest, supportedProfile } from "#registry";
-import { createRequestListener, type ServerOptions } from "./app.ts";
-import { ManifestStore } from "./store.ts";
-import type { StampFunction } from "./timestamps.ts";
+import { createRequestListener, type ServerOptions } from "../../src/server/app.ts";
+import { ManifestStore } from "../../src/server/store.ts";
+import type { StampFunction } from "../../src/server/timestamps.ts";
 
 export const SIGNER = createLocalSigner(new Uint8Array(32).fill(3));
 export const CALENDAR = "https://calendar.example";

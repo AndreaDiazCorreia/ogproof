@@ -3,11 +3,13 @@ import { test } from "node:test";
 import type { FingerprintSet, Result } from "#contract";
 import type { DecodedImage } from "#engine";
 import { createLocalSigner, createManifest } from "#registry";
-import { LEGACY_POLICY, signLegacyManifest } from "../../registry/legacy-manifest.fixture.ts";
-import { APP_POLICY, APP_PROFILE } from "../config/app-config.ts";
-import { serializeBundle } from "../index/bundle.ts";
-import { createRegionView } from "../views/region-view.ts";
-import type { RegionViewState } from "../views/region-view.ts";
+import { LEGACY_POLICY, signLegacyManifest } from "../../../tests/fixtures/legacy-manifest.ts";
+import { fingerprints } from "../../../tests/fixtures/fingerprints.ts";
+import { gate, image } from "../../../tests/fixtures/web-flow.ts";
+import { APP_POLICY } from "../config/app-config.ts";
+import { MAX_BUNDLE_BYTES, serializeBundle } from "../index/bundle.ts";
+import { createRegionView } from "../views/region-state.ts";
+import type { RegionViewState } from "../views/region-state.ts";
 import { loadDeviceKey } from "../device/key-store.ts";
 import type { DeviceKey } from "../device/key-store.ts";
 import { createRegisterFlow } from "./register-flow.ts";
@@ -18,29 +20,8 @@ import type { BundleState, QueryPhoto, QueryState } from "./verify-flow.ts";
 // The first byte of a fake photo selects its global hash and the color of region 0.
 function describePhoto(photo: Uint8Array): Result<FingerprintSet> {
   const value = photo[0]!;
-  return {
-    ok: true,
-    value: {
-      profile: APP_PROFILE,
-      globalHash: value === 255 ? "ffffffffffffffff" : "0000000000000000",
-      tiles: Array.from({ length: 64 }, (_, index) => ({
-        index,
-        structureHash: "0000000000000000",
-        meanRgb: [index === 0 ? value : 0, 0, 0],
-        stdRgb: [0, 0, 0],
-        lumaVariance: 100,
-      })),
-    },
-  };
+  return { ok: true, value: fingerprints(value === 255 ? 64 : 0, value) };
 }
-
-const image: DecodedImage = {
-  data: new Uint8Array(4),
-  width: 1,
-  height: 1,
-  orientation: 1,
-  orientationApplied: true,
-};
 
 function file(bytes: Uint8Array | string, name = "photo.jpg"): PickedFile {
   const content = typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes;
@@ -48,12 +29,6 @@ function file(bytes: Uint8Array | string, name = "photo.jpg"): PickedFile {
 }
 
 const photo = (value: number) => file(Uint8Array.of(value), `${value}.jpg`);
-
-function gate() {
-  let open = () => {};
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 async function register(overrides: { slow?: number; hold?: Promise<void>; loadKey?: () => Promise<DeviceKey> } = {}) {
   const key = await loadDeviceKey(undefined);
@@ -345,4 +320,42 @@ test("a slow earlier bundle cannot become the reference", async () => {
   held.open();
   await older;
   assert.equal(bundles.at(-1)?.status, "error");
+});
+
+test("an oversized bundle is rejected before reading its bytes and locks the previous comparison", async () => {
+  const { flow, queries, bundles, reads } = verifier();
+  await flow.selectBundle(file(await bundleText(1)));
+  await flow.selectPhoto(photo(1));
+  let opened = false;
+  await flow.selectBundle({
+    name: "large.json",
+    size: MAX_BUNDLE_BYTES + 1,
+    arrayBuffer: async () => {
+      opened = true;
+      return new ArrayBuffer(0);
+    },
+  });
+  await flow.selectPhoto(photo(2));
+  assert.equal(opened, false);
+  assert.deepEqual(bundles.at(-1), { status: "error", message: "The bundle file is too large." });
+  assert.deepEqual(queries.at(-1), { status: "locked", image });
+  assert.equal(reads(), 1);
+});
+
+test("invalid UTF-8 and failed file reads cannot reuse a previous result", async () => {
+  const { flow, queries, bundles, compared } = verifier();
+  const valid = file(await bundleText(2));
+  await flow.selectBundle(valid);
+  await flow.selectPhoto(photo(2));
+  assert.ok(compared().fingerprintsEqual);
+  await flow.selectBundle(file(Uint8Array.of(0xff, 0xfe)));
+  assert.equal(bundles.at(-1)?.status, "error");
+  assert.equal(queries.at(-1)?.status, "locked");
+
+  await flow.selectBundle(valid);
+  assert.ok(compared().fingerprintsEqual);
+  await flow.selectPhoto({ ...photo(3), arrayBuffer: async () => { throw new Error("Read failed"); } });
+  assert.deepEqual(queries.at(-1), { status: "error", message: "Read failed" });
+  await flow.selectPhoto(photo(3));
+  assert.equal(compared().fingerprintsEqual, false);
 });

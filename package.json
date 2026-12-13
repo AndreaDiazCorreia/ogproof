@@ -19,7 +19,8 @@
     "start": "node src/server/index.ts",
     "eval": "node src/cli/eval.ts",
     "eval:smoke": "node src/cli/smoke.ts",
-    "test": "node --test \"src/**/*.test.ts\"",
+    "test": "node --test \"src/**/*.test.ts\" \"tests/integration/**/*.test.ts\"",
+    "test:browser": "node --test --test-concurrency=1 \"tests/browser/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

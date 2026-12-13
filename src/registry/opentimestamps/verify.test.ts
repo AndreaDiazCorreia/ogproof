@@ -46,6 +46,27 @@ describe("createTimestampVerifier", () => {
     });
   });
 
+  it("checks the earliest attestation even when the calendar supplied a later one first", async () => {
+    const update = (proof: Uint8Array, height: number) => upgradeOtsProof(proof, {
+      calendars: [CALENDAR_A],
+      fetch: fakeFetch({ [CALENDAR_A]: () => reply(bitcoinResponse(height)) }),
+    });
+    const later = await update(await pendingProof(), 901_000);
+    const earlier = await update(later.proof, 900_000);
+    const repeated = await update(earlier.proof, 900_000);
+    assert.equal(repeated.changed, false);
+    assert.deepEqual(repeated.proof, earlier.proof);
+
+    const lookups: number[] = [];
+    const verify = createTimestampVerifier(async (height) => {
+      lookups.push(height);
+      return { hash: "ab".repeat(32), merkleRoot: bytesToHex(sha256(tipOf(DIGEST, NONCE)).reverse()), time: 1_700_000_000 };
+    });
+    const checked = await verify(input(encodeBase64Url(repeated.proof)));
+    assert.equal(checked.status, "confirmed");
+    assert.deepEqual(lookups, [900_000]);
+  });
+
   it("rejects a header with a different merkle root", async () => {
     const { proof } = await confirmedEvidence();
     const verify = createTimestampVerifier(async () => ({ hash: "ab".repeat(32), merkleRoot: "00".repeat(32), time: 0 }));
@@ -66,5 +87,27 @@ describe("createTimestampVerifier", () => {
       throw new Error("must not be called");
     });
     assert.deepEqual(await verify(input(proof)), { status: "pending" });
+  });
+});
+
+describe("proof binding", () => {
+  it("never asks for a block when the evidence is malformed or belongs to a different record", async () => {
+    let lookups = 0;
+    const verify = createTimestampVerifier(async () => {
+      lookups++;
+      throw new Error("Unexpected lookup");
+    });
+    const { proof } = await upgradeOtsProof(await pendingProof(), {
+      calendars: [CALENDAR_A],
+      fetch: fakeFetch({ [CALENDAR_A]: () => reply(bitcoinResponse(900_000)) }),
+    });
+    for (const encoded of ["bad!", encodeBase64Url(proof)]) {
+      const result = await verify({
+        expectedDigest: "00".repeat(32),
+        evidence: { format: "opentimestamps", proof: encoded },
+      });
+      assert.equal(result.status, "error");
+    }
+    assert.equal(lookups, 0);
   });
 });

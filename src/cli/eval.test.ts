@@ -173,6 +173,15 @@ test("rejects split leakage and invalid configuration without writing a report",
     ["misspelled-field", dataset(base, [query({ edits: { status: "unedited" } })])],
     ["box-outside", dataset(base, [query({ edit: { status: "edited", boxes: [{ x: 0.9, y: 0, width: 0.5, height: 1 }] } })])],
     ["duplicate-id", dataset([...base, ...base], [query({})])],
+    ["wrong-schema", { ...dataset(base, [query({})]), version: 2 }],
+    ["bad-grid", { ...dataset(base, [query({})]), gridSize: 5 }],
+    ["wrong-split", dataset(base, [query({ split: "training" })])],
+    ["empty-queries", dataset(base, [])],
+    ["missing-id", dataset(base, [query({ id: undefined })])],
+    ["empty-path", dataset(base, [query({ path: "" })])],
+    ["malformed-query", dataset(base, [[]])],
+    ["unlabeled-edit", dataset(base, [query({ expectedReferenceId: undefined, edit: { status: "edited" } })])],
+    ["unedited-boxes", dataset(base, [query({ edit: { status: "unedited", boxes: [] } })])],
     ["not-json", "{"],
     ["bad-policy-run", dataset(base, [query({})]), badPolicy],
   ];
@@ -195,4 +204,74 @@ test("marks only regions that an annotated box overlaps", () => {
     classifyRegions({ status: "edited", boxes: [box] }, regions as unknown as Parameters<typeof classifyRegions>[1]);
   assert.deepEqual(truth({ x: 0.25, y: 0, width: 0.25, height: 0.25 }), ["unedited", "edited", "unedited"]);
   assert.deepEqual(truth({ x: 0.2, y: 0.1, width: 0.1, height: 0.1 }), ["edited", "edited", "unedited"]);
+});
+
+test("a wrong retrieval is excluded from localization and unrelated matches are counted separately", async () => {
+  const result = await run("wrong-reference", dataset(
+    [reference("alpha", "images/alpha.png"), reference("beta", "images/beta.png")],
+    [
+      {
+        ...reference("wrong", "images/beta.png", "alpha"),
+        expectedReferenceId: "alpha",
+        edit: { status: "edited", boxes: [{ x: 0, y: 0, width: 1, height: 1 }] },
+      },
+      { ...reference("unrelated", "images/alpha.png", "other"), expectedReferenceId: null },
+    ],
+  ));
+  assert.equal(result.code, 0);
+  const report = await result.report();
+  const { retrieval, localization, unrelated } = report.splits.calibration;
+  assert.equal(retrieval.wrong, 1);
+  assert.equal(unrelated.false_match, 1);
+  assert.equal(localization.retrievalFailures, 1);
+  assert.equal(localization.evaluated, 0);
+  assert.equal(localization.missed, 0);
+  assert.equal(report.queries[0]?.retrieval.selectedReferenceId, "beta");
+  assert.ok(report.queries.every((query) => query.regionTruth === null));
+});
+
+test("flat copies count as inconclusive in both false alerts and localization", async () => {
+  const copy = { ...reference("copy", "images/flat-copy.png", "flat"), expectedReferenceId: "flat" };
+  const result = await run("flat", dataset(
+    [reference("flat", "images/flat.png")],
+    [
+      { ...copy, edit: { status: "unedited" } },
+      { ...copy, id: "edited", edit: { status: "edited", boxes: [{ x: 0, y: 0, width: 0.125, height: 0.125 }] } },
+    ],
+  ));
+  assert.equal(result.code, 0);
+  const { falseAlerts, localization } = (await result.report()).splits.calibration;
+  assert.equal(falseAlerts.inconclusiveOnly, 1);
+  assert.equal(falseAlerts.clean, 0);
+  assert.equal(falseAlerts.withAlert, 0);
+  assert.equal(localization.editedInconclusive, 1);
+  assert.equal(localization.healthyInconclusive, 63);
+  assert.equal(localization.missed, 0);
+  assert.equal(localization.falseFlag, 0);
+  assert.match(await result.read("regions.csv"), /edited_inconclusive/);
+});
+
+test("report output cannot overwrite either input file", async () => {
+  const photo = join(directory, "images/flat.png");
+  const inputs = {
+    dataset: JSON.stringify(dataset(
+      [reference("ref", photo)],
+      [{ ...reference("copy", photo, "ref"), expectedReferenceId: "ref" }],
+    )),
+    policy: await readFile(join(directory, "policy.json"), "utf8"),
+  };
+  for (const input of ["dataset", "policy"] as const) {
+    const out = await mkdtemp(join(directory, "collision-"));
+    const paths = {
+      dataset: join(out, input === "dataset" ? "report.json" : "dataset.json"),
+      policy: join(out, input === "policy" ? "report.json" : "policy.json"),
+    };
+    await writeFile(paths.dataset, inputs.dataset);
+    await writeFile(paths.policy, inputs.policy);
+    const code = await main(["--dataset", paths.dataset, "--policy", paths.policy, "--out", out]);
+    assert.equal(code, 1);
+    assert.equal(await readFile(paths[input], "utf8"), inputs[input]);
+    assert.ok(!existsSync(join(out, "regions.csv")));
+    assert.ok(!existsSync(join(out, "report.html")));
+  }
 });

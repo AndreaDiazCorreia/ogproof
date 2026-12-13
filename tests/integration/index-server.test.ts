@@ -1,55 +1,22 @@
 // The web flows against the real index server over local HTTP, with a temporary
 // database. Stamping uses a local stand-in for the calendar; nothing leaves the machine.
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { concatBytes, hexToBytes } from "@noble/hashes/utils.js";
-import type { FingerprintSet } from "#contract";
-import { canonicalize, stampDigest } from "#registry";
-import { signLegacyManifest } from "../../registry/legacy-manifest.fixture.ts";
-import { createRequestListener } from "../../server/app.ts";
-import type { StampFunction } from "../../server/timestamps.ts";
-import { ManifestStore } from "../../server/store.ts";
-import { APP_POLICY, APP_PROFILE } from "../config/app-config.ts";
-import { createIndexClient } from "../index/index-client.ts";
-import { loadDeviceKey } from "../device/key-store.ts";
-import { createRegisterFlow } from "./register-flow.ts";
-import type { PickedFile, Publication } from "./register-flow.ts";
-import { createVerifyFlow } from "./verify-flow.ts";
-import type { QueryState, SearchState } from "./verify-flow.ts";
-
-const CALENDAR = "https://calendar.example";
-
-/** A calendar reply holding one pending attestation. */
-const localCalendar = async () => {
-  const uri = new TextEncoder().encode(CALENDAR);
-  const payload = concatBytes(Uint8Array.of(uri.length), uri);
-  return new Response(
-    new Uint8Array(
-      concatBytes(Uint8Array.of(0x00), hexToBytes("83dfe30d2ef90c8e"), Uint8Array.of(payload.length), payload),
-    ),
-  );
-};
-
-const stamp: StampFunction = async (digest) =>
-  (await stampDigest(digest, { calendars: [CALENDAR], fetch: localCalendar as unknown as typeof fetch })).proof;
-
-const fingerprints: FingerprintSet = {
-  profile: APP_PROFILE,
-  globalHash: "0123456789abcdef",
-  tiles: Array.from({ length: 64 }, (_, index) => ({
-    index,
-    structureHash: "00000000000000ff",
-    meanRgb: [10, 20, 30],
-    stdRgb: [4, 5, 6],
-    lumaVariance: 100,
-  })),
-};
+import { canonicalize } from "#registry";
+import { pendingStamp, startServer, stop } from "../fixtures/server.ts";
+import { bundleFingerprints as fingerprints } from "../fixtures/fingerprints.ts";
+import { signLegacyManifest } from "../fixtures/legacy-manifest.ts";
+import { ManifestStore } from "../../src/server/store.ts";
+import { APP_POLICY } from "../../src/web/config/app-config.ts";
+import { createIndexClient } from "../../src/web/index/index-client.ts";
+import { loadDeviceKey } from "../../src/web/device/key-store.ts";
+import { createRegisterFlow } from "../../src/web/flows/register-flow.ts";
+import type { PickedFile, Publication } from "../../src/web/flows/register-flow.ts";
+import { createVerifyFlow } from "../../src/web/flows/verify-flow.ts";
+import type { QueryState, SearchState } from "../../src/web/flows/verify-flow.ts";
 
 const photo: PickedFile = { name: "private.jpg", size: 1, arrayBuffer: async () => new ArrayBuffer(1) };
 
@@ -57,20 +24,12 @@ test("publishes, searches and compares against the real index server", async () 
   const directory = await mkdtemp(join(tmpdir(), "ogproof-web-"));
   const store = new ManifestStore(join(directory, "index.db"));
   let stampFails = false;
-  const server = createServer(
-    createRequestListener({
-      store,
-      stamp: async (digest) => {
-        if (stampFails) throw new Error("calendars down");
-        return stamp(digest);
-      },
-    }),
-  );
+  const harness = await startServer(async (digest) => {
+    if (stampFails) throw new Error("calendars down");
+    return pendingStamp(digest);
+  }, undefined, undefined, store);
   try {
-    server.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    const { port } = server.address() as AddressInfo;
-    const baseUrl = `http://127.0.0.1:${port}/api`;
+    const baseUrl = harness.base + "/api";
     const client = createIndexClient({ fetch, baseUrl });
 
     const key = await loadDeviceKey(undefined);
@@ -172,9 +131,7 @@ test("publishes, searches and compares against the real index server", async () 
     assert.equal(publication?.receipt?.disposition, "created");
     assert.deepEqual(publication?.receipt?.reportedTimestamp, { status: "error", message: "calendars down" });
   } finally {
-    server.closeAllConnections();
-    server.close();
-    store.close();
+    await stop(harness);
     await rm(directory, { recursive: true, force: true });
   }
 });

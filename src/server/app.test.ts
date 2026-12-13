@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { once } from "node:events";
 import { after, before, describe, it } from "node:test";
 import { RateLimiter } from "./rate-limit.ts";
-import { get, manifestWith, pendingStamp, post, rawRequest, searchPath, startServer, stop } from "./server.fixture.ts";
-import type { Harness } from "./server.fixture.ts";
+import { get, manifestWith, pendingStamp, post, rawRequest, searchPath, startServer, stop } from "../../tests/fixtures/server.ts";
+import type { Harness } from "../../tests/fixtures/server.ts";
 
 describe("malformed requests", () => {
   it("answers an unparseable URL with 400 and keeps serving", async () => {
