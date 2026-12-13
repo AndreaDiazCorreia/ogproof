@@ -1,6 +1,8 @@
 // Words for the photo stage before there is a photo, without the DOM.
 import type { QueryState, VerifySource } from "./verify-flow.ts";
 
+export type StatusTone = "idle" | "working" | "done" | "error";
+
 export interface EmptyStage {
   readonly title: string;
   readonly message: string;
@@ -38,5 +40,37 @@ export function describeEmptyStage(
       return { ...photo, title: "No photo to show", message: "Choose another file." };
     default:
       return { ...photo, title: source === "search" ? "Drop a photo to check" : "Drop the copy to check", message: local };
+  }
+}
+
+/** The line above the Check stage. A comparison replaces it with the verdict. */
+export function describeQueryStatus(
+  state: QueryState,
+  /** Candidates that passed the local checks in the search on screen. */
+  found: number,
+): { readonly tone: StatusTone; readonly message: string } {
+  switch (state.status) {
+    case "locked":
+      return {
+        tone: "idle",
+        message: state.image ? "Import a reference bundle to compare this photo." : "Import a reference bundle to start.",
+      };
+    case "ready":
+      return { tone: "idle", message: "Choose the copy to check." };
+    case "search-ready":
+      return { tone: "idle", message: state.image ? "Not searched yet." : "Choose a photo to search for." };
+    case "working":
+      return { tone: "working", message: "Fingerprinting and comparing on this device..." };
+    case "searching":
+      return { tone: "working", message: "Fingerprinting on this device and searching the index..." };
+    case "searched":
+      return {
+        tone: "done",
+        message: found > 0 ? "Search finished. Choose a reference to compare." : "Search finished: no match found.",
+      };
+    case "error":
+      return { tone: "error", message: state.message };
+    case "compared":
+      return { tone: "done", message: "" };
   }
 }

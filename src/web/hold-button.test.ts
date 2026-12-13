@@ -60,3 +60,13 @@ test("the window losing focus releases the hold", () => {
   page.dispatchEvent(event("blur"));
   assert.equal(state.held, false);
 });
+
+test("after cleanup the control no longer holds", () => {
+  const control = new EventTarget();
+  let holds = 0;
+  const unbind = bindHold(control, new EventTarget(), () => holds++, () => {});
+  unbind();
+  control.dispatchEvent(event("pointerdown", { button: 0, pointerId: 1 }));
+  control.dispatchEvent(event("keydown", { key: " ", repeat: false }));
+  assert.equal(holds, 0);
+});

@@ -7,7 +7,9 @@ export function bindDrop(
   page: EventTarget,
   receive: (file: File) => void,
   highlight: (active: boolean) => void,
-): void {
+): () => void {
+  const listening = new AbortController();
+  const options = { signal: listening.signal };
   /** Null for drags of text or links, which are left to the browser. */
   const transferOf = (event: Event) => {
     const { dataTransfer } = event as DragEvent;
@@ -20,14 +22,14 @@ export function bindDrop(
     transfer.dropEffect = "copy";
     highlight(true);
   };
-  zone.addEventListener("dragenter", over);
-  zone.addEventListener("dragover", over);
+  zone.addEventListener("dragenter", over, options);
+  zone.addEventListener("dragover", over, options);
   zone.addEventListener("dragleave", (event) => {
     // Moving between children of the zone is not leaving it.
     const next = (event as DragEvent).relatedTarget;
     if (next && (zone as Partial<Node>).contains?.(next as Node)) return;
     highlight(false);
-  });
+  }, options);
   zone.addEventListener("drop", (event) => {
     const transfer = transferOf(event);
     if (!transfer) return;
@@ -35,14 +37,15 @@ export function bindDrop(
     highlight(false);
     const file = transfer.files[0];
     if (file) receive(file);
-  });
+  }, options);
   page.addEventListener("dragover", (event) => {
     const transfer = transferOf(event);
     if (!transfer || event.defaultPrevented) return;
     event.preventDefault();
     transfer.dropEffect = "none";
-  });
+  }, options);
   page.addEventListener("drop", (event) => {
     if (transferOf(event)) event.preventDefault();
-  });
+  }, options);
+  return () => listening.abort();
 }

@@ -17,6 +17,7 @@ import {
   shadeColor,
   summarizeResult,
   VIEW_MODES,
+  regionName,
 } from "./region-view.ts";
 import type { RegionViewState } from "./region-view.ts";
 
@@ -348,4 +349,10 @@ test("overlay controls: Combined and light shading first, hiding reset by a new 
   view.hold();
   view.release();
   assert.equal(last().held, false);
+});
+
+test("regions are named by row and column, counted from 1", () => {
+  assert.equal(regionName(region({ index: 0 })), "Region row 1, column 1");
+  assert.equal(regionName(region({ index: 10 })), "Region row 2, column 3");
+  assert.equal(regionName(region({ index: 5, box: { x: 0, y: 0, width: 0.25, height: 0.25 } })), "Region row 2, column 2");
 });

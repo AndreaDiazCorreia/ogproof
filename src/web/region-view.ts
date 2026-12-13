@@ -360,21 +360,29 @@ export interface RegionViewState {
   readonly held: boolean;
 }
 
+export const INITIAL_REGION_VIEW: RegionViewState = {
+  inspection: null,
+  // Combined outlines every flagged region, so the first view agrees with the verdict.
+  mode: "combined",
+  selected: null,
+  opacity: OPACITY.initial,
+  hatch: false,
+  shown: true,
+  held: false,
+};
+
+/** Rows and columns counted from 1, as read on screen. */
+export function regionName({ index, box: { width } }: RegionMeasurement): string {
+  const size = Math.round(1 / width);
+  return `Region row ${Math.floor(index / size) + 1}, column ${(index % size) + 1}`;
+}
+
 /**
  * The view mode, opacity and hatching are preferences and survive a new copy. The
  * selection and any hiding do not, so a new result never appears unmarked.
  */
 export function createRegionView(show: (state: RegionViewState) => void) {
-  let state: RegionViewState = {
-    inspection: null,
-    // Combined outlines every flagged region, so the first view agrees with the verdict.
-    mode: "combined",
-    selected: null,
-    opacity: OPACITY.initial,
-    hatch: false,
-    shown: true,
-    held: false,
-  };
+  let state = INITIAL_REGION_VIEW;
   const update = (change: Partial<RegionViewState>) => {
     state = { ...state, ...change };
     show(state);

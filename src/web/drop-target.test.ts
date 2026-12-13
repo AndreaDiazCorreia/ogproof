@@ -50,3 +50,18 @@ test("dragged text and links are left to the browser", () => {
   assert.deepEqual(received, []);
   assert.deepEqual(highlights, []);
 });
+
+test("after cleanup neither the zone nor the page reacts", () => {
+  const zone = new EventTarget();
+  const page = new EventTarget();
+  const received: unknown[] = [];
+  const unbind = bindDrop(zone, page, (file) => received.push(file), () => {});
+  unbind();
+  const drop = drag("drop", ["file"]);
+  zone.dispatchEvent(drop);
+  const stray = drag("drop", ["file"]);
+  page.dispatchEvent(stray);
+  assert.deepEqual(received, []);
+  assert.equal(drop.defaultPrevented, false);
+  assert.equal(stray.defaultPrevented, false);
+});
