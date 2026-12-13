@@ -6,13 +6,14 @@ Built for the SHIP BA hackathon, Buenos Aires, December 13, 2026.
 
 ## Current status
 
-The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG and PNG are implemented. H1.5 comparison of fingerprints is implemented with uncalibrated, caller-supplied thresholds. A [comparison demo](#try-the-comparison-demo), a [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. There is no working product website, registry, server, or evaluation CLI yet, and the remaining entry points are placeholders. Detection quality has not been measured. The sections below describe the intended product.
+The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG and PNG are implemented. H1.5 comparison of fingerprints is implemented with uncalibrated, caller-supplied thresholds. A [comparison demo](#try-the-comparison-demo), a [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. The OpenTimestamps client in `src/registry/` stamps and upgrades proofs from the command line. There is no working product website, manifest signing, server, or evaluation CLI yet, and the remaining entry points are placeholders. Detection quality has not been measured. The sections below describe the intended product.
 
 - [Shared TypeScript contract](src/contract/index.ts): types for the six operations.
 - [Contract specification](docs/contract.md): processing, comparison, validation, exact signed bytes, timestamp states and transport.
 - [Image normalization](docs/normalization.md): usage and decoder integration.
 - [Fingerprints](docs/fingerprints.md): engine functions, browser decoder and its limits.
 - [Comparison](docs/comparison.md): engine functions, unsigned demo file, manual steps and limits.
+- [OpenTimestamps](docs/opentimestamps.md): stamping, upgrading and timestamp states.
 
 The [unified proposal](docs/01-ogproof-unified-proposal.md) is the product reference. The contract adds proposed interoperability detail to it.
 
