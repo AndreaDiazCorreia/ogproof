@@ -19,7 +19,7 @@ The profile is unchanged: grid 8 x 8, 64 regions. Engine, contract, schema and a
 
 - 4 source photos and 26 queries of them: 12 unedited (exact copy, recompression, rescaling), 8 localized edits with one annotated box each, and 6 AI edits without boxes.
 - WhatsApp recompression was simulated. No queries of unrelated photos. All data was used to choose the thresholds: **there is no held-out evaluation.**
-- The photos, the dataset file and the reports are not in the repository.
+- The photos are not in the repository. Ari's initial dataset and reports were added in PR #25 at the repository root. Those reports and root `policy.json` describe the earlier H2.5 run, not this version 2 policy; use the evaluation configuration below to reproduce these results.
 
 ## Results
 
