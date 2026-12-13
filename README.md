@@ -5,12 +5,14 @@ appears, without uploading or storing the original image on the service.
 
 ## Current status
 
-H1.2 defines the shared contract. This repository currently contains documentation
-and TypeScript types, not a working app, image detector, server, or verifier.
-Detection quality and thresholds still need to be measured with real images.
+H1.2 defines the shared contract. H1.3 adds image normalization for already
+decoded pixels. There is no working app, image decoder, fingerprint, image
+detector, server, or verifier yet. Detection quality and thresholds still need to
+be measured with real images.
 
 - [Shared TypeScript contract](packages/core/src/contracts.ts)
 - [Protocol, validation rules, and exact signed bytes](docs/contract.md)
+- [Image normalization: usage and decoder integration](docs/normalization.md)
 
 ## Intended flow
 
@@ -48,17 +50,20 @@ server, and browser UI. Evaluation maintains reproducible image variants and
 reports failures. Photography and product research provide images, document edits,
 and prepare the demonstration.
 
-## Contract check
+## Development checks
 
-The types have no runtime dependencies and do not require browser-specific types.
-With Node.js and npm installed, run:
+The core has no runtime dependencies and does not require browser-specific types.
+With Node.js 22 and npm installed, run:
 
 ```sh
-npm exec --yes --package=typescript@5.9.3 -- tsc --noEmit --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --target ES2022 --module ESNext --moduleResolution Bundler --lib ES2022 packages/core/src/contracts.ts
+npm install --ignore-scripts
+npm run typecheck
+npm test
 ```
 
-This downloads the pinned compiler when needed and checks the TypeScript contract.
-It does not test image detection, cryptography, networking, or a running product.
+This installs the pinned compiler, checks the TypeScript sources, and tests
+normalization with synthetic pixels. It does not test decoding, image detection,
+cryptography, networking, or a running product.
 
 ## First integration
 
