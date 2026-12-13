@@ -127,17 +127,17 @@ async function checkTimestamp(
   }
 }
 
-function checkIntegrity<T>(manifest: Manifest): Result<T> | null {
+function checkIntegrity(manifest: Manifest): ContractError | null {
   if (computeMerkleRoot(manifest.tiles) !== manifest.payload.merkleRoot) {
-    return failure("merkle_mismatch", "Tiles do not match the signed Merkle root");
+    return { code: "merkle_mismatch", message: "Tiles do not match the signed Merkle root" };
   }
   const publicKey = readPublicKey(manifest.payload.publicKey, "invalid_manifest").bytes;
   const signature = readSignature(manifest.signature, "invalid_manifest").bytes;
   if (!ml_dsa44.verify(signature, signatureMessage(manifest.payload), publicKey)) {
-    return failure("invalid_signature", "Signature does not verify");
+    return { code: "invalid_signature", message: "Signature does not verify" };
   }
   if (computeRegistrationId(manifest) !== manifest.registrationId) {
-    return failure("id_mismatch", "registrationId does not match the signed envelope");
+    return { code: "id_mismatch", message: "registrationId does not match the signed envelope" };
   }
   return null;
 }
@@ -153,7 +153,8 @@ export function checkManifestIntegrity(value: unknown): Result<Manifest> {
   } catch (error) {
     return toFailure(error);
   }
-  return checkIntegrity(manifest) ?? { ok: true, value: manifest };
+  const error = checkIntegrity(manifest);
+  return error ? { ok: false, error } : { ok: true, value: manifest };
 }
 
 /** Verifies untrusted manifest data. Integrity and timestamp are reported separately. */
@@ -171,8 +172,8 @@ export async function verifyManifest(input: VerifyManifestInput): Promise<Result
   if (!sameJson(payload.policy, input.context.supportedPolicy)) {
     return failure("unsupported_policy", "Manifest policy differs from the locally supported policy");
   }
-  const integrity = checkIntegrity<ManifestVerification>(manifest);
-  if (integrity) return integrity;
+  const integrityError = checkIntegrity(manifest);
+  if (integrityError) return { ok: false, error: integrityError };
   const timestamp = await checkTimestamp(input.timestampEvidence, manifest.registrationId, input.context);
   return { ok: true, value: { reference: { integrity: "valid", manifest }, timestamp } };
 }
