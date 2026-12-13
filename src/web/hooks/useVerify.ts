@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { VerifiedBundle } from "../index/bundle.ts";
+import { inspectDisplayP3 } from "../flows/color-check.ts";
 import { index, readPhoto, saveBundle } from "../services.ts";
 import { createVerifyFlow } from "../flows/verify-flow.ts";
 import type { BundleState, QueryState, SearchState, VerifySource } from "../flows/verify-flow.ts";
@@ -14,6 +15,7 @@ export function useVerify() {
   const [search, setSearch] = useState<SearchState | null>(null);
   const [record, setRecord] = useState<ShownRecord | null>(null);
   const [regions, regionView] = useRegionView();
+  const [colorError, setColorError] = useState<string | null>(null);
   const showings = useRef(0);
 
   const [flow] = useState(() =>
@@ -21,6 +23,7 @@ export function useVerify() {
       readPhoto,
       showBundle: setBundle,
       showQuery: (state) => {
+        setColorError(null);
         setQuery(state);
         if (state.status === "compared") regionView.load(state.result);
         else regionView.clear();
@@ -43,7 +46,21 @@ export function useVerify() {
     ({ bundle: candidate }) => candidate.reference.manifest.registrationId === search.selected,
   );
 
+  const checkingP3 = query.status === "compared" && regions.inspection !== query.result;
+  function toggleColorCheck() {
+    if (query.status !== "compared" || !query.canCheckP3 || !record) return;
+    if (checkingP3) return regionView.load(query.result);
+    const result = inspectDisplayP3(query.image, record.bundle.reference);
+    if (result.ok) {
+      setColorError(null);
+      regionView.load(result.value);
+    } else setColorError(result.error.message);
+  }
+
   return {
+    checkingP3,
+    toggleColorCheck,
+    colorError,
     source,
     bundle,
     query,
@@ -55,6 +72,7 @@ export function useVerify() {
     selectBundle: (file: File) => void flow.selectBundle(file),
     selectPhoto: (file: File) => void flow.selectPhoto(file),
     searchAgain: () => void flow.searchCurrent(),
+    expandSearch: () => void flow.searchCurrent("expanded"),
     selectCandidate: flow.selectCandidate,
     importCandidate: () => void flow.importCandidate(),
     downloadCandidate: () => {

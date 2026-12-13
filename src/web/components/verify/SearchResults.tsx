@@ -6,12 +6,13 @@ import { CandidateItem } from "./CandidateItem.tsx";
 interface SearchResultsProps {
   readonly search: SearchState;
   readonly onSelect: (registrationId: string) => void;
+  readonly onExpand: () => void;
   readonly onDownload: () => void;
   readonly onImport: () => void;
 }
 
-export function SearchResults({ search, onSelect, onDownload, onImport }: SearchResultsProps) {
-  const summary = describeSearch(search, SEARCH_MAX_HAMMING);
+export function SearchResults({ search, onSelect, onExpand, onDownload, onImport }: SearchResultsProps) {
+  const summary = describeSearch(search);
   return (
     <div id="search">
       <div aria-live="polite">
@@ -22,6 +23,11 @@ export function SearchResults({ search, onSelect, onDownload, onImport }: Search
           ))}
         </div>
       </div>
+      {search.cutoff === SEARCH_MAX_HAMMING && search.candidates.length === 0 && (
+        <button id="expand-search" type="button" className="wide" onClick={onExpand}>
+          Expand search for larger edits
+        </button>
+      )}
       <ul id="candidates">
         {search.candidates.map((candidate, position) => {
           const { registrationId } = candidate.bundle.reference.manifest;

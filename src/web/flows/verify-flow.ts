@@ -1,11 +1,11 @@
 // Verify screen logic, without the DOM. A photo is only compared with a verified
-// reference: an imported bundle, or a search candidate. A search selects a
+// reference: an imported bundle, or a search candidate. A standard search selects a
 // candidate by itself only when exactly one passed the local checks; with more,
 // the user chooses. Either way regions are inspected at any global distance.
 import type { FingerprintSet, Result, Sha256Hex, VerifiedReference } from "#contract";
 import { inspectRegions } from "#engine";
 import type { DecodedImage, RegionalInspection } from "#engine";
-import { APP_POLICY } from "../config/app-config.ts";
+import { APP_POLICY, EXPANDED_SEARCH_MAX_HAMMING, SEARCH_MAX_HAMMING, type SearchCutoff } from "../config/app-config.ts";
 import { MAX_BUNDLE_BYTES, verifyBundle } from "../index/bundle.ts";
 import type { VerifiedBundle } from "../index/bundle.ts";
 import type { IndexClient } from "../index/index-client.ts";
@@ -17,6 +17,7 @@ export interface QueryPhoto {
   /** Upright pixels for display. Kept until another photo is chosen. */
   readonly image: DecodedImage;
   readonly fingerprints: FingerprintSet;
+  readonly jpegWithoutIcc?: boolean;
 }
 
 export type VerifySource = "bundle" | "search";
@@ -27,6 +28,7 @@ export type BundleState =
   | { readonly status: "error"; readonly message: string };
 
 export interface SearchState extends CheckedCandidates {
+  readonly cutoff: SearchCutoff;
   readonly truncated: boolean;
   readonly selected: Sha256Hex | null;
 }
@@ -45,7 +47,12 @@ type Uncompared =
 export type QueryState =
   /** image is the photo already read, so it stays on screen without a comparison. */
   | (Uncompared & { readonly image?: DecodedImage })
-  | { readonly status: "compared"; readonly result: RegionalInspection; readonly image: DecodedImage };
+  | {
+      readonly status: "compared";
+      readonly result: RegionalInspection;
+      readonly image: DecodedImage;
+      readonly canCheckP3: boolean;
+    };
 
 export interface VerifyPorts {
   readonly readPhoto: (photo: Uint8Array) => Promise<Result<QueryPhoto>>;
@@ -112,16 +119,14 @@ export function createVerifyFlow(ports: VerifyPorts) {
     source = next;
     discardSearch();
     showSource(source);
-    updateRecord();
     rest();
   }
 
   async function selectBundle(file: PickedFile): Promise<void> {
     if (source !== "bundle") return;
     const selection = ++latestBundle;
-    discardSearch();
     imported = null;
-    updateRecord();
+    discardSearch();
     report({ status: "locked" });
     showBundle({ status: "working" });
     try {
@@ -141,33 +146,17 @@ export function createVerifyFlow(ports: VerifyPorts) {
   }
 
   async function selectPhoto(file: PickedFile): Promise<void> {
-    if (source === "search") return searchPhoto(file);
-    const verified = imported?.reference;
-    if (!verified) return;
-    const selection = ++latestQuery;
+    const verified = source === "bundle" ? imported?.reference : undefined;
+    if (source === "bundle" && !verified) return;
+    const selection = verified ? ++latestQuery : discardSearch();
     photo = null;
-    report({ status: "working" });
+    report({ status: verified ? "working" : "searching" });
     try {
       const read = await readPhoto(new Uint8Array(await file.arrayBuffer()));
       if (selection !== latestQuery) return;
       if (!read.ok) return report({ status: "error", message: read.error.message });
       photo = read.value;
-      compare(photo, verified);
-    } catch (error) {
-      if (selection === latestQuery) report({ status: "error", message: describe(error) });
-    }
-  }
-
-  async function searchPhoto(file: PickedFile): Promise<void> {
-    if (!search) return;
-    const selection = discardSearch();
-    photo = null;
-    report({ status: "searching" });
-    try {
-      const read = await readPhoto(new Uint8Array(await file.arrayBuffer()));
-      if (selection !== latestQuery) return;
-      if (!read.ok) return report({ status: "error", message: read.error.message });
-      photo = read.value;
+      if (verified) return compare(photo, verified);
       // The photo is on screen while the index is asked.
       report({ status: "searching" });
       await findReferences(photo, selection);
@@ -177,31 +166,34 @@ export function createVerifyFlow(ports: VerifyPorts) {
   }
 
   /** Searches with the photo already on screen, only on request. */
-  async function searchCurrent(): Promise<void> {
+  async function searchCurrent(mode: "standard" | "expanded" = "standard"): Promise<void> {
     if (source !== "search" || !photo) return;
+    if (mode === "expanded" && (results?.cutoff !== SEARCH_MAX_HAMMING || results.candidates.length > 0)) return;
     const selection = discardSearch();
     report({ status: "searching" });
     try {
-      await findReferences(photo, selection);
+      await findReferences(photo, selection, mode === "expanded" ? EXPANDED_SEARCH_MAX_HAMMING : SEARCH_MAX_HAMMING);
     } catch (error) {
       if (selection === latestQuery) report({ status: "error", message: describe(error) });
     }
   }
 
-  async function findReferences(query: QueryPhoto, selection: number): Promise<void> {
+  async function findReferences(query: QueryPhoto, selection: number, cutoff: SearchCutoff = SEARCH_MAX_HAMMING): Promise<void> {
     if (!search) return;
-    const response = await search(searchQueryFor(query.fingerprints));
+    const response = await search(searchQueryFor(query.fingerprints, cutoff));
     if (selection !== latestQuery) return;
     if (!response.ok) {
       const message = `Search failed, so there is no result either way. ${response.error.message}`;
       return report({ status: "error", message });
     }
-    const checked = await checkCandidates(response.value.candidates, query.fingerprints);
+    const checked = await checkCandidates(response.value.candidates, query.fingerprints, cutoff);
     if (selection !== latestQuery) return;
-    results = { ...checked, truncated: response.value.truncated, selected: null };
+    results = { ...checked, cutoff, truncated: response.value.truncated, selected: null };
     // Counted after the local checks, never from what the server returned.
     const [only, ...others] = checked.candidates;
-    if (only && others.length === 0) return selectCandidate(only.bundle.reference.manifest.registrationId);
+    if (cutoff === SEARCH_MAX_HAMMING && only && others.length === 0) {
+      return selectCandidate(only.bundle.reference.manifest.registrationId);
+    }
     showSearch(results);
     report({ status: "searched" });
   }
@@ -235,7 +227,12 @@ export function createVerifyFlow(ports: VerifyPorts) {
       policy: APP_POLICY,
     });
     if (!inspected.ok) return report({ status: "error", message: inspected.error.message });
-    showQuery({ status: "compared", result: inspected.value, image: query.image });
+    showQuery({
+      status: "compared",
+      result: inspected.value,
+      image: query.image,
+      canCheckP3: !!query.jpegWithoutIcc && inspected.value.regions.some((r) => r.exceeds.meanColor || r.exceeds.stdColor),
+    });
   }
 
   return { start, setSource, selectBundle, selectPhoto, searchCurrent, selectCandidate, importCandidate };

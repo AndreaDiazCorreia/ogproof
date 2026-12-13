@@ -38,7 +38,7 @@ export async function readPhoto(bytes: Uint8Array): Promise<Result<QueryPhoto>> 
   try {
     const fingerprints = fingerprintImage({ image, profile: APP_PROFILE });
     if (!fingerprints.ok) return fingerprints;
-    return { ok: true, value: { image, fingerprints: fingerprints.value } };
+    return { ok: true, value: { image, fingerprints: fingerprints.value, jpegWithoutIcc: decoded.value.jpegWithoutIcc } };
   } catch {
     const message = "The image could not be processed. It may be too large for this device.";
     return { ok: false, error: { code: "invalid_image", message } };

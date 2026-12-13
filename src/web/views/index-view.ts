@@ -1,9 +1,10 @@
 // Wording for publication, search and timestamp states, without the DOM.
 // Publication, manifest integrity and timestamp are always worded separately.
 import type { RegistrationReceipt, VerifiedTimestamp } from "#contract";
-import type { VerifiedBundle } from "../index/bundle.ts";
 import type { Publication } from "../flows/register-flow.ts";
-import type { Candidate, CheckedCandidates } from "../index/search.ts";
+import { SEARCH_MAX_HAMMING } from "../config/app-config.ts";
+import type { SearchState } from "../flows/verify-flow.ts";
+import type { Candidate } from "../index/search.ts";
 
 export const OFFLINE_NOTE =
   "Run the web app with the index server to publish/search. This standalone file has no network access.";
@@ -117,8 +118,7 @@ function formatBlockTime(iso: string): string {
 }
 
 export function describeSearch(
-  { candidates, rejected, truncated }: CheckedCandidates & { readonly truncated: boolean },
-  cutoff: number,
+  { candidates, rejected, truncated, cutoff }: SearchState,
 ): { readonly headline: string; readonly notes: readonly string[]; readonly warnings: readonly string[] } {
   const count = candidates.length;
   const notes: string[] = [];
@@ -128,6 +128,9 @@ export function describeSearch(
     notes.push(
       `No reference within ${cutoff} bits of global distance could be used. This does not show that the photo was never registered. An imported bundle can still be compared.`,
     );
+  } else if (cutoff > SEARCH_MAX_HAMMING) {
+    warnings.push(`Expanded search includes distances up to ${cutoff} bits. Unrelated photos can appear. Check the reference before comparing.`);
+    notes.push("Choose a reference to compare, or import a known bundle.");
   } else if (count === 1) {
     notes.push(
       "One returned reference passed the signature and integrity checks on this device, so it is selected. That does not make it the right or original reference: anyone can register a photo.",

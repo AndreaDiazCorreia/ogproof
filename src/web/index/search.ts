@@ -1,9 +1,9 @@
 // Turns untrusted search records into locally verified candidates. Passing here
 // means a candidate can be compared, not that it is the right reference.
 import type { FingerprintSet, SearchQuery, TimestampEvidence } from "#contract";
-import { inspectRegions } from "#engine";
+import { measureGlobalDistance } from "#engine";
 import { verifyManifest } from "#registry";
-import { APP_CONTEXT, APP_POLICY, SEARCH_MAX_HAMMING } from "../config/app-config.ts";
+import { APP_CONTEXT, APP_POLICY, type SearchCutoff } from "../config/app-config.ts";
 import { MAX_BUNDLE_BYTES, serializeBundle, toVerifiedBundle } from "./bundle.ts";
 import type { VerifiedBundle } from "./bundle.ts";
 
@@ -25,13 +25,13 @@ export interface CheckedCandidates {
 }
 
 /** Only the global hash and the configuration leave the device. */
-export function searchQueryFor({ profile, globalHash }: FingerprintSet): SearchQuery {
+export function searchQueryFor({ profile, globalHash }: FingerprintSet, cutoff: SearchCutoff): SearchQuery {
   return {
     globalHash,
     profileId: profile.id,
     profileVersion: profile.version,
     gridSize: profile.grid.size,
-    maxDistance: SEARCH_MAX_HAMMING,
+    maxDistance: cutoff,
     limit: SEARCH_LIMIT,
   };
 }
@@ -39,11 +39,12 @@ export function searchQueryFor({ profile, globalHash }: FingerprintSet): SearchQ
 export async function checkCandidates(
   records: readonly unknown[],
   query: FingerprintSet,
+  cutoff: SearchCutoff,
 ): Promise<CheckedCandidates> {
   const accepted = new Map<string, Candidate>();
   const rejected: string[] = [];
   for (const record of records) {
-    const checked = await checkCandidate(record, query);
+    const checked = await checkCandidate(record, query, cutoff);
     if (typeof checked === "string") {
       rejected.push(checked);
       continue;
@@ -62,23 +63,21 @@ export async function checkCandidates(
 }
 
 /** The candidate, or why the record is rejected. */
-async function checkCandidate(record: unknown, query: FingerprintSet): Promise<Candidate | string> {
+async function checkCandidate(record: unknown, query: FingerprintSet, cutoff: SearchCutoff): Promise<Candidate | string> {
   if (!isRecord(record)) return "Malformed search record.";
-  const { manifest, timestampEvidence, reportedGlobalDistance } = record;
+  const { manifest, timestampEvidence } = record;
   const verified = await verifyManifest({ manifest, timestampEvidence, context: APP_CONTEXT });
   if (!verified.ok) return verified.error.message;
 
-  // Not compareFingerprints: its eligibility gate is the policy's globalMaxHamming.
-  // This checks the same preconditions and measures the distance without gating.
-  const inspected = inspectRegions({
+  const distance = measureGlobalDistance({
     query,
     reference: verified.value.reference,
     policy: APP_POLICY,
   });
-  if (!inspected.ok) return inspected.error.message;
-  const { globalDistance } = inspected.value;
-  if (globalDistance > SEARCH_MAX_HAMMING) {
-    return `Global distance ${globalDistance}, computed here, is above the requested cutoff of ${SEARCH_MAX_HAMMING}.`;
+  if (!distance.ok) return distance.error.message;
+  const globalDistance = distance.value;
+  if (globalDistance > cutoff) {
+    return `Global distance ${globalDistance}, computed here, is above the requested cutoff of ${cutoff}.`;
   }
 
   const hasTimestampProof = timestampEvidence !== undefined;

@@ -5,11 +5,13 @@ import { supportedProfile } from "#registry";
 export const APP_PROFILE: ProcessingProfile = supportedProfile(8);
 
 /**
- * Largest global distance the index search accepts, requested from the server and
+ * Default global distance limit for index searches, requested from the server and
  * enforced again here. The H3.1 calibration used it unchanged. It is not signed, so it can
  * change without registering references again.
  */
 export const SEARCH_MAX_HAMMING = 16;
+export const EXPANDED_SEARCH_MAX_HAMMING = 21;
+export type SearchCutoff = typeof SEARCH_MAX_HAMMING | typeof EXPANDED_SEARCH_MAX_HAMMING;
 
 /**
  * Demo calibration, version 2: the regional thresholds were chosen on a small

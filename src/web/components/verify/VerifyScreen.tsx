@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { DecodedImage } from "#engine";
-import { SEARCH_MAX_HAMMING } from "../../config/app-config.ts";
 import { useFocusOnActivate } from "../../hooks/useFocus.ts";
 import { useRecordTimestamp } from "../../hooks/useRecordTimestamp.ts";
+import { useReferencePanel } from "../../hooks/useReferencePanel.ts";
 import { useVerify } from "../../hooks/useVerify.ts";
 import { describeCandidate, describeSearch } from "../../views/index-view.ts";
 import { index } from "../../services.ts";
+import { regionCounts } from "../../views/region-overlay.ts";
 import { describeEmptyStage, describeQueryStatus } from "../../views/stage-view.ts";
 import type { QueryState } from "../../flows/verify-flow.ts";
 import { ScreenHead } from "../layout/ScreenHead.tsx";
@@ -33,55 +34,19 @@ export function VerifyScreen({ active }: { readonly active: boolean }) {
   const timestamp = useRecordTimestamp(record);
 
   const title = useRef<HTMLHeadingElement>(null);
-  const rail = useRef<HTMLDivElement>(null);
   const grid = useRef<RegionGridHandle>(null);
   const bundlePicker = useRef<HTMLInputElement>(null);
   const photoPicker = useRef<HTMLInputElement>(null);
-  const referenceBox = useRef<HTMLDetailsElement>(null);
-  const referenceSummary = useRef<HTMLElement>(null);
   useFocusOnActivate(active, title);
 
   /** Messages tied to what they describe, so a new query or photo clears them. */
   const [dropNotice, setDropNotice] = useState<{ query: QueryState; message: string } | null>(null);
   const [paintError, setPaintError] = useState<{ image: DecodedImage; message: string } | null>(null);
-  const [folded, setFolded] = useState(false);
-  const [referenceOpen, setReferenceOpen] = useState(true);
-  const [recordOpen, setRecordOpen] = useState(false);
-
   const image = query.image ?? null;
   const locked = query.status === "locked";
   const shownImage = paintError?.image === image ? null : image;
   const timestampFailed = timestamp?.state === "error";
-  const timestampFailedRef = useRef(timestampFailed);
-
-  useLayoutEffect(() => {
-    timestampFailedRef.current = timestampFailed;
-  }, [timestampFailed]);
-
-  useLayoutEffect(() => {
-    const compared = query.status === "compared";
-    const fold = compared && !timestampFailedRef.current;
-    setFolded(fold);
-    setReferenceOpen(!fold);
-    // The view controls are at the top of the rail, wherever it was scrolled to.
-    if (compared && rail.current) rail.current.scrollTop = 0;
-  }, [query]);
-
-  useLayoutEffect(() => {
-    // Focus must not be left inside the part that closes.
-    if (folded && referenceBox.current?.contains(document.activeElement)) {
-      referenceSummary.current?.focus({ preventScroll: true });
-    }
-  }, [folded]);
-
-  useEffect(() => setRecordOpen(false), [record]);
-
-  useEffect(() => {
-    // A timestamp problem must not stay folded away.
-    if (!timestampFailed) return;
-    setReferenceOpen(true);
-    setRecordOpen(true);
-  }, [timestampFailed, timestamp]);
+  const panel = useReferencePanel(query, record, timestampFailed);
 
   const closeInspector = useCallback(() => {
     const { selected } = regions;
@@ -123,7 +88,8 @@ export function VerifyScreen({ active }: { readonly active: boolean }) {
         : ({ tone: "idle", message: "" } as const);
   const empty = describeEmptyStage(query.status, source, { canSearch });
   const alerts = [
-    ...(search ? describeSearch(search, SEARCH_MAX_HAMMING).warnings : []),
+    ...(search ? describeSearch(search).warnings : []),
+    ...(verify.colorError ? [verify.colorError] : []),
     ...(timestampFailed ? ["Reference timestamp error. See Reference details."] : []),
   ];
   const recordName = (() => {
@@ -147,7 +113,10 @@ export function VerifyScreen({ active }: { readonly active: boolean }) {
           <>
             <Status id="bundle-status" tone={bundleStatus.tone} message={bundleStatus.message} />
             <Status id="query-status" tone={status.tone} message={status.message} />
-            <div aria-live="polite">{inspection && <Verdict inspection={inspection} mode={regions.mode} />}</div>
+            <div aria-live="polite">
+              {verify.checkingP3 && <strong>Alternate comparison assuming Display P3</strong>}
+              {inspection && <Verdict inspection={inspection} mode={regions.mode} />}
+            </div>
           </>
         }
         stage={
@@ -176,10 +145,22 @@ export function VerifyScreen({ active }: { readonly active: boolean }) {
           </PhotoStage>
         }
         railId="verify-rail"
-        railRef={rail}
+        railRef={panel.rail}
         rail={
           <>
             <Alerts alerts={alerts} />
+            {query.status === "compared" && query.canCheckP3 && (
+              <div id="color-check" className="panel">
+                <p className="hint">
+                  {verify.checkingP3
+                    ? `Display P3 preview. The original comparison flagged ${regionCounts(query.result).different} regions. The photo and search remain unchanged.`
+                    : "This JPEG has no ICC profile. If an export dropped Display P3, colors may appear different."}
+                </p>
+                <button type="button" id="toggle-p3" className="wide" onClick={verify.toggleColorCheck}>
+                  {verify.checkingP3 ? "Restore original comparison" : "Check as Display P3"}
+                </button>
+              </div>
+            )}
             {inspection && (
               <ResultPanel
                 key={objectKey(inspection)}
@@ -192,12 +173,12 @@ export function VerifyScreen({ active }: { readonly active: boolean }) {
             )}
             {record && <SelectedReference name={recordName} timestamp={timestamp} />}
             <ReferenceBox
-              ref={referenceBox}
-              summaryRef={referenceSummary}
-              folded={folded}
+              ref={panel.referenceBox}
+              summaryRef={panel.referenceSummary}
+              folded={panel.folded}
               summary={found > 1 ? `Change reference (${found} found) and details` : "Reference details and source"}
-              open={referenceOpen}
-              onToggle={setReferenceOpen}
+              open={panel.referenceOpen}
+              onToggle={panel.setReferenceOpen}
               source={source}
               canSearch={canSearch}
               onSource={verify.setSource}
@@ -218,6 +199,7 @@ export function VerifyScreen({ active }: { readonly active: boolean }) {
                 <SearchResults
                   search={search}
                   onSelect={verify.selectCandidate}
+                  onExpand={verify.expandSearch}
                   onDownload={verify.downloadCandidate}
                   onImport={verify.importCandidate}
                 />
@@ -231,8 +213,8 @@ export function VerifyScreen({ active }: { readonly active: boolean }) {
                 <RecordDetails
                   record={record.bundle}
                   timestampNote={timestamp?.note ?? ""}
-                  open={recordOpen}
-                  onToggle={setRecordOpen}
+                  open={panel.recordOpen}
+                  onToggle={panel.setRecordOpen}
                 />
               )}
             </ReferenceBox>
