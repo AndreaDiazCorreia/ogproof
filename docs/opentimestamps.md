@@ -1,6 +1,6 @@
 # OpenTimestamps
 
-`src/registry/opentimestamps.ts` stamps a SHA-256 digest with OpenTimestamps calendars and reads the resulting `.ots` proof. It has no OpenTimestamps dependency and runs in Node and in the browser. The proof is evidence kept next to a record, never inside the signed bytes.
+`src/registry/opentimestamps/` stamps a SHA-256 digest with OpenTimestamps calendars and reads the resulting `.ots` proof: `format.ts` parses and writes proofs, `calendar.ts` talks to calendars, and `verify.ts` reads attestations and checks them against block headers. It has no OpenTimestamps dependency and runs in Node and in the browser. The proof is evidence kept next to a record, never inside the signed bytes.
 
 ## Stamping from the command line
 

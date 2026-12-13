@@ -11,30 +11,10 @@ export {
   verifyManifest,
 } from "./manifest.ts";
 export { computeMerkleRoot, merkleNodeHash, tileLeafHash } from "./merkle.ts";
-export {
-  createTimestampVerifier,
-  DEFAULT_CALENDARS,
-  DEFAULT_UPGRADE_CALENDARS,
-  inspectOtsProof,
-  OtsError,
-  parseOtsProof,
-  serializeOtsProof,
-  stampDigest,
-  toReportedTimestampState,
-  upgradeOtsProof,
-} from "./opentimestamps.ts";
-export type {
-  BitcoinAttestationInfo,
-  BlockHeader,
-  BlockHeaderLookup,
-  OtsAttestation,
-  OtsOperation,
-  OtsProof,
-  OtsStatus,
-  OtsTimestamp,
-  StampOptions,
-  StampResult,
-  UpgradeOptions,
-  UpgradeResult,
-} from "./opentimestamps.ts";
+export { DEFAULT_CALENDARS, DEFAULT_UPGRADE_CALENDARS, stampDigest, upgradeOtsProof } from "./opentimestamps/calendar.ts";
+export type { StampOptions, StampResult, UpgradeOptions, UpgradeResult } from "./opentimestamps/calendar.ts";
+export { OtsError, parseOtsProof, serializeOtsProof } from "./opentimestamps/format.ts";
+export type { OtsAttestation, OtsOperation, OtsProof, OtsTimestamp } from "./opentimestamps/format.ts";
+export { createTimestampVerifier, inspectOtsProof, toReportedTimestampState } from "./opentimestamps/verify.ts";
+export type { BitcoinAttestationInfo, BlockHeader, BlockHeaderLookup, OtsStatus } from "./opentimestamps/verify.ts";
 export { supportedProfile } from "./validation.ts";

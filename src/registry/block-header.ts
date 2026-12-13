@@ -1,6 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
-import type { BlockHeader } from "./opentimestamps.ts";
+import type { BlockHeader } from "./opentimestamps/verify.ts";
 
 export const BLOCK_HEADER_HEX_LENGTH = 160;
 
