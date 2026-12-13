@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ogproof - comparison demo (H1.5)</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --line: color-mix(in srgb, currentColor 22%, transparent);
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+      body { max-width: 68rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+      h1 { margin: 0 0 0.25rem; font-size: 1.6rem; }
+      h2 { margin: 0 0 0.5rem; font-size: 1.05rem; }
+      .panel { border: 1px solid var(--line); border-radius: 0.75rem; padding: 1rem; margin-top: 1rem; }
+      label { font-weight: 600; margin-right: 0.5rem; }
+      input, select, button { font: inherit; max-width: 100%; }
+      p { margin: 0.5rem 0; }
+      .status[data-state="working"] { font-style: italic; }
+      .status[data-state="error"] { border-left: 0.3rem solid #d33; padding-left: 0.75rem; font-weight: 600; }
+      .thresholds { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 0.5rem 1rem; }
+      .thresholds label { display: block; font-weight: normal; }
+      .thresholds input { display: block; width: 8rem; }
+      .frame { position: relative; display: inline-block; max-width: 100%; outline: 1px solid var(--line); line-height: 0; }
+      .frame canvas { max-width: 100%; height: auto; background: #fff; }
+      .box { position: absolute; box-sizing: border-box; pointer-events: none; }
+      .box.difference { border: 2px solid #e00; box-shadow: inset 0 0 0 1px #fff; }
+      .box.inconclusive { border: 1px dashed #555; background: rgb(128 128 128 / 0.35); }
+      #headline { font-size: 1.25rem; font-weight: 700; }
+      dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0.75rem 0; }
+      dt { font-weight: 600; }
+      dd { margin: 0; overflow-wrap: anywhere; }
+      code, td { font-family: ui-monospace, monospace; }
+      .table { max-height: 20rem; overflow: auto; margin-top: 1rem; }
+      table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+      th, td { text-align: left; padding: 0.2rem 0.6rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <h1>ogproof: comparison (H1.5)</h1>
+    <p>
+      Marks regions of a copy that differ from the fingerprints of a reference
+      photo. Everything runs in this browser; nothing is uploaded.
+    </p>
+    <p>
+      <strong>Experimental and visual only.</strong> No signature, timestamp or
+      other cryptographic verification is performed, and the result says nothing
+      about who made either image or which came first. The thresholds are not
+      calibrated. The comparison assumes the same framing: crops, rotation,
+      perspective and mirroring are out of scope, and small or subtle local
+      changes can be missed.
+    </p>
+
+    <main>
+      <section class="panel">
+        <h2>1. Reference</h2>
+        <label for="grid">Grid</label>
+        <select id="grid">
+          <option value="4">4 x 4</option>
+          <option value="8" selected>8 x 8</option>
+          <option value="16">16 x 16</option>
+        </select>
+        <p>
+          <label for="reference-picker">Reference photo (JPEG or PNG)</label>
+          <input id="reference-picker" type="file" accept="image/jpeg,image/png" />
+        </p>
+        <p>
+          <label for="reference-import">or an UNSIGNED fingerprint JSON (also from the H1.4 demo)</label>
+          <input id="reference-import" type="file" accept="application/json,.json" />
+        </p>
+        <p id="reference-status" class="status" role="status" data-state="idle">No reference yet.</p>
+        <div id="reference-summary" hidden>
+          <dl>
+            <dt>Global hash</dt>
+            <dd><code id="reference-hash"></code></dd>
+            <dt>Grid (locked)</dt>
+            <dd id="reference-grid"></dd>
+          </dl>
+          <button id="export" type="button">Export UNSIGNED fingerprint JSON</button>
+          <button id="clear" type="button">Clear reference</button>
+          <p><small>Fingerprints can leak information about the photo. Share the file with that in mind.</small></p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Experimental thresholds</h2>
+        <p>
+          The initial values are arbitrary exploratory starting points supplied by
+          this demo only. They are not calibrated and are not a production policy.
+          A difference needs a value strictly greater than its threshold.
+        </p>
+        <div class="thresholds">
+          <label>Candidate: global distance at most (0 to 64 bits)
+            <input id="globalMaxHamming" type="number" min="0" max="64" step="1" value="12" />
+          </label>
+          <label>Region structure distance (0 to 64 bits)
+            <input id="structureMaxHamming" type="number" min="0" max="64" step="1" value="10" />
+          </label>
+          <label>Region mean color delta (0 to 255)
+            <input id="meanColorMaxDelta" type="number" min="0" max="255" step="any" value="12" />
+          </label>
+          <label>Region color spread (std) delta (0 to 255)
+            <input id="stdColorMaxDelta" type="number" min="0" max="255" step="any" value="12" />
+          </label>
+          <label>Flat region: luma variance at most (0 to 16256.25)
+            <input id="flatVarianceThreshold" type="number" min="0" max="16256.25" step="any" value="25" />
+          </label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>2. Copy to check</h2>
+        <label for="query-picker">Copy (JPEG or PNG)</label>
+        <input id="query-picker" type="file" accept="image/jpeg,image/png" disabled />
+        <p id="query-status" class="status" role="status" data-state="idle">Set a reference first.</p>
+
+        <div id="result" hidden>
+          <div aria-live="polite">
+            <p id="headline"></p>
+            <p id="explanation"></p>
+          </div>
+          <dl>
+            <dt>Global distance</dt>
+            <dd id="global-distance"></dd>
+            <dt>Regions with differences</dt>
+            <dd id="difference-count"></dd>
+            <dt>Inconclusive regions</dt>
+            <dd id="inconclusive-count"></dd>
+          </dl>
+          <p>
+            <label><input id="show-inconclusive" type="checkbox" checked /> Shade inconclusive areas in gray</label>
+          </p>
+        </div>
+        <div id="viewer" class="frame" hidden>
+          <canvas id="query-canvas" role="img" aria-label="Copy being checked"></canvas>
+          <div id="boxes"></div>
+        </div>
+        <div id="region-table" class="table" hidden>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Region</th>
+                <th scope="col">Row, column</th>
+                <th scope="col">Status</th>
+                <th scope="col">Structure distance</th>
+                <th scope="col">Mean color delta</th>
+                <th scope="col">Std color delta</th>
+              </tr>
+            </thead>
+            <tbody id="regions"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="./comparison-demo.ts"></script>
+  </body>
+</html>

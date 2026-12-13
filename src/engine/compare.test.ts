@@ -1,0 +1,338 @@
+// Hand-written descriptors with arbitrary test thresholds; none are calibrated values.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type {
+  ComparisonPolicy,
+  ComparisonResult,
+  FingerprintSet,
+  GridSize,
+  Result,
+  TileDescriptor,
+  VerifiedReference,
+} from "#contract";
+import { compareFingerprints, compareVisualOnly, createProfile } from "#engine";
+
+const GRIDS: readonly GridSize[] = [4, 8, 16];
+const ZERO = "0000000000000000";
+
+const POLICY: ComparisonPolicy = {
+  id: "ogproof-comparison",
+  version: 1,
+  decisionRule: "structure-or-color-v1",
+  globalMaxHamming: 4,
+  structureMaxHamming: 3,
+  meanColorMaxDelta: 10,
+  stdColorMaxDelta: 5,
+  flatVarianceThreshold: 100,
+};
+
+const TILE: Omit<TileDescriptor, "index"> = {
+  structureHash: ZERO,
+  meanRgb: [100, 100, 100],
+  stdRgb: [20, 20, 20],
+  lumaVariance: 400,
+};
+
+function set(
+  size: GridSize = 4,
+  changes: Record<number, Partial<TileDescriptor>> = {},
+  globalHash = ZERO,
+): FingerprintSet {
+  const profile = createProfile(size);
+  assert.ok(profile.ok);
+  return {
+    profile: profile.value,
+    globalHash,
+    tiles: Array.from({ length: size * size }, (_, index) => ({ ...TILE, index, ...changes[index] })),
+  };
+}
+
+function reference(fingerprints = set(), policy = POLICY): VerifiedReference {
+  return {
+    integrity: "valid",
+    manifest: {
+      registrationId: "0".repeat(64),
+      signature: "",
+      tiles: fingerprints.tiles,
+      payload: {
+        format: "ogproof/v1",
+        profile: fingerprints.profile,
+        policy,
+        globalHash: fingerprints.globalHash,
+        merkleRoot: "0".repeat(64),
+        signatureAlgorithm: "ML-DSA-44",
+        publicKey: "",
+      },
+    },
+  };
+}
+
+function valueOf<T>(result: Result<T>): T {
+  assert.ok(result.ok, result.ok ? undefined : result.error.message);
+  return result.value;
+}
+
+const errorCode = (result: Result<unknown>) => (result.ok ? undefined : result.error.code);
+
+const compare = (query: FingerprintSet, ref = set(), policy = POLICY) =>
+  valueOf(compareVisualOnly({ query, reference: ref, policy }));
+
+function visualOf(result: ComparisonResult) {
+  assert.ok(result.visual);
+  return result.visual;
+}
+
+const region = (query: Partial<TileDescriptor>, ref: Partial<TileDescriptor> = {}) =>
+  visualOf(compare(set(4, { 0: query }), set(4, { 0: ref }))).regions[0]!;
+
+test("computes global Hamming distance from known hashes", () => {
+  const cases: readonly [string, string, number][] = [
+    [ZERO, ZERO, 0],
+    ["0000000000000001", ZERO, 1],
+    ["8000000000000000", ZERO, 1],
+    ["ffffffffffffffff", ZERO, 64],
+    ["0123456789abcdef", "fedcba9876543210", 64],
+  ];
+  const policy = { ...POLICY, globalMaxHamming: 64 };
+  for (const [a, b, distance] of cases) {
+    assert.equal(compare(set(4, {}, a), set(4, {}, b), policy).globalDistance, distance);
+  }
+});
+
+test("computes structure Hamming distance including the most significant bit", () => {
+  for (const [hash, distance] of [
+    ["0000000000000001", 1],
+    ["8000000000000000", 1],
+    ["ffffffffffffffff", 64],
+  ] as const) {
+    assert.equal(region({ structureHash: hash }).structureDistance, distance);
+  }
+});
+
+test("applies the global threshold as <= and skips the map outside it", () => {
+  const at = compare(set(4, {}, "000000000000000f"));
+  assert.equal(at.eligibility, "within_threshold");
+  assert.equal(at.globalDistance, 4);
+
+  // Tiles differ too, but none may be reported.
+  const above = compare(set(4, { 0: { meanRgb: [0, 0, 0] } }, "000000000000001f"));
+  assert.deepEqual(above, { eligibility: "outside_threshold", globalDistance: 5, visual: null });
+});
+
+test("requires strictly greater structure distance", () => {
+  assert.equal(region({ structureHash: "0000000000000007" }).status, "no_difference_detected");
+  assert.equal(region({ structureHash: "000000000000000f" }).status, "difference_detected");
+});
+
+test("uses the largest absolute channel delta of mean and std, strictly greater", () => {
+  for (let channel = 0; channel < 3; channel++) {
+    for (const sign of [1, -1]) {
+      const shifted = (base: number, delta: number) => {
+        const tuple: [number, number, number] = [base, base, base];
+        tuple[channel] = base + sign * delta;
+        return tuple;
+      };
+      const meanAt = region({ meanRgb: shifted(100, 10) });
+      assert.equal(meanAt.meanColorDistance, 10);
+      assert.equal(meanAt.status, "no_difference_detected");
+      const meanAbove = region({ meanRgb: shifted(100, 11) });
+      assert.equal(meanAbove.meanColorDistance, 11);
+      assert.equal(meanAbove.status, "difference_detected");
+
+      const stdAt = region({ stdRgb: shifted(20, 5) });
+      assert.equal(stdAt.stdColorDistance, 5);
+      assert.equal(stdAt.status, "no_difference_detected");
+      const stdAbove = region({ stdRgb: shifted(20, 6) });
+      assert.equal(stdAbove.stdColorDistance, 6);
+      assert.equal(stdAbove.status, "difference_detected");
+    }
+  }
+});
+
+test("uses structure only when both variances are strictly above the flat threshold", () => {
+  const structureHash = "ffffffffffffffff";
+  for (const [query, ref] of [
+    [100, 400],
+    [400, 100],
+    [0, 0],
+  ] as const) {
+    const flat = region({ structureHash, lumaVariance: query }, { lumaVariance: ref });
+    assert.equal(flat.status, "inconclusive");
+    assert.equal(flat.structureDistance, 64);
+  }
+  const textured = region({ structureHash, lumaVariance: 100.01 }, { lumaVariance: 100.01 });
+  assert.equal(textured.status, "difference_detected");
+});
+
+test("color overrides flatness and every metric is still reported", () => {
+  const flat = region(
+    { structureHash: "0000000000000003", meanRgb: [130, 100, 100], stdRgb: [20, 22, 20], lumaVariance: 0 },
+    { lumaVariance: 0 },
+  );
+  assert.equal(flat.status, "difference_detected");
+  assert.equal(flat.structureDistance, 2);
+  assert.equal(flat.meanColorDistance, 30);
+  assert.equal(flat.stdColorDistance, 2);
+});
+
+test("aggregates differences first, then inconclusive, then none", () => {
+  const changed = { meanRgb: [200, 100, 100] } as const;
+  const flat = { lumaVariance: 0 };
+  assert.equal(visualOf(compare(set())).status, "no_differences_detected");
+  assert.equal(visualOf(compare(set(4, { 3: flat }))).status, "inconclusive");
+  const both = visualOf(compare(set(4, { 3: flat, 9: changed })));
+  assert.equal(both.status, "differences_detected");
+  assert.equal(both.regions[3]!.status, "inconclusive");
+  assert.equal(both.regions[9]!.status, "difference_detected");
+});
+
+for (const size of GRIDS) {
+  test(`returns row-major normalized boxes on the ${size} x ${size} grid`, () => {
+    const index = size + 2;
+    const { regions } = visualOf(
+      compare(set(size, { [index]: { meanRgb: [0, 0, 0] } }), set(size)),
+    );
+    assert.equal(regions.length, size * size);
+    assert.deepEqual(
+      regions.filter((r) => r.status === "difference_detected").map((r) => r.index),
+      [index],
+    );
+    const side = 1 / size;
+    assert.deepEqual(regions[0]!.box, { x: 0, y: 0, width: side, height: side });
+    assert.deepEqual(regions[size - 1]!.box, { x: 1 - side, y: 0, width: side, height: side });
+    assert.deepEqual(regions[index]!.box, { x: 2 * side, y: side, width: side, height: side });
+    assert.deepEqual(regions.at(-1)!.box, { x: 1 - side, y: 1 - side, width: side, height: side });
+  });
+}
+
+test("contract entry point matches the visual-only comparison", () => {
+  const query = set(8, { 5: { structureHash: "ffffffffffffffff" } }, "0000000000000003");
+  assert.deepEqual(
+    compareFingerprints({ query, reference: reference(set(8)), policy: { ...POLICY } }),
+    compareVisualOnly({ query, reference: set(8), policy: POLICY }),
+  );
+});
+
+test("rejects mismatched grids, profiles and policies", () => {
+  assert.equal(
+    errorCode(compareVisualOnly({ query: set(8), reference: set(4), policy: POLICY })),
+    "unsupported_profile",
+  );
+  assert.equal(
+    errorCode(compareFingerprints({ query: set(16), reference: reference(set(8)), policy: POLICY })),
+    "unsupported_profile",
+  );
+  const altered = { ...set(), profile: { ...set().profile, version: 2 as 1 } };
+  assert.equal(
+    errorCode(compareVisualOnly({ query: altered, reference: set(), policy: POLICY })),
+    "unsupported_profile",
+  );
+  for (const change of [
+    { version: 2 },
+    { globalMaxHamming: 64 },
+    { structureMaxHamming: 4 },
+    { meanColorMaxDelta: 11 },
+    { stdColorMaxDelta: 6 },
+    { flatVarianceThreshold: 101 },
+  ]) {
+    assert.equal(
+      errorCode(
+        compareFingerprints({ query: set(), reference: reference(), policy: { ...POLICY, ...change } }),
+      ),
+      "unsupported_policy",
+    );
+  }
+});
+
+test("rejects invalid policy values, even when signed and local agree", () => {
+  const invalid: readonly object[] = [
+    { id: "other" },
+    { decisionRule: "other" },
+    { version: 0 },
+    { version: 1.5 },
+    { globalMaxHamming: 65 },
+    { globalMaxHamming: -1 },
+    { structureMaxHamming: 1.5 },
+    { meanColorMaxDelta: NaN },
+    { meanColorMaxDelta: 256 },
+    { stdColorMaxDelta: -0.1 },
+    { stdColorMaxDelta: "5" },
+    { flatVarianceThreshold: Infinity },
+    { flatVarianceThreshold: 16256.5 },
+    { extra: 1 },
+  ];
+  for (const change of invalid) {
+    const policy = { ...POLICY, ...change } as ComparisonPolicy;
+    assert.equal(errorCode(compareVisualOnly({ query: set(), reference: set(), policy })), "unsupported_policy");
+    assert.equal(
+      errorCode(compareFingerprints({ query: set(), reference: reference(set(), policy), policy })),
+      "unsupported_policy",
+    );
+  }
+});
+
+test("rejects malformed fingerprints on either side", () => {
+  const good = set();
+  const withTiles = (tiles: unknown) => ({ ...good, tiles });
+  const withTile = (change: object) =>
+    withTiles(good.tiles.map((tile, i) => (i === 2 ? { ...tile, ...change } : tile)));
+  const sparse = [...good.tiles];
+  delete sparse[15];
+  const malformed: readonly unknown[] = [
+    null,
+    { ...good, globalHash: "0".repeat(15) },
+    { ...good, globalHash: "A".repeat(16) },
+    { ...good, globalHash: 0 },
+    { ...good, extra: true },
+    withTiles(good.tiles.slice(1)),
+    withTiles([...good.tiles, good.tiles[0]]),
+    withTiles(sparse),
+    withTiles([...good.tiles].reverse()),
+    withTile({ index: 3 }),
+    withTile({ structureHash: "g".repeat(16) }),
+    withTile({ meanRgb: [1, 2] }),
+    withTile({ meanRgb: [1, 2, NaN] }),
+    withTile({ meanRgb: [1, 2, 256] }),
+    withTile({ stdRgb: [-1, 2, 3] }),
+    withTile({ stdRgb: [1.5, 2, 3] }),
+    withTile({ lumaVariance: NaN }),
+    withTile({ lumaVariance: -1 }),
+    withTile({ lumaVariance: 16256.5 }),
+    withTile({ extra: 1 }),
+  ];
+  for (const value of malformed) {
+    const bad = value as FingerprintSet;
+    assert.equal(errorCode(compareVisualOnly({ query: bad, reference: good, policy: POLICY })), "invalid_fingerprint");
+    assert.equal(errorCode(compareVisualOnly({ query: good, reference: bad, policy: POLICY })), "invalid_fingerprint");
+  }
+  assert.equal(
+    errorCode(
+      compareFingerprints({
+        query: good,
+        reference: reference(withTile({ lumaVariance: NaN }) as FingerprintSet),
+        policy: POLICY,
+      }),
+    ),
+    "invalid_fingerprint",
+  );
+});
+
+test("rejects a reference that is not marked verified", () => {
+  for (const bad of [undefined, {}, set(), { ...reference(), integrity: "invalid" }]) {
+    const result = compareFingerprints({
+      query: set(),
+      reference: bad as unknown as VerifiedReference,
+      policy: POLICY,
+    });
+    assert.equal(errorCode(result), "invalid_manifest");
+  }
+});
+
+test("does not mutate its inputs", () => {
+  const query = set(4, { 1: { meanRgb: [0, 0, 0] } });
+  const ref = reference();
+  const policy = { ...POLICY };
+  const before = structuredClone({ query, ref, policy });
+  compareFingerprints({ query, reference: ref, policy });
+  assert.deepEqual({ query, ref, policy }, before);
+});

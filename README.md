@@ -6,12 +6,13 @@ Built for the SHIP BA hackathon, Buenos Aires, December 13, 2026.
 
 ## Current status
 
-The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG and PNG are implemented. A [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. There is no working product website, comparison, registry, server, or evaluation CLI yet, and the remaining entry points are placeholders. Detection quality has not been measured. The sections below describe the intended product.
+The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG and PNG are implemented. H1.5 comparison of fingerprints is implemented with uncalibrated, caller-supplied thresholds. A [comparison demo](#try-the-comparison-demo), a [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. There is no working product website, registry, server, or evaluation CLI yet, and the remaining entry points are placeholders. Detection quality has not been measured. The sections below describe the intended product.
 
 - [Shared TypeScript contract](src/contract/index.ts): types for the six operations.
 - [Contract specification](docs/contract.md): processing, comparison, validation, exact signed bytes, timestamp states and transport.
 - [Image normalization](docs/normalization.md): usage and decoder integration.
 - [Fingerprints](docs/fingerprints.md): engine functions, browser decoder and its limits.
+- [Comparison](docs/comparison.md): engine functions, unsigned demo file, manual steps and limits.
 
 The [unified proposal](docs/01-ogproof-unified-proposal.md) is the product reference. The contract adds proposed interoperability detail to it.
 
@@ -19,6 +20,16 @@ Deviations from the design documents:
 
 - The product is web only. The website's Register screen replaces the mobile app described in the proposal; there is no mobile app or automatic gallery registration.
 - The grid is configurable (4 x 4, 8 x 8 or 16 x 16, baseline 8 x 8) instead of fixed at 64 regions, following Jota's explicit decision.
+
+## Try the comparison demo
+
+Download [demos/h1-5-comparison.html](demos/h1-5-comparison.html) (on GitHub, "Download raw file") and open it in a current browser. It needs no Node or server, and no image leaves the browser.
+
+1. Choose a reference photo. Only its fingerprints are kept, and the grid locks.
+2. Choose a locally edited copy. Red boxes on the copy mark regions that differ from the reference; gray areas are inconclusive.
+3. Adjust the experimental thresholds. They are not calibrated.
+
+It performs no cryptographic verification. See [docs/comparison.md](docs/comparison.md) for the full manual steps and limits. To run it from source, use `npm run dev` and open http://localhost:5173/comparison-demo.html.
 
 ## Try the fingerprint demo
 
