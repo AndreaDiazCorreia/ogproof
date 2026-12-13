@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, concatBytes, hexToBytes } from "@noble/hashes/utils.js";
@@ -15,7 +15,13 @@ import {
   supportedProfile,
   upgradeOtsProof,
 } from "#registry";
-import { createRequestListener, upgradePendingTimestamps, type StampFunction } from "./app.ts";
+import {
+  createRequestListener,
+  retryMissingTimestamps,
+  STAMP_RETRY_DELAY_MS,
+  upgradePendingTimestamps,
+  type StampFunction,
+} from "./app.ts";
 import { ManifestStore } from "./store.ts";
 
 const POLICY: ComparisonPolicy = {
@@ -68,11 +74,13 @@ interface Harness {
   readonly server: Server;
 }
 
-async function startServer(stamp: StampFunction = pendingStamp, maxBodyBytes?: number): Promise<Harness> {
+async function startServer(
+  stamp: StampFunction = pendingStamp,
+  maxBodyBytes?: number,
+  now: () => Date = () => new Date("2026-12-13T17:00:00.000Z"),
+): Promise<Harness> {
   const store = new ManifestStore(":memory:");
-  const server = createServer(
-    createRequestListener({ store, stamp, now: () => new Date("2026-12-13T17:00:00.000Z"), ...(maxBodyBytes ? { maxBodyBytes } : {}) }),
-  );
+  const server = createServer(createRequestListener({ store, stamp, now, ...(maxBodyBytes ? { maxBodyBytes } : {}) }));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const { port } = server.address() as AddressInfo;
@@ -298,6 +306,121 @@ describe("upgradePendingTimestamps", () => {
       await post(harness.base, JSON.stringify(await manifestWith("00000000000000ab")));
       assert.equal(await upgradePendingTimestamps(harness.store, async (proof) => proof), 0);
       assert.equal(harness.store.pendingProofs().length, 1);
+    } finally {
+      await stop(harness);
+    }
+  });
+});
+
+function rawRequest(base: string, requestLine: string): Promise<string> {
+  const { hostname, port } = new URL(base);
+  return new Promise((resolve, reject) => {
+    const socket = connect(Number(port), hostname, () => {
+      socket.end(`${requestLine}\r\nHost: ${hostname}\r\nConnection: close\r\n\r\n`);
+    });
+    let data = "";
+    socket.on("data", (chunk) => (data += chunk.toString()));
+    socket.on("end", () => resolve(data));
+    socket.on("error", reject);
+  });
+}
+
+describe("malformed requests", () => {
+  it("answers an unparseable URL with 400 and keeps serving", async () => {
+    const harness = await startServer();
+    try {
+      const reply = await rawRequest(harness.base, "GET //[ HTTP/1.1");
+      assert.match(reply, /^HTTP\/1\.1 400 /);
+      assert.deepEqual(await get(harness.base, "/health"), { status: 200, json: { ok: true } });
+    } finally {
+      await stop(harness);
+    }
+  });
+});
+
+describe("stamping after a failure", () => {
+  function flakyStamp(failures: number): { stamp: StampFunction; calls: () => number } {
+    let calls = 0;
+    return {
+      calls: () => calls,
+      stamp: async (digest) => {
+        calls += 1;
+        if (calls <= failures) throw new Error("calendars down");
+        return (await stampDigest(digest, { calendars: [CALENDAR], fetch: fakeCalendar })).proof;
+      },
+    };
+  }
+
+  it("stamps again on a resubmission once the retry delay has passed, keeping id and receivedAt", async () => {
+    let clock = Date.parse("2026-12-13T17:00:00.000Z");
+    const flaky = flakyStamp(1);
+    const harness = await startServer(flaky.stamp, undefined, () => new Date(clock));
+    try {
+      const manifest = await manifestWith("00000000000000cc");
+      const body = JSON.stringify(manifest);
+      const first = await post(harness.base, body);
+      assert.equal(first.status, 201);
+      assert.equal(first.json.value.reportedTimestamp.status, "error");
+
+      const early = await post(harness.base, body);
+      assert.equal(early.json.value.reportedTimestamp.status, "error");
+      assert.equal(flaky.calls(), 1);
+
+      clock += STAMP_RETRY_DELAY_MS;
+      const retried = await post(harness.base, body);
+      assert.equal(retried.status, 200);
+      assert.equal(flaky.calls(), 2);
+      assert.deepEqual(retried.json.value, {
+        status: "registered",
+        registrationId: manifest.registrationId,
+        disposition: "already_exists",
+        receivedAt: first.json.value.receivedAt,
+        reportedTimestamp: { status: "pending" },
+      });
+      const found = await get(harness.base, searchPath({ globalHash: "00000000000000cc", maxDistance: "0" }));
+      assert.equal(found.json.value.candidates[0].timestampEvidence.format, "opentimestamps");
+    } finally {
+      await stop(harness);
+    }
+  });
+
+  it("stamps records without proof in the periodic run, after the retry delay", async () => {
+    let clock = Date.parse("2026-12-13T17:00:00.000Z");
+    const now = () => new Date(clock);
+    const flaky = flakyStamp(1);
+    const harness = await startServer(flaky.stamp, undefined, now);
+    try {
+      const manifest = await manifestWith("00000000000000cd");
+      await post(harness.base, JSON.stringify(manifest));
+      assert.equal(await retryMissingTimestamps(harness.store, flaky.stamp, now), 0);
+      assert.equal(flaky.calls(), 1);
+
+      clock += STAMP_RETRY_DELAY_MS;
+      assert.equal(await retryMissingTimestamps(harness.store, flaky.stamp, now), 1);
+      const stored = harness.store.get(manifest.registrationId);
+      assert.deepEqual(stored?.timestamp, { status: "pending" });
+      assert.ok(stored?.proof);
+      assert.equal(stored?.receivedAt, "2026-12-13T17:00:00.000Z");
+      assert.equal(await retryMissingTimestamps(harness.store, flaky.stamp, now), 0);
+      assert.equal(flaky.calls(), 2);
+    } finally {
+      await stop(harness);
+    }
+  });
+
+  it("keeps the error and waits again when the retry also fails", async () => {
+    let clock = Date.parse("2026-12-13T17:00:00.000Z");
+    const now = () => new Date(clock);
+    const flaky = flakyStamp(2);
+    const harness = await startServer(flaky.stamp, undefined, now);
+    try {
+      const manifest = await manifestWith("00000000000000ce");
+      await post(harness.base, JSON.stringify(manifest));
+      clock += STAMP_RETRY_DELAY_MS;
+      assert.equal(await retryMissingTimestamps(harness.store, flaky.stamp, now), 0);
+      assert.equal(harness.store.get(manifest.registrationId)?.timestamp.status, "error");
+      assert.equal(await retryMissingTimestamps(harness.store, flaky.stamp, now), 0);
+      assert.equal(flaky.calls(), 2);
     } finally {
       await stop(harness);
     }

@@ -7,6 +7,8 @@ export interface StoredRecord {
   readonly receivedAt: string;
   readonly proof: Uint8Array | null;
   readonly timestamp: ReportedTimestampState;
+  /** When the server last tried to stamp this record. */
+  readonly lastStampAttempt: string;
 }
 
 export interface IndexEntry {
@@ -20,6 +22,7 @@ interface Row {
   ots_proof: Uint8Array | null;
   timestamp_status: string;
   timestamp_message: string | null;
+  last_stamp_attempt: string;
 }
 
 function toTimestampState(status: string, message: string | null): ReportedTimestampState {
@@ -50,7 +53,8 @@ export class ManifestStore {
         received_at TEXT NOT NULL,
         ots_proof BLOB,
         timestamp_status TEXT NOT NULL,
-        timestamp_message TEXT
+        timestamp_message TEXT,
+        last_stamp_attempt TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS manifests_profile ON manifests (profile_id, profile_version, grid_size);
     `);
@@ -59,7 +63,7 @@ export class ManifestStore {
   get(registrationId: Sha256Hex): StoredRecord | undefined {
     const row = this.#db
       .prepare(
-        "SELECT manifest_json, received_at, ots_proof, timestamp_status, timestamp_message FROM manifests WHERE registration_id = ?",
+        "SELECT manifest_json, received_at, ots_proof, timestamp_status, timestamp_message, last_stamp_attempt FROM manifests WHERE registration_id = ?",
       )
       .get(registrationId) as Row | undefined;
     if (!row) return undefined;
@@ -68,6 +72,7 @@ export class ManifestStore {
       receivedAt: row.received_at,
       proof: row.ots_proof,
       timestamp: toTimestampState(row.timestamp_status, row.timestamp_message),
+      lastStampAttempt: row.last_stamp_attempt,
     };
   }
 
@@ -78,8 +83,8 @@ export class ManifestStore {
       .prepare(
         `INSERT OR IGNORE INTO manifests
           (registration_id, profile_id, profile_version, grid_size, global_hash, manifest_json,
-           received_at, ots_proof, timestamp_status, timestamp_message)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           received_at, ots_proof, timestamp_status, timestamp_message, last_stamp_attempt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         manifest.registrationId,
@@ -92,6 +97,7 @@ export class ManifestStore {
         record.proof,
         timestamp.status,
         timestamp.status === "error" ? timestamp.message : null,
+        record.lastStampAttempt,
       );
     return result.changes === 1;
   }
@@ -102,6 +108,28 @@ export class ManifestStore {
         "UPDATE manifests SET ots_proof = ?, timestamp_status = ?, timestamp_message = ? WHERE registration_id = ?",
       )
       .run(proof, timestamp.status, timestamp.status === "error" ? timestamp.message : null, registrationId);
+  }
+
+  /** Only replaces a missing proof, so a concurrent successful stamp is never overwritten. */
+  saveStampAttempt(
+    registrationId: Sha256Hex,
+    proof: Uint8Array | null,
+    timestamp: ReportedTimestampState,
+    attemptedAt: string,
+  ): void {
+    this.#db
+      .prepare(
+        `UPDATE manifests SET ots_proof = ?, timestamp_status = ?, timestamp_message = ?, last_stamp_attempt = ?
+         WHERE registration_id = ? AND ots_proof IS NULL`,
+      )
+      .run(proof, timestamp.status, timestamp.status === "error" ? timestamp.message : null, attemptedAt, registrationId);
+  }
+
+  unstampedBefore(attemptedBefore: string): Sha256Hex[] {
+    const rows = this.#db
+      .prepare("SELECT registration_id FROM manifests WHERE ots_proof IS NULL AND last_stamp_attempt <= ?")
+      .all(attemptedBefore) as { registration_id: string }[];
+    return rows.map((row) => row.registration_id);
   }
 
   pendingProofs(): { registrationId: Sha256Hex; proof: Uint8Array }[] {

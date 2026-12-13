@@ -30,6 +30,8 @@ export interface ServerOptions {
 }
 
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
+/** Minimum wait before stamping a record without proof again, on resubmission or in the periodic run. */
+export const STAMP_RETRY_DELAY_MS = 60 * 1000;
 const MAX_LIMIT = 20;
 const SEARCH_PARAMS = ["globalHash", "profileId", "profileVersion", "gridSize", "maxDistance", "limit"] as const;
 const HASH64_PATTERN = /^[0-9a-f]{16}$/;
@@ -90,6 +92,36 @@ async function timestampFor(
   }
 }
 
+function retryDue(lastAttempt: string, now: Date): boolean {
+  return now.getTime() - Date.parse(lastAttempt) >= STAMP_RETRY_DELAY_MS;
+}
+
+async function retryStamp(
+  store: ManifestStore,
+  registrationId: string,
+  stamp: StampFunction,
+  now: () => Date,
+): Promise<ReportedTimestampState> {
+  const { proof, timestamp } = await timestampFor(registrationId, stamp);
+  store.saveStampAttempt(registrationId, proof, timestamp, now().toISOString());
+  return timestamp;
+}
+
+/** Stamps again every record whose earlier stamping failed; returns how many now have a proof. */
+export async function retryMissingTimestamps(
+  store: ManifestStore,
+  stamp: StampFunction = defaultStamp,
+  now: () => Date = () => new Date(),
+): Promise<number> {
+  const before = new Date(now().getTime() - STAMP_RETRY_DELAY_MS).toISOString();
+  let stamped = 0;
+  for (const registrationId of store.unstampedBefore(before)) {
+    const timestamp = await retryStamp(store, registrationId, stamp, now);
+    if (timestamp.status !== "error") stamped += 1;
+  }
+  return stamped;
+}
+
 async function register(request: IncomingMessage, response: ServerResponse, options: ServerOptions): Promise<void> {
   const body = await readBody(request, options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
   let parsed: unknown;
@@ -106,11 +138,13 @@ async function register(request: IncomingMessage, response: ServerResponse, opti
   const manifest = checked.value;
   const { store } = options;
 
+  const stamp = options.stamp ?? defaultStamp;
+  const now = options.now ?? (() => new Date());
   const existing = store.get(manifest.registrationId);
   if (!existing) {
-    const { proof, timestamp } = await timestampFor(manifest.registrationId, options.stamp ?? defaultStamp);
-    const receivedAt = (options.now?.() ?? new Date()).toISOString();
-    if (store.insert({ manifest, receivedAt, proof, timestamp })) {
+    const { proof, timestamp } = await timestampFor(manifest.registrationId, stamp);
+    const receivedAt = now().toISOString();
+    if (store.insert({ manifest, receivedAt, proof, timestamp, lastStampAttempt: receivedAt })) {
       const receipt: RegistrationReceipt = {
         status: "registered",
         registrationId: manifest.registrationId,
@@ -122,8 +156,12 @@ async function register(request: IncomingMessage, response: ServerResponse, opti
       return;
     }
   }
-  const stored = existing ?? store.get(manifest.registrationId);
+  let stored = existing ?? store.get(manifest.registrationId);
   if (!stored) throw new Error("Record vanished after a conflicting insert");
+  if (stored.proof === null && retryDue(stored.lastStampAttempt, now())) {
+    await retryStamp(store, manifest.registrationId, stamp, now);
+    stored = store.get(manifest.registrationId) ?? stored;
+  }
   const receipt: RegistrationReceipt = {
     status: "registered",
     registrationId: manifest.registrationId,
@@ -194,9 +232,14 @@ function search(url: URL, response: ServerResponse, store: ManifestStore): void 
 export function createRequestListener(options: ServerOptions): RequestListener {
   return (request, response) => {
     response.setHeader("Access-Control-Allow-Origin", "*");
-    const url = new URL(request.url ?? "/", "http://localhost");
-    const path = url.pathname.replace(/^\/api(?=\/)/, "");
     const handle = async (): Promise<void> => {
+      let url: URL;
+      try {
+        url = new URL(request.url ?? "/", "http://localhost");
+      } catch {
+        throw new HttpError(400, "invalid_response", "Malformed request URL");
+      }
+      const path = url.pathname.replace(/^\/api(?=\/)/, "");
       if (request.method === "OPTIONS") {
         response.writeHead(204, {
           "Access-Control-Allow-Methods": "GET, POST, OPTIONS",

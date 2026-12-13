@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname } from "node:path";
-import { createRequestListener, upgradePendingTimestamps } from "./app.ts";
+import { createRequestListener, retryMissingTimestamps, upgradePendingTimestamps } from "./app.ts";
 import { ManifestStore } from "./store.ts";
 
 const UPGRADE_INTERVAL_MS = 10 * 60 * 1000;
@@ -16,11 +16,15 @@ const store = new ManifestStore(databasePath);
 const server = createServer(createRequestListener({ store }));
 
 const runUpgrade = (): void => {
-  upgradePendingTimestamps(store)
+  retryMissingTimestamps(store)
+    .then((stamped) => {
+      if (stamped > 0) console.log(`Records stamped after an earlier failure: ${stamped}`);
+      return upgradePendingTimestamps(store);
+    })
     .then((changed) => {
       if (changed > 0) console.log(`Timestamps updated: ${changed}`);
     })
-    .catch((error: unknown) => console.error("Timestamp upgrade run failed:", error));
+    .catch((error: unknown) => console.error("Timestamp run failed:", error));
 };
 setInterval(runUpgrade, UPGRADE_INTERVAL_MS).unref();
 
