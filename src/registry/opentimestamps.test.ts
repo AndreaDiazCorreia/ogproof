@@ -4,8 +4,6 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, concatBytes, hexToBytes } from "@noble/hashes/utils.js";
 import {
   createTimestampVerifier,
-  decodeBase64Url,
-  encodeBase64Url,
   inspectOtsProof,
   OtsError,
   parseOtsProof,
@@ -13,6 +11,7 @@ import {
   stampDigest,
   upgradeOtsProof,
 } from "./opentimestamps.ts";
+import { decodeBase64Url, encodeBase64Url } from "./encoding.ts";
 
 const DIGEST = sha256(new TextEncoder().encode("ogproof test record"));
 const NONCE = new Uint8Array(16).fill(7);
@@ -188,8 +187,8 @@ describe("base64url", () => {
     const bytes = Uint8Array.of(0xfb, 0xff, 0x00, 0x01);
     assert.equal(encodeBase64Url(bytes), "-_8AAQ");
     assert.deepEqual(decodeBase64Url("-_8AAQ"), bytes);
-    assert.throws(() => decodeBase64Url("-_8AAR"), OtsError);
-    assert.throws(() => decodeBase64Url("-_8AAQ=="), OtsError);
+    assert.equal(decodeBase64Url("-_8AAR"), null);
+    assert.equal(decodeBase64Url("-_8AAQ=="), null);
   });
 });
 

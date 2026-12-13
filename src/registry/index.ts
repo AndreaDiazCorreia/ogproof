@@ -1,9 +1,12 @@
+export { decodeBase64Url, encodeBase64Url } from "./encoding.ts";
+export { canonicalBytes, canonicalize } from "./jcs.ts";
+export { createLocalSigner, generateSigningSeed, SIGNING_SEED_LENGTH } from "./keys.ts";
+export { computeRegistrationId, createManifest, signatureMessage, verifyManifest } from "./manifest.ts";
+export { computeMerkleRoot, merkleNodeHash, tileLeafHash } from "./merkle.ts";
 export {
   createTimestampVerifier,
-  decodeBase64Url,
   DEFAULT_CALENDARS,
   DEFAULT_UPGRADE_CALENDARS,
-  encodeBase64Url,
   inspectOtsProof,
   OtsError,
   parseOtsProof,
@@ -26,3 +29,4 @@ export type {
   UpgradeOptions,
   UpgradeResult,
 } from "./opentimestamps.ts";
+export { supportedProfile } from "./validation.ts";
