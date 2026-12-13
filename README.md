@@ -101,7 +101,7 @@ npm run dev          # website at http://localhost:5173, proxies /api to port 30
 | `npm test` | Run `src/**/*.test.ts` with `node:test` |
 | `npm run typecheck` | Type-check the whole project |
 
-CI runs `npm run typecheck` and `npm test` on every pull request and on pushes to `main`.
+CI runs `npm run typecheck` and `npm test` on every pull request and on pushes to `main`. Branching, commit, testing and style conventions are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Image formats
 
