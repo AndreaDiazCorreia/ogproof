@@ -33,6 +33,7 @@
 
       header { position: relative; display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; justify-content: space-between; padding: 0.6rem 0; }
       header::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; opacity: 0.7; background: linear-gradient(90deg, var(--accent), var(--blue) 30%, var(--coral) 48%, var(--warning) 60%, var(--line) 85%); }
+      .tagline { flex: 1 1 18rem; margin: 0; color: var(--muted); font-size: 0.875rem; }
       .brand { display: flex; align-items: center; gap: 0.6rem; font-size: 1.05rem; font-weight: 700; letter-spacing: 0.02em; }
       .mark { width: 1.15rem; height: 1.15rem; border-radius: 50%; background: conic-gradient(var(--accent), var(--blue), var(--coral), var(--warning), var(--accent)); -webkit-mask: radial-gradient(farthest-side, transparent 56%, #000 60%); mask: radial-gradient(farthest-side, transparent 56%, #000 60%); }
       nav button::after { content: " \2192"; content: " \2192" / ""; }
@@ -206,6 +207,7 @@
       @media (max-width: 52rem) {
         :root { --stage-height: clamp(18rem, 55vh, 34rem); --bar-height: 7.5rem; }
         .page { padding: 0 0.75rem 2rem; }
+        .tagline { order: 3; flex-basis: 100%; }
         .workspace { grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
         .rail { height: auto; overflow: visible; padding: 0; }
         .stage { padding: 8px; }
@@ -217,6 +219,7 @@
     <div class="page">
       <header>
         <div class="brand"><span class="mark" aria-hidden="true"></span>ogproof</div>
+        <p class="tagline">See which parts of a photo differ from its registered reference, with a signed record anyone can verify.</p>
         <!-- Only the way to the other screen is offered; the heading names this one. -->
         <nav aria-label="Screens">
           <button id="tab-register" type="button">Register a photo</button>
@@ -228,7 +231,7 @@
         <section id="screen-verify" aria-labelledby="verify-title">
           <div class="screen-head">
             <h1 id="verify-title" tabindex="-1">Check a photo</h1>
-            <p class="purpose">See where a photo differs from its registered reference. <span>Calibrated for this demo.</span></p>
+            <p class="purpose">See where a photo differs from its registered reference. <span>Thresholds calibrated on the team's test photos.</span></p>
           </div>
 
           <div class="workspace">
@@ -486,7 +489,7 @@
 
       <footer>
         <details>
-          <summary>Experimental comparison, calibrated only for this demo. Limits of a result</summary>
+          <summary>Thresholds calibrated on the team's test photos, not a general accuracy claim. Limits of a result</summary>
           <p>
             Matching is perceptual: it allows resizing and recompression, and fine
             details can be missed. Crops, rotation and mirroring are not supported.

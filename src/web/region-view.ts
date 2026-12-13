@@ -198,6 +198,14 @@ function describeViewCount(inspection: RegionalInspection, mode: ViewMode): stri
   const total = inspection.regions.length;
   const count = counts[mode];
   const signal = { structure: "structure", color: "color", combined: "structure or color" }[mode];
+  if (mode === "combined") {
+    const signals = [
+      counts.color > 0 ? `color in ${counts.color}` : "",
+      counts.structure === null ? "structure not assessable" : counts.structure > 0 ? `structure in ${counts.structure}` : "",
+    ].filter(Boolean);
+    const differ = `${count} of ${total} ${plural(total)} ${total === 1 ? "differs" : "differ"} from the reference`;
+    return count === 0 || signals.length === 0 ? differ : `${differ} (${signals.join(", ")})`;
+  }
   const shown =
     count === null
       ? "Structure could not be assessed in any region"
@@ -359,7 +367,8 @@ export interface RegionViewState {
 export function createRegionView(show: (state: RegionViewState) => void) {
   let state: RegionViewState = {
     inspection: null,
-    mode: VIEW_MODES[0],
+    // Combined outlines every flagged region, so the first view agrees with the verdict.
+    mode: "combined",
     selected: null,
     opacity: OPACITY.initial,
     hatch: false,

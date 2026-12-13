@@ -183,7 +183,7 @@ test("the single count is the union of both kinds, not their sum", () => {
   assert.deepEqual(modeCounts(overlapping), { structure: 2, color: 2, combined: 3 });
   const summary = summarizeResult(overlapping);
   assert.equal(summary.headline, "Differences detected");
-  assert.equal(summary.detail, "3 of 4 regions differ from the reference in structure or color");
+  assert.equal(summary.detail, "3 of 4 regions differ from the reference (color in 2, structure in 2)");
   // Each view counts what it outlines, without changing the verdict.
   for (const [mode, signal] of [["structure", "structure"], ["color", "color"]] as const) {
     const view = summarizeResult(overlapping, mode);
@@ -203,7 +203,7 @@ test("structure that could not be assessed anywhere is not reported as zero", ()
   assert.deepEqual(modeCounts(allFlat), { structure: null, color: 0, combined: 0 });
   const summary = summarizeResult(allFlat);
   assert.equal(summary.headline, "Inconclusive");
-  assert.equal(summary.detail, "0 of 2 regions differ from the reference in structure or color");
+  assert.equal(summary.detail, "0 of 2 regions differ from the reference");
   assert.equal(summarizeResult(allFlat, "structure").detail, "Structure could not be assessed in any region");
   assert.equal(summary.coverage, "Structure not assessable in any region");
   assert.match(summary.note, /could not be assessed in any of 2 regions/);
@@ -320,19 +320,19 @@ test("a selection survives view changes, closes on request and resets with a new
   assert.equal(last().selected, null);
 });
 
-test("overlay controls: Structure and light shading first, hiding reset by a new result", () => {
+test("overlay controls: Combined and light shading first, hiding reset by a new result", () => {
   const { view, shown, last } = recordedView();
   view.hold();
   assert.equal(shown.length, 0, "nothing to hide without a result");
   view.load(inspection);
-  assert.equal(last().mode, "structure");
+  assert.equal(last().mode, "combined");
   assert.equal(last().opacity, 35);
   view.setOpacity(-5);
   assert.equal(last().opacity, OPACITY.min);
   view.setOpacity(55);
   view.setOpacity(Number.NaN);
   assert.equal(last().opacity, 55);
-  view.setMode("combined");
+  view.setMode("color");
 
   for (const reset of [() => view.load(inspection), () => view.clear()]) {
     view.load(inspection);
@@ -341,7 +341,7 @@ test("overlay controls: Structure and light shading first, hiding reset by a new
     assert.deepEqual([last().shown, last().held], [false, true]);
     reset();
     assert.deepEqual([last().shown, last().held], [true, false]);
-    assert.deepEqual([last().mode, last().opacity], ["combined", 55]);
+    assert.deepEqual([last().mode, last().opacity], ["color", 55]);
   }
 
   view.load(inspection);
