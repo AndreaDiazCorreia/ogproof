@@ -2,6 +2,7 @@ import { ripemd160, sha1 } from "@noble/hashes/legacy.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { bytesToHex, concatBytes, hexToBytes } from "@noble/hashes/utils.js";
+import { decodeBase64Url } from "./encoding.ts";
 import type {
   ReportedTimestampState,
   TimestampVerificationInput,
@@ -526,26 +527,6 @@ export function toReportedTimestampState(status: OtsStatus): ReportedTimestampSt
   return status.status === "error" ? status : { status: status.status };
 }
 
-export function encodeBase64Url(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
-
-export function decodeBase64Url(text: string): Uint8Array {
-  if (!/^[A-Za-z0-9_-]*$/.test(text)) throw new OtsError("Invalid base64url");
-  const padded = text.replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - (text.length % 4)) % 4);
-  let binary: string;
-  try {
-    binary = atob(padded);
-  } catch {
-    throw new OtsError("Invalid base64url");
-  }
-  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-  if (encodeBase64Url(bytes) !== text) throw new OtsError("Non-canonical base64url");
-  return bytes;
-}
-
 /** Builds the contract's verifyTimestamp: each claimed block is checked against a header source. */
 export function createTimestampVerifier(
   lookup: BlockHeaderLookup,
@@ -553,7 +534,9 @@ export function createTimestampVerifier(
   return async ({ evidence, expectedDigest }) => {
     let status: OtsStatus;
     try {
-      status = inspectOtsProof(decodeBase64Url(evidence.proof), hexToBytes(expectedDigest));
+      const proof = decodeBase64Url(evidence.proof);
+      if (proof === null) return { status: "error", message: "Timestamp proof is not canonical base64url" };
+      status = inspectOtsProof(proof, hexToBytes(expectedDigest));
     } catch (error) {
       return { status: "error", message: error instanceof Error ? error.message : String(error) };
     }
