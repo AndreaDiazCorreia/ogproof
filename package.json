@@ -18,6 +18,7 @@
     "build:demo": "node scripts/build-normalization-demo.ts && node scripts/build-fingerprint-demo.ts && node scripts/build-comparison-demo.ts",
     "start": "node src/server/index.ts",
     "eval": "node src/cli/eval.ts",
+    "eval:smoke": "node src/cli/smoke.ts",
     "test": "node --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"
   },
