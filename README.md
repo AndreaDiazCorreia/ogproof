@@ -6,7 +6,7 @@ Built for the SHIP BA hackathon, Buenos Aires, December 13, 2026.
 
 ## Current status
 
-The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG and PNG are implemented. H1.5 comparison of fingerprints is implemented with uncalibrated, caller-supplied thresholds. A [comparison demo](#try-the-comparison-demo), a [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. H1.6 adds an [offline evaluation runner](#run-the-offline-evaluation). The OpenTimestamps client in `src/registry/` stamps and upgrades proofs from the command line. H1.7 manifest creation and verification (RFC 8785 canonical bytes, domain-separated Merkle tree, ML-DSA-44 signature, registration id) is implemented in `src/registry/`; the signing seed is generated on the device and is the caller's to store. There is no working product website or server yet, and the remaining entry points are placeholders. Detection quality has not been measured. The sections below describe the intended product.
+The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG and PNG are implemented. H1.5 comparison of fingerprints is implemented with uncalibrated, caller-supplied thresholds. A [comparison demo](#try-the-comparison-demo), a [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. H1.6 adds an [offline evaluation runner](#run-the-offline-evaluation). The OpenTimestamps client in `src/registry/` stamps and upgrades proofs from the command line. H1.7 manifest creation and verification (RFC 8785 canonical bytes, domain-separated Merkle tree, ML-DSA-44 signature, registration id) is implemented in `src/registry/`; the signing seed is generated on the device and is the caller's to store. H2.3 adds the [web app](#try-the-web-app): a Register screen that signs a manifest in the browser and exports it, and a companion Verify screen that checks an imported bundle and a copy. There is no working server yet, so nothing is published, searched or timestamped from the website. Detection quality has not been measured. The sections below describe the intended product.
 
 - [Shared TypeScript contract](src/contract/index.ts): types for the six operations.
 - [Contract specification](docs/contract.md): processing, comparison, validation, exact signed bytes, timestamp states and transport.
@@ -22,6 +22,31 @@ Deviations from the design documents:
 - The product is web only. The website's Register screen replaces the mobile app described in the proposal; there is no mobile app or automatic gallery registration.
 - The demo photo set lives in [demos/photos/](demos/photos/) instead of only the shared folder, with all metadata removed. `original1.jpg` is the reference: the iPhone HEIC converted to JPEG, stripped and resized to 1536 x 2048. `ia1.png` is an AI-edited copy, and the `-compressed` files are recompressed variants. `original1.jpg.ots` is an OpenTimestamps proof of the reference file submitted on December 13, 2026; the demo record is stamped separately once manifests exist.
 - The grid is configurable (4 x 4, 8 x 8 or 16 x 16, baseline 8 x 8) instead of fixed at 64 regions, following Jota's explicit decision.
+
+## Try the web app
+
+Download [demos/h2-3-register.html](demos/h2-3-register.html) (on GitHub, "Download raw file") and open it in a current browser. It is the website itself in one file: no Node, server or network. To run it from source, use `npm run dev` and open http://localhost:5173/.
+
+1. On **Register**, choose a JPEG or PNG photo. The page fingerprints it (8 x 8, 64 regions), signs a manifest, verifies it and shows the registration ID and public key fingerprint. It is created locally, not published.
+2. Choose **Download bundle**. Downloading again gives the same file and ID; nothing is signed twice.
+3. Reload the page: the key fingerprint stays the same when persistent browser storage is available. Session-only mode is clearly labelled.
+4. On **Verify**, import the bundle, then choose the same photo, a resized or recompressed copy, and a locally edited copy. Red boxes mark differing regions; gray ones are inconclusive.
+5. Change a tile color value in the bundle and import it again. It is rejected and no photo can be compared.
+
+How it behaves:
+
+- **Key.** A 32-byte ML-DSA-44 seed is stored unencrypted in this browser's IndexedDB. It is never exported or put in a bundle. Clearing site data deletes it for good, and the browser may also evict it. If storage cannot be opened, the page says so and uses a session-only key that is lost on close or reload. If a saved key cannot be read, it is reported and never replaced.
+- **Bundle.** Compact `ManifestBundle` JSON. Import rejects duplicate keys, files over 256 kB, bare fingerprint files and any manifest whose profile or policy differs from the one built into the app.
+- **Policy.** Experimental and not calibrated: global distance at most 12, region structure distance 10, mean and std color delta 12, flat variance 25. They are the comparison demo's starting values.
+
+Limits:
+
+- Matching is perceptual. It allows resizing and recompression, and fine details can be missed. It says nothing about authenticity, identity, capture time or exact file equality.
+- A valid signature only shows the bundle is unchanged since the holder of that key signed it. Anyone can sign with their own key, and the page does not say whose key it is.
+- Timestamps are never requested, and an imported proof is shown as not checked: there is no chain verifier in the page. The device time in the manifest is a signed declaration.
+- The bundle is not kept by the page. Download it before choosing another photo or closing the tab.
+- Any script on the same origin can read the stored key. For `file://` pages the origin rules depend on the browser, and other local HTML files may share that storage. Keys are separate between the standalone file and a served site.
+- One bundle at a time: no search, index server, offline queue or key backup.
 
 ## Run the offline evaluation
 
@@ -131,7 +156,7 @@ The contract supplies no default thresholds. The grid and thresholds must be cal
 
 ## Getting started
 
-Requires Node.js 24 or later, which runs the TypeScript sources directly. `.npmrc` disables dependency install scripts. The website and server entry points are still placeholders.
+Requires Node.js 24 or later, which runs the TypeScript sources directly. `.npmrc` disables dependency install scripts. The server entry point is still a placeholder.
 
 ```sh
 npm install
