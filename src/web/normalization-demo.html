@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ogproof - image normalization demo (H1.3)</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --line: color-mix(in srgb, currentColor 22%, transparent);
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+      body { max-width: 68rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+      h1 { margin: 0 0 0.25rem; font-size: 1.6rem; }
+      h2 { margin: 0 0 0.5rem; font-size: 1.05rem; }
+      .panel { border: 1px solid var(--line); border-radius: 0.75rem; padding: 1rem; margin-top: 1rem; }
+      label { font-weight: 600; margin-right: 0.5rem; }
+      input, select, button { font: inherit; max-width: 100%; }
+      #status { margin: 0.75rem 0 0; }
+      #status[data-state="working"] { font-style: italic; }
+      #status[data-state="error"] { border-left: 0.3rem solid #d33; padding-left: 0.75rem; font-weight: 600; }
+      .previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; margin-top: 1rem; }
+      figure { margin: 0; }
+      figcaption { font-weight: 600; margin-bottom: 0.35rem; }
+      .frame { position: relative; max-width: 512px; aspect-ratio: 1; outline: 1px solid var(--line); }
+      canvas { display: block; width: 100%; height: 100%; }
+      .grid {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        border: solid #f0a;
+        border-width: 0 1px 1px 0;
+        background-image:
+          linear-gradient(to right, #f0a 1px, transparent 1px),
+          linear-gradient(to bottom, #f0a 1px, transparent 1px);
+        background-size: calc(100% / var(--cells, 8)) calc(100% / var(--cells, 8));
+      }
+      dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 1rem 0; }
+      dt { font-weight: 600; }
+      dd { margin: 0; }
+      [hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <h1>ogproof: image normalization (H1.3)</h1>
+    <p>
+      Runs the real engine on a photo of yours: orientation, white background for
+      transparency, stretch to 512 x 512 and luminance. The file stays in this
+      browser; nothing is uploaded. This is not fingerprinting or comparison.
+    </p>
+
+    <main>
+      <div class="panel">
+        <label for="picker">Image (JPEG or PNG)</label>
+        <input id="picker" type="file" accept="image/jpeg,image/png" />
+        <p id="status" role="status" data-state="idle">Choose a JPEG or PNG file to start.</p>
+      </div>
+
+      <section id="results" class="panel" aria-label="Normalization results" hidden>
+        <label for="grid">Grid overlay</label>
+        <select id="grid" aria-describedby="grid-note">
+          <option value="0">Off</option>
+          <option value="4">4 x 4</option>
+          <option value="8">8 x 8</option>
+          <option value="16">16 x 16</option>
+        </select>
+        <small id="grid-note">Regional layout only, not detected differences.</small>
+
+        <div class="previews">
+          <figure>
+            <figcaption>Normalized RGB</figcaption>
+            <div class="frame">
+              <canvas id="rgb" width="512" height="512" role="img" aria-label="Normalized RGB output"></canvas>
+              <div class="grid" hidden></div>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>Luminance</figcaption>
+            <div class="frame">
+              <canvas id="luminance" width="512" height="512" role="img" aria-label="Luminance output"></canvas>
+              <div class="grid" hidden></div>
+            </div>
+          </figure>
+        </div>
+
+        <dl>
+          <dt>Decoded size (upright)</dt>
+          <dd id="source-size"></dd>
+          <dt>EXIF orientation tag</dt>
+          <dd id="orientation"></dd>
+          <dt>Output size</dt>
+          <dd id="output-size"></dd>
+          <dt>Decode and read pixels</dt>
+          <dd id="decode-time"></dd>
+          <dt>Engine normalization</dt>
+          <dd id="normalize-time"></dd>
+        </dl>
+        <button id="download" type="button">Download normalized PNG</button>
+      </section>
+    </main>
+
+    <script type="module" src="./normalization-demo.ts"></script>
+  </body>
+</html>

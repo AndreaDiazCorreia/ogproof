@@ -14,6 +14,8 @@ src/
   server/     index API over node:http and node:sqlite
   web/        Vite website: Register and Verify screens
   cli/        evaluation runner used by the evaluation role
+scripts/      build helpers
+demos/        generated standalone demos, committed
 docs/         design documents and MVP diagram
 ```
 
@@ -33,7 +35,8 @@ Dependency rules: `engine` and `registry` import only `contract`, never each oth
 - `npm install` - Install dependencies. `.npmrc` disables install scripts and saves exact versions.
 - `npm run dev` - Website on port 5173, proxies `/api` to port 3000.
 - `npm run dev:server` - Index server on port 3000 with reload.
-- `npm run build` - Build the website into `dist/`.
+- `npm run build` - Build the website into `dist/`, then the standalone demo.
+- `npm run build:demo` - Regenerate the standalone demo in `demos/`.
 - `npm start` - Run the index server.
 - `npm run eval` - Run the evaluation CLI.
 - `npm test` - Run `src/**/*.test.ts` with `node:test`.
@@ -67,6 +70,13 @@ Run `npm run typecheck` and `npm test` before every push.
 - `registry` must keep the tamper tests: flipping one bit of a regional fingerprint, a color descriptor, the global fingerprint or a profile parameter must make verification fail.
 - `engine` tests check determinism: the same image twice gives identical output.
 - Tests do not call public services such as OpenTimestamps calendars.
+
+## Demos
+
+- Implementation pull requests include a minimal runnable demo whenever practical, so the author and reviewers can try the change. Prefer one downloadable HTML file.
+- Demos run the real code and show only real outputs: no fake or preloaded results.
+- State how to launch the demo and what to try, in the pull request and in `README.md`.
+- If a demo is not meaningful (for example a type-only change or an internal refactor), say why in the pull request. Documentation-only changes need none.
 
 ## Dependencies
 

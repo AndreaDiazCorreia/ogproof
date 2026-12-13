@@ -6,7 +6,7 @@ Built for the SHIP BA hackathon, Buenos Aires, December 13, 2026.
 
 ## Current status
 
-The H1.2 shared contract is proposed for review and awaits agreement from both coders. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. There is no working website, image decoder, fingerprinting, comparison, registry, server, or evaluation CLI yet, and the remaining entry points are placeholders. Detection quality has not been measured. The sections below describe the intended product.
+The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. A [normalization demo](#try-the-normalization-demo) decodes images in the browser to exercise it. There is no working product website, production image decoder, fingerprinting, comparison, registry, server, or evaluation CLI yet, and the remaining entry points are placeholders. Detection quality has not been measured. The sections below describe the intended product.
 
 - [Shared TypeScript contract](src/contract/index.ts): types for the six operations.
 - [Contract specification](docs/contract.md): processing, comparison, validation, exact signed bytes, timestamp states and transport.
@@ -18,6 +18,20 @@ Deviations from the design documents:
 
 - The product is web only. The website's Register screen replaces the mobile app described in the proposal; there is no mobile app or automatic gallery registration.
 - The grid is configurable (4 x 4, 8 x 8 or 16 x 16, baseline 8 x 8) instead of fixed at 64 regions, following Jota's explicit decision.
+
+## Try the normalization demo
+
+Download [demos/h1-3-normalization.html](demos/h1-3-normalization.html) (on GitHub, "Download raw file") and open it in a current browser. It needs no Node or server, and the image never leaves the browser.
+
+1. Choose a portrait photo (JPEG). The reported size is upright, and both previews show it the right way up, stretched to 512 x 512.
+2. Choose a PNG with transparency. Transparent areas turn white.
+3. Change the grid overlay between 4, 8 and 16. It only illustrates the regional layout; nothing is compared.
+4. Download the normalized PNG and confirm it is 512 x 512.
+5. Rename a text file to `.jpg` and choose it. An "Unsupported format" error replaces the results.
+
+To run it from source, use `npm run dev` and open http://localhost:5173/normalization-demo.html. `npm run build:demo` (also part of `npm run build`) regenerates the committed file.
+
+The demo relies on the browser's decoder and canvas for orientation, color conversion and alpha, so results are not certified to match across browsers or with another decoder.
 
 ## What it includes
 
@@ -84,7 +98,8 @@ npm run dev:server   # index server on port 3000
 
 | Script | Purpose |
 | --- | --- |
-| `npm run build` | Build the website into `dist/` |
+| `npm run build` | Build the website into `dist/`, then the standalone demo |
+| `npm run build:demo` | Regenerate the standalone demo in `demos/` |
 | `npm start` | Run the index server |
 | `npm run eval` | Run the evaluation CLI over a folder of photos |
 | `npm test` | Run `src/**/*.test.ts` with `node:test` |
@@ -102,6 +117,8 @@ src/
   server/     index API over node:http and node:sqlite          coder 2
   web/        Register screen (coder 1), Verify screen (coder 2)
   cli/        evaluation runner                                 coder 1
+scripts/      build helpers
+demos/        generated standalone demos, committed
 ```
 
 Dependency rules:
