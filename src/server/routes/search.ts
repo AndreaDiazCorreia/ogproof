@@ -69,12 +69,14 @@ function readInteger(params: URLSearchParams, name: string, min: number, max: nu
   return value;
 }
 
-function hamming(a: string, b: string): number {
-  let diff = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
-  let count = 0;
-  while (diff > 0n) {
-    count += Number(diff & 1n);
-    diff >>= 1n;
-  }
-  return count;
+/**
+ * Bits that differ between two 64-bit hashes in hex. The same as the engine's
+ * hammingDistance, repeated because the server never imports the engine; both
+ * are tested against the same vectors.
+ */
+export function hamming(a: string, b: string): number {
+  let bits = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
+  let distance = 0;
+  for (; bits > 0n; bits &= bits - 1n) distance++;
+  return distance;
 }

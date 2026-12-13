@@ -4,6 +4,7 @@ import { hexToBytes } from "@noble/hashes/utils.js";
 import { decodeBase64Url, inspectOtsProof } from "#registry";
 import { get, manifestWith, post, searchPath, startServer, stop } from "../server.fixture.ts";
 import type { Harness } from "../server.fixture.ts";
+import { hamming } from "./search.ts";
 
 describe("GET /search", () => {
   let harness: Harness;
@@ -75,5 +76,20 @@ describe("GET /search", () => {
 
   it("answers unknown routes with 404", async () => {
     assert.equal((await get(harness.base, "/nope")).status, 404);
+  });
+});
+
+// The same vectors as src/engine/dhash.test.ts: the server may not import the engine.
+const VECTORS = [
+  ["0000000000000000", "0000000000000000", 0],
+  ["0000000000000000", "ffffffffffffffff", 64],
+  ["8000000000000000", "0000000000000001", 2],
+  ["0f0f0f0f0f0f0f0f", "f0f0f0f0f0f0f0f0", 64],
+  ["123456789abcdef0", "123456789abcdef1", 1],
+] as const;
+
+describe("hamming", () => {
+  it("agrees with the engine's distance on shared vectors", () => {
+    for (const [a, b, expected] of VECTORS) assert.equal(hamming(a, b), expected, `${a} ${b}`);
   });
 });

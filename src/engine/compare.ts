@@ -14,6 +14,7 @@ import type {
   VisualStatus,
 } from "#contract";
 import { validateFingerprintSet, validatePolicy } from "./validate.ts";
+import { hammingDistance } from "./dhash.ts";
 
 export interface VisualComparisonInput {
   readonly query: FingerprintSet;
@@ -251,13 +252,6 @@ function compareRegion(
     structureReliable,
     exceeds,
   };
-}
-
-function hammingDistance(a: Hash64Hex, b: Hash64Hex): number {
-  let bits = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
-  let distance = 0;
-  for (; bits > 0n; bits &= bits - 1n) distance++;
-  return distance;
 }
 
 const maxChannelDistance = (a: RgbTuple, b: RgbTuple) =>

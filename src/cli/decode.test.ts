@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { crc32 } from "node:zlib";
-import { createProfile, fingerprintImage } from "#engine";
+import { createProfile, fingerprintImage, hammingDistance } from "#engine";
 import { decodeImageBytes } from "./decode.ts";
-import { hamming } from "./evaluate.ts";
 import { encodeJpeg, encodePng, texture } from "./smoke.ts";
 import type { Paint } from "./smoke.ts";
 
@@ -83,9 +82,9 @@ test("applies JPEG and PNG EXIF orientation exactly once", async () => {
   for (const bytes of [jpeg, png]) {
     const { image } = await decode(bytes);
     assert.deepEqual([image.width, image.height, image.orientation, image.orientationApplied], [384, 512, 6, false]);
-    assert.ok(hamming(await globalHash(bytes), upright) <= 2);
+    assert.ok(hammingDistance(await globalHash(bytes), upright) <= 2);
   }
-  assert.ok(hamming(await globalHash(encodePng(stored, 384, 512)), upright) > 10);
+  assert.ok(hammingDistance(await globalHash(encodePng(stored, 384, 512)), upright) > 10);
 });
 
 test("rejects color metadata it cannot honor", async () => {
