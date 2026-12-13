@@ -2,7 +2,8 @@
 
 Platform-independent implementation of the "Decode and normalize" steps 2–5 in
 [the contract](contract.md). The engine does not implement step 1 (validating and
-decoding encoded bytes), and `computeFingerprint` does not exist yet.
+decoding encoded bytes); the [browser decoder](fingerprints.md#browser-decoder)
+does.
 
 ## Demo
 
@@ -11,13 +12,13 @@ chosen JPEG or PNG and opens directly from disk. The
 [README](../README.md#try-the-normalization-demo) has the manual test steps and
 launch commands. Its source is `src/web/normalization-demo.ts`.
 
-The demo decodes with `createImageBitmap` (`imageOrientation: "from-image"`) and
-reads pixels from an sRGB canvas, so it passes `orientationApplied: true`. The
-EXIF tag it shows is read with `exifr` for information only. Canvas storage is
-premultiplied, so colors of partially transparent pixels can lose precision, and
-color conversion and EXIF handling are up to each browser. It demonstrates the
-engine; it is not the product's decoder adapter and certifies nothing across
-browsers.
+The demo decodes through `src/web/image-decoder.ts`, which uses
+`createImageBitmap` (`imageOrientation: "from-image"`) and reads pixels from an
+sRGB canvas, so it passes `orientationApplied: true`. The EXIF tag it shows is
+read with `exifr` for information only. Canvas storage is premultiplied, so
+colors of partially transparent pixels can lose precision, and color conversion
+and EXIF handling are up to each browser. It demonstrates the engine and
+certifies nothing across browsers.
 
 ## Usage
 
@@ -78,7 +79,7 @@ Arbitrarily larger limits would not, so any increase of the constants in
 
 ## Not verified
 
-Automated tests use synthetic RGBA fixtures; the demo's browser decoding has no
-automated test. The production browser and CLI adapters, color conversion checks,
-a test set of real image files, equivalence between decoders, and speed across
-browsers and devices remain integration work.
+Automated tests use synthetic RGBA fixtures; successful browser decoding has no
+automated test. The CLI adapter, color conversion checks, a test set of real
+image files, equivalence between decoders, and speed across browsers and devices
+remain integration work.

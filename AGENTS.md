@@ -35,8 +35,8 @@ Dependency rules: `engine` and `registry` import only `contract`, never each oth
 - `npm install` - Install dependencies. `.npmrc` disables install scripts and saves exact versions.
 - `npm run dev` - Website on port 5173, proxies `/api` to port 3000.
 - `npm run dev:server` - Index server on port 3000 with reload.
-- `npm run build` - Build the website into `dist/`, then the standalone demo.
-- `npm run build:demo` - Regenerate the standalone demo in `demos/`.
+- `npm run build` - Build the website into `dist/`, then the standalone demos.
+- `npm run build:demo` - Regenerate the standalone demos in `demos/`.
 - `npm start` - Run the index server.
 - `npm run eval` - Run the evaluation CLI.
 - `npm test` - Run `src/**/*.test.ts` with `node:test`.

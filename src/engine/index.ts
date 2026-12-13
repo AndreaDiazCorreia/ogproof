@@ -7,4 +7,7 @@ export type {
   NormalizedImage,
   NormalizeImageInput,
 } from "./normalize.ts";
-export { validateProfile } from "./profile.ts";
+export { createProfile, validateProfile } from "./profile.ts";
+export { dHash64 } from "./dhash.ts";
+export { fingerprintImage, fingerprintNormalizedImage } from "./fingerprint.ts";
+export type { FingerprintNormalizedImageInput } from "./fingerprint.ts";

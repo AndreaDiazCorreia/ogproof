@@ -6,11 +6,12 @@ Built for the SHIP BA hackathon, Buenos Aires, December 13, 2026.
 
 ## Current status
 
-The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. A [normalization demo](#try-the-normalization-demo) decodes images in the browser to exercise it. There is no working product website, production image decoder, fingerprinting, comparison, registry, server, or evaluation CLI yet, and the remaining entry points are placeholders. Detection quality has not been measured. The sections below describe the intended product.
+The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG and PNG are implemented. A [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. There is no working product website, comparison, registry, server, or evaluation CLI yet, and the remaining entry points are placeholders. Detection quality has not been measured. The sections below describe the intended product.
 
 - [Shared TypeScript contract](src/contract/index.ts): types for the six operations.
 - [Contract specification](docs/contract.md): processing, comparison, validation, exact signed bytes, timestamp states and transport.
 - [Image normalization](docs/normalization.md): usage and decoder integration.
+- [Fingerprints](docs/fingerprints.md): engine functions, browser decoder and its limits.
 
 The [unified proposal](docs/01-ogproof-unified-proposal.md) is the product reference. The contract adds proposed interoperability detail to it.
 
@@ -18,6 +19,20 @@ Deviations from the design documents:
 
 - The product is web only. The website's Register screen replaces the mobile app described in the proposal; there is no mobile app or automatic gallery registration.
 - The grid is configurable (4 x 4, 8 x 8 or 16 x 16, baseline 8 x 8) instead of fixed at 64 regions, following Jota's explicit decision.
+
+## Try the fingerprint demo
+
+Download [demos/h1-4-fingerprints.html](demos/h1-4-fingerprints.html) (on GitHub, "Download raw file") and open it in a current browser. It needs no Node or server, and the image never leaves the browser.
+
+1. Choose a JPEG or PNG photo. The normalized preview, global hash and 64 tile descriptors appear.
+2. Change the grid to 4 x 4 or 16 x 16. The descriptors are recomputed (16 or 256 tiles) and the global hash stays the same.
+3. Click a region of the preview, or a row of the table, to see that tile's pixels, structure hash, mean, standard deviation and luminance variance.
+4. Download the fingerprint JSON. It is a `FingerprintSet` with the profile, global hash and tiles.
+5. Rename a text file to `.jpg` and choose it. An "Unsupported format" error replaces the results.
+
+To run it from source, use `npm run dev` and open http://localhost:5173/fingerprint-demo.html.
+
+Hashes alone do not prove ownership: anyone with a copy of the image can compute them. Nothing here is signed, timestamped or compared, and values are not guaranteed to match across browsers.
 
 ## Try the normalization demo
 
@@ -29,7 +44,7 @@ Download [demos/h1-3-normalization.html](demos/h1-3-normalization.html) (on GitH
 4. Download the normalized PNG and confirm it is 512 x 512.
 5. Rename a text file to `.jpg` and choose it. An "Unsupported format" error replaces the results.
 
-To run it from source, use `npm run dev` and open http://localhost:5173/normalization-demo.html. `npm run build:demo` (also part of `npm run build`) regenerates the committed file.
+To run it from source, use `npm run dev` and open http://localhost:5173/normalization-demo.html. `npm run build:demo` (also part of `npm run build`) regenerates the committed demo files.
 
 The demo relies on the browser's decoder and canvas for orientation, color conversion and alpha, so results are not certified to match across browsers or with another decoder.
 
@@ -98,8 +113,8 @@ npm run dev:server   # index server on port 3000
 
 | Script | Purpose |
 | --- | --- |
-| `npm run build` | Build the website into `dist/`, then the standalone demo |
-| `npm run build:demo` | Regenerate the standalone demo in `demos/` |
+| `npm run build` | Build the website into `dist/`, then the standalone demos |
+| `npm run build:demo` | Regenerate the standalone demos in `demos/` |
 | `npm start` | Run the index server |
 | `npm run eval` | Run the evaluation CLI over a folder of photos |
 | `npm test` | Run `src/**/*.test.ts` with `node:test` |
