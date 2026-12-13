@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ogproof - check a photo</title>
+    <title>ogproof - register a photo</title>
     <style>
       :root {
         color-scheme: dark;
@@ -275,13 +275,13 @@
         <p class="tagline">See which parts of a photo differ from its registered reference, with a signed record anyone can verify.</p>
         <!-- Only the way to the other screen is offered; the heading names this one. -->
         <nav aria-label="Screens">
-          <button id="tab-register" type="button">Register a photo</button>
-          <button id="tab-verify" type="button" hidden>Check a photo</button>
+          <button id="tab-register" type="button" hidden>Register a photo</button>
+          <button id="tab-verify" type="button">Check a photo</button>
         </nav>
       </header>
 
       <main>
-        <section id="screen-verify" aria-labelledby="verify-title">
+        <section id="screen-verify" aria-labelledby="verify-title" hidden>
           <div class="screen-head">
             <div class="hero-art" aria-hidden="true">
               <svg viewBox="0 0 520 330" preserveAspectRatio="xMidYMid meet">
@@ -472,7 +472,7 @@
           </div>
         </section>
 
-        <section id="screen-register" aria-labelledby="register-title" hidden>
+        <section id="screen-register" aria-labelledby="register-title">
           <div class="screen-head">
             <div class="hero-art" aria-hidden="true">
               <svg viewBox="0 0 520 330" preserveAspectRatio="xMidYMid meet">

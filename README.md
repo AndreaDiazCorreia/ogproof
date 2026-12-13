@@ -36,7 +36,7 @@ Open https://ogproof-index.fly.dev in a current desktop or mobile browser. Only 
 
 ### Layout
 
-The app opens on **Check a photo**. The header holds one button, to the other screen: **Register a photo**, or back to **Check a photo**. Both screens use the same workspace: a large photo stage that has its final size from the start, with the controls in a rail to its right, or below it on a narrow screen. A photo can be chosen with the button on the stage or dropped onto it. The preview is drawn from memory on the device.
+The app opens on **Register a photo**. The header holds one button, to the other screen: **Check a photo**, or back to **Register a photo**. Both screens use the same workspace: a large photo stage that has its final size from the start, with the controls in a rail to its right, or below it on a narrow screen. A photo can be chosen with the button on the stage or dropped onto it. The preview is drawn from memory on the device.
 
 ### Register
 
@@ -171,7 +171,7 @@ Each file in `demos/` is a self-contained HTML page that runs the real code with
 | [h1-4-fingerprints.html](demos/h1-4-fingerprints.html) | Global hash and per-region descriptors for any grid size, exportable as JSON ([docs](docs/fingerprints.md)) |
 | [h1-3-normalization.html](demos/h1-3-normalization.html) | Orientation, alpha handling and normalization to 512 x 512 ([docs](docs/normalization.md)) |
 
-To test the app demo, open it, choose **Register a photo**, register a photo and download its bundle, then choose **Check a photo** and import that bundle. The standalone file has no server, so it starts on bundle import and cannot search. Compare the same photo, which shows no overlay controls, then an edited copy; try each view, shading strength, hold-to-hide, unassessable structure and region selection. Changing a tile value in the bundle must cause rejection and clear the previous result. The original photo is not needed for verification.
+To test the app demo, open it, register a photo on **Register a photo** and download its bundle, then choose **Check a photo** and import that bundle. The standalone file has no server, so it starts on bundle import and cannot search. Compare the same photo, which shows no overlay controls, then an edited copy; try each view, shading strength, hold-to-hide, unassessable structure and region selection. Changing a tile value in the bundle must cause rejection and clear the previous result. The original photo is not needed for verification.
 
 The demo photo set in [demos/photos/](demos/photos/) has all metadata removed. `original1.jpg` is the reference, `ia1.png` an AI-edited copy, and the `-compressed` files recompressed variants. `original1.jpg.ots` is an OpenTimestamps proof of the reference file.
 
