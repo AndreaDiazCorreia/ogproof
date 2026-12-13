@@ -1,9 +1,10 @@
 // Publish and search, through the real client with an injected fetch.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ComparisonPolicy, FingerprintSet, Manifest } from "#contract";
+import type { FingerprintSet, Manifest } from "#contract";
 import type { DecodedImage } from "#engine";
 import { createManifest, supportedProfile } from "#registry";
+import { LEGACY_POLICY, signLegacyManifest } from "../registry/legacy-manifest.fixture.ts";
 import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
 import { createIndexClient } from "./index-client.ts";
 import { describePublication, describeSearch, OFFLINE_NOTE } from "./index-view.ts";
@@ -213,9 +214,9 @@ test("an earlier request still in flight does not block the new photo", async ()
   assert.equal(last().receipt?.registrationId, newId);
 });
 
-async function manifestFor(set: FingerprintSet, policy: ComparisonPolicy = APP_POLICY) {
+async function manifestFor(set: FingerprintSet) {
   const key = await loadDeviceKey(undefined);
-  const result = await createManifest({ fingerprints: set, policy, signer: key.signer });
+  const result = await createManifest({ fingerprints: set, signer: key.signer });
   assert.ok(result.ok);
   return result.value;
 }
@@ -267,7 +268,8 @@ test("lists only candidates that pass local checks, with distances computed here
   const nearer = await manifestFor(fingerprints(1));
   const far = await manifestFor(fingerprints(17));
   const tampered = { ...near, tiles: [{ ...near.tiles[0]!, meanRgb: [9, 0, 0] }, ...near.tiles.slice(1)] };
-  const permissive = await manifestFor(fingerprints(0), { ...APP_POLICY, globalMaxHamming: 64 });
+  const unsigned = await manifestFor(fingerprints(0));
+  const injected = { ...unsigned, payload: { ...unsigned.payload, policy: LEGACY_POLICY } };
   const { flow, urls, query, results, ids } = searcher(
     found(
       [
@@ -275,7 +277,7 @@ test("lists only candidates that pass local checks, with distances computed here
         record(nearer, 64),
         record(far, 0),
         record(tampered),
-        record(permissive),
+        record(injected),
         record(near, 2),
         record(nearer, -1),
         record(nearer, 1, { integrity: "valid" }),
@@ -304,13 +306,13 @@ test("lists only candidates that pass local checks, with distances computed here
 });
 
 test("a manifest signing a global limit of 12 is eligible up to the search cutoff of 16", async () => {
-  // The current signed policy keeps its global limit separate from index search.
+  // The applied policy keeps its global limit separate from index search.
   assert.deepEqual(
     [APP_POLICY.globalMaxHamming, APP_POLICY.structureMaxHamming, APP_POLICY.meanColorMaxDelta],
     [12, 20, 4],
   );
   assert.deepEqual([APP_POLICY.version, APP_POLICY.stdColorMaxDelta, APP_POLICY.flatVarianceThreshold], [2, 4, 25]);
-  const edge = await manifestFor(fingerprints(16, 13));
+  const edge = await signLegacyManifest(fingerprints(16, 13), (await loadDeviceKey(undefined)).signer);
   const beyond = await manifestFor(fingerprints(17));
   const { flow, query, results, ids } = searcher(found([record(edge, 0), record(beyond, 0)]));
   await flow.selectPhoto(photo(0));

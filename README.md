@@ -22,7 +22,7 @@ Built for the SHIP BA hackathon, Buenos Aires, December 13, 2026. Detection thre
 
 1. The image is oriented, normalized to 512 x 512 and split into a square grid (8 x 8 by default).
 2. A global 64-bit dHash is computed for search, plus a structure hash and a color descriptor per region.
-3. The region descriptors form a SHA-256 Merkle tree with domain-separated leaves and nodes. ML-DSA-44 signs the whole payload, not only the root: format, processing profile, comparison policy, global hash, Merkle root, signature algorithm, public key and the optional claimed time. The private key stays in the browser.
+3. The region descriptors form a SHA-256 Merkle tree with domain-separated leaves and nodes. ML-DSA-44 signs the whole payload, not only the root: format, processing profile, global hash, Merkle root, signature algorithm, public key and the optional claimed time. The comparison thresholds are not signed; whoever verifies applies their own. The private key stays in the browser.
 4. The manifest is sent to the index server, which validates it, stores it and anchors its registration ID in Bitcoin with OpenTimestamps. The proof is kept outside the signed bytes.
 5. To verify, a copy is fingerprinted the same way and candidates are fetched by global hash distance. The browser checks each candidate's Merkle root, signature and ID, then compares the regions one by one.
 
@@ -51,7 +51,7 @@ The app opens on **Check**; **Register** is the second tab.
 
 How the website treats the server:
 
-- **Every candidate is verified locally** against the app's profile and policy, and its distance is recomputed. Tampered, unsupported, repeated or out-of-range records are left out and counted. A valid candidate is not necessarily the right reference, so the page never selects one automatically.
+- **Every candidate is verified locally** against the app's supported profile, and its distance is recomputed. Tampered, unsupported, repeated or out-of-range records are left out and counted. A valid candidate is not necessarily the right reference, so the page never selects one automatically.
 - **"No match found"** means the server returned nothing usable within the cutoff. A failed request is reported as a failure, not as no match.
 - **Timestamps** are checked on the device. Selecting a candidate or importing a bundle opens its **Reference record**: signature, signing key fingerprint, device-declared time and timestamp state. A proof is shown as confirmed only after the page fetches the Bitcoin block header it names from mempool.space, checks the header's hash and proof of work, and matches its merkle root. mempool.space is trusted for which block is on the main chain at that height. Otherwise it is pending, not checked or rejected. The state the server reports at publication stays labelled as the server's claim.
 - **Requests** go only to `/api` on the page's own origin, time out after 20 seconds and are limited to 2 MB, plus block header requests to mempool.space that carry only a block height or hash. There is no offline publication queue.
@@ -73,17 +73,18 @@ The photo takes priority after comparison: setup collapses, and one verdict with
 
 - Marked regions have a thin outline and a shade that is stronger for larger values, scaled by the square root of the fraction of full scale. The scale is fixed across photos. It is not a probability or an object outline. Unmarked does not mean unchanged.
 - **Hold to hide** (pointer, Space or Enter) shows the bare photo. **View options** holds the shading strength (35% at first; outlines do not fade) and **Show overlay**.
-- Selecting a region by click, or arrow keys and Enter, opens the inspector beside the photo, or below it on a narrow screen, with what differs there. **Measurements** holds the bit and color values and signed thresholds. **Close** or Escape closes it and returns to the region.
-- **Result details** contains the structure and color counts with their denominators and overlap, caveats, global distance, search cutoff and global fingerprint agreement: `(64 - distance) / 64`, the share of matching hash bits, not the share of the image unchanged.
+- Selecting a region by click, or arrow keys and Enter, opens the inspector beside the photo, or below it on a narrow screen, with what differs there. **Measurements** holds the bit and color values and the applied thresholds. **Close** or Escape closes it and returns to the region.
+- **Result details** contains the structure and color counts with their denominators and overlap, caveats, global distance, search cutoff and global fingerprint agreement: `(64 - distance) / 64`, the share of matching hash bits, not the share of the image unchanged. It also names the applied comparison policy, its version and its region thresholds.
 
 Result wording follows the design: "No match found", never "not registered"; "Differences detected relative to the reference", never "altered". ogproof does not infer AI use, identity, authorship or capture time.
 
 ## Keys, bundles and limits
 
 - **Key.** A 32-byte ML-DSA-44 seed is generated in the browser and stored unencrypted in IndexedDB. It is never exported or included in a bundle. Clearing site data deletes it permanently, and the browser may evict it. If storage is unavailable, a clearly labelled session-only key is used. The served pages carry a Content Security Policy that only allows same-origin scripts.
-- **Bundle.** Compact `ManifestBundle` JSON. Import rejects duplicate keys, files over 256 kB, bare fingerprint files and any manifest whose profile or policy differs from the one built into the app.
+- **Bundle.** Compact `ManifestBundle` JSON. Import rejects duplicate keys, files over 256 kB, bare fingerprint files and any manifest whose profile differs from the one built into the app.
 - **Search cutoff.** Index search accepts a global distance of at most 16, set once in `src/web/app-config.ts`. The browser sends it to the server and enforces it again on the distance it computes itself. It is experimental and uncalibrated, and it is not signed, so changing it does not require registering references again.
-- **Policy.** Version 2, the [demo calibration](docs/h3-1-calibration.md): a region differs above structure distance 20 or above mean or standard deviation color delta 4; flat variance 25. It is the only supported policy, so version 1 bundles and index records are rejected and their photos must be registered again. The signed policy also contains `globalMaxHamming: 12`. It stays because manifests sign it and must match the app's policy exactly, but it does not control index search. This deviates from [docs/contract.md](docs/contract.md), where `maxDistance` is normally that signed value and a larger distance is not eligible. The evaluation CLI and the comparison demo still apply their own policy's `globalMaxHamming`.
+- **Policy.** The app applies version 2, the [demo calibration](docs/h3-1-calibration.md): a region differs above structure distance 20 or above mean or standard deviation color delta 4; flat variance 25. It is local configuration in `src/web/app-config.ts`, not part of a registration. A change to its values takes a new version number and build, not new registrations, so the same reference and copy can then get a different result. Manifests registered earlier also contain a signed policy: their bytes and IDs still verify, and that policy is checked for shape and never applied. The app policy's `globalMaxHamming: 12` does not control index search, while the evaluation CLI and the comparison demo apply their own policy's value.
+- **What needs a new registration.** A different processing profile or fingerprint algorithm produces different fingerprints, so photos must be registered again. A change to how fingerprints are interpreted, such as thresholds or the search cutoff, does not.
 - **Matching is perceptual.** It tolerates resizing and recompression and can miss fine details. The first profile assumes the same framing: crop, perspective, rotation and mirroring are out of scope.
 - **Signatures.** A valid signature only shows that the manifest is unchanged since the holder of that key signed it. The key does not identify a person.
 - **Privacy.** Fingerprints are compact but not visually private: regional color descriptors allow a coarse sketch of the photo, and one public key links every registration made from the same browser.
@@ -199,7 +200,7 @@ A single package avoids workspaces: Node does not strip types from files under `
 | `verifyManifest` | Validate a reference and separately assess time evidence |
 | `compareFingerprints` | Calculate visual differences per region |
 
-The grid is part of the signed processing profile: 4 x 4 (16 regions), 8 x 8 (64, the baseline) or 16 x 16 (256). Each structure hash is 64 bits at every size. Registration and verification must use the same profile and policy; a different grid is rejected, not converted.
+The grid is part of the signed processing profile: 4 x 4 (16 regions), 8 x 8 (64, the baseline) or 16 x 16 (256). Each structure hash is 64 bits at every size. Registration and verification must use the same profile; a different grid is rejected, not converted.
 
 ## Documentation
 
@@ -220,6 +221,7 @@ The grid is part of the signed processing profile: 4 x 4 (16 regions), 8 x 8 (64
 
 - The product is web only. The website replaces the mobile app described in the proposal; there is no automatic gallery registration.
 - The grid is configurable (4 x 4, 8 x 8 or 16 x 16) instead of fixed at 64 regions.
+- The comparison policy is not signed. [docs/contract.md](docs/contract.md) signs it in the manifest, requires verification and comparison to match it, and takes the search `maxDistance` from it. Here new manifests contain no policy, `createManifest` and `VerificationContext` take none, comparison results carry the policy that was applied, and search has its own cutoff. `SignedPayload.policy` is optional under the same `ogproof/v1` format and signature prefix, so earlier manifests verify unchanged. [docs/contract.md](docs/contract.md) and [docs/server.md](docs/server.md) still describe the signed policy. Builds from before this change require it and reject new manifests, so the website and index server must be updated together.
 - With an imported bundle, the global threshold does not gate the regional comparison, because the reference was chosen explicitly. Search, `compareFingerprints` and the evaluation CLI still apply it.
 - The demo photo set is committed in `demos/photos/` instead of living only in the shared folder.
 - The website reports an exact fingerprint match as such. The comparison status defined in the contract, which the evaluation CLI reports, stays inconclusive for flat regions.

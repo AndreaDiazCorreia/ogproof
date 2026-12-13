@@ -1,4 +1,4 @@
-// The only configuration this app signs or accepts. Imported bundles cannot change it.
+// The app's local configuration. Imported bundles and index records cannot change it.
 import type { ComparisonPolicy, ProcessingProfile, VerificationContext } from "#contract";
 import { supportedProfile } from "#registry";
 
@@ -14,10 +14,10 @@ export const SEARCH_MAX_HAMMING = 16;
 /**
  * Demo calibration, version 2: the regional thresholds were chosen on a small
  * four-photo calibration set with no held-out data (docs/h3-1-calibration.md).
- * They are not a general accuracy claim. Only this policy is supported, so
- * version 1 references must be registered again. globalMaxHamming stays because
- * manifests sign it and must equal this policy. It does not control index
- * search; SEARCH_MAX_HAMMING does.
+ * They are not a general accuracy claim. The policy is applied on this device
+ * to every verified reference and is not signed, so changing it needs no new
+ * registration; give changed values a new version. globalMaxHamming does not
+ * control index search; SEARCH_MAX_HAMMING does.
  */
 export const APP_POLICY: ComparisonPolicy = {
   id: "ogproof-comparison",
@@ -32,5 +32,4 @@ export const APP_POLICY: ComparisonPolicy = {
 
 export const APP_CONTEXT: VerificationContext = {
   supportedProfile: APP_PROFILE,
-  supportedPolicy: APP_POLICY,
 };

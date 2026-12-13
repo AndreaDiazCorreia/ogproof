@@ -577,6 +577,7 @@
 			ok: true,
 			value: {
 				eligibility: "outside_threshold",
+				policy,
 				globalDistance,
 				visual: null
 			}
@@ -586,6 +587,7 @@
 			ok: true,
 			value: {
 				eligibility: "within_threshold",
+				policy,
 				globalDistance,
 				visual: {
 					status: aggregate(regions),
@@ -607,7 +609,7 @@
 			value: {
 				query: query.value,
 				reference: reference.value,
-				policy: policy.value,
+				policy: { ...policy.value },
 				globalDistance: hammingDistance(query.value.globalHash, reference.value.globalHash)
 			}
 		};

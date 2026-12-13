@@ -9,8 +9,9 @@ import { connect, type AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, concatBytes, hexToBytes } from "@noble/hashes/utils.js";
-import type { ComparisonPolicy, GridSize, Manifest, TileDescriptor } from "#contract";
+import type { GridSize, Manifest, TileDescriptor } from "#contract";
 import {
+  canonicalize,
   createLocalSigner,
   createManifest,
   decodeBase64Url,
@@ -19,6 +20,7 @@ import {
   supportedProfile,
   upgradeOtsProof,
 } from "#registry";
+import { LEGACY_POLICY, signLegacyManifest } from "../registry/legacy-manifest.fixture.ts";
 import {
   createRequestListener,
   retryMissingTimestamps,
@@ -31,16 +33,6 @@ import {
 import { RateLimiter } from "./rate-limit.ts";
 import { ManifestStore } from "./store.ts";
 
-const POLICY: ComparisonPolicy = {
-  id: "ogproof-comparison",
-  version: 1,
-  decisionRule: "structure-or-color-v1",
-  globalMaxHamming: 12,
-  structureMaxHamming: 10,
-  meanColorMaxDelta: 18,
-  stdColorMaxDelta: 12,
-  flatVarianceThreshold: 25,
-};
 const SIGNER = createLocalSigner(new Uint8Array(32).fill(3));
 const CALENDAR = "https://calendar.example";
 
@@ -68,7 +60,6 @@ async function manifestWith(globalHash: string, size: GridSize = 8, seed = 0): P
   }));
   const result = await createManifest({
     fingerprints: { profile: supportedProfile(size), globalHash, tiles },
-    policy: POLICY,
     signer: SIGNER,
   });
   if (!result.ok) throw new Error(result.error.message);
@@ -278,6 +269,52 @@ describe("GET /search", () => {
 
   it("answers unknown routes with 404", async () => {
     assert.equal((await get(harness.base, "/nope")).status, 404);
+  });
+});
+
+describe("records with and without a signed policy", () => {
+  it("indexes and returns both unchanged", async () => {
+    const harness = await startServer();
+    try {
+      const current = await manifestWith("0000000000000000");
+      const older = await signLegacyManifest(
+        { profile: current.payload.profile, globalHash: "0000000000000001", tiles: current.tiles },
+        SIGNER,
+      );
+      for (const manifest of [current, older]) {
+        assert.equal((await post(harness.base, JSON.stringify(manifest))).status, 201);
+        assert.equal((await post(harness.base, JSON.stringify(manifest))).json.value.disposition, "already_exists");
+      }
+      const { json } = await get(harness.base, searchPath());
+      assert.deepEqual(
+        json.value.candidates.map((c: any) => canonicalize(c.manifest)),
+        [canonicalize(current), canonicalize(older)],
+      );
+    } finally {
+      await stop(harness);
+    }
+  });
+
+  it("rejects a policy added to or changed in a signed payload", async () => {
+    const harness = await startServer();
+    try {
+      const current = await manifestWith("0000000000000003");
+      const older = await signLegacyManifest(
+        { profile: current.payload.profile, globalHash: "0000000000000003", tiles: current.tiles },
+        SIGNER,
+      );
+      for (const [manifest, policy] of [
+        [current, LEGACY_POLICY],
+        [older, { ...LEGACY_POLICY, structureMaxHamming: 11 }],
+      ] as const) {
+        const tampered = { ...manifest, payload: { ...manifest.payload, policy } };
+        const { status, json } = await post(harness.base, JSON.stringify(tampered));
+        assert.equal(status, 400);
+        assert.equal(json.error.code, "invalid_signature");
+      }
+    } finally {
+      await stop(harness);
+    }
   });
 });
 

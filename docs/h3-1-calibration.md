@@ -1,6 +1,6 @@
 # H3.1: demo calibration
 
-The app signs and accepts comparison policy **version 2**. It was chosen on a small calibration set for this demo. It is not a general accuracy claim or a certification.
+The app applies comparison policy **version 2**. It was chosen on a small calibration set for this demo. It is not a general accuracy claim or a certification.
 
 | Setting | Version 1 | Version 2 |
 | --- | --- | --- |
@@ -8,12 +8,12 @@ The app signs and accepts comparison policy **version 2**. It was chosen on a sm
 | Region mean color delta, differs above | 12 | **4** |
 | Region standard deviation color delta, differs above | 12 | **4** |
 | Flat variance (structure unassessed at or below) | 25 | 25 |
-| Signed `globalMaxHamming` | 12 | 12 |
-| Index search cutoff, not signed | 16 | 16 |
+| Policy `globalMaxHamming` | 12 | 12 |
+| Index search cutoff, separate from the policy | 16 | 16 |
 
-The profile is unchanged: grid 8 x 8, 64 regions. Engine, contract, schema and algorithms are unchanged.
+The profile and fingerprint algorithms are unchanged: grid 8 x 8, 64 regions.
 
-**Version 1 bundles and index records are not supported.** The app rejects them as an unsupported policy. Register the reference photos again; there is no migration.
+**No new registration is needed.** The policy is the verifier's configuration, not part of a manifest. References registered under version 1, whose manifests contain that signed policy, still verify unchanged and are compared under version 2.
 
 ## Data
 
@@ -55,7 +55,7 @@ Held-out evaluation with separate photos (H3.2), real WhatsApp copies, unrelated
 
 ## Reproduce
 
-[h3-1-eval-policy.json](h3-1-eval-policy.json) is the app policy with one difference: `globalMaxHamming` is **16** instead of the signed 12, because the CLI uses that field as its search cutoff and the app searches up to 16 independently.
+[h3-1-eval-policy.json](h3-1-eval-policy.json) is the app policy with one difference: `globalMaxHamming` is **16** instead of 12, because the CLI uses that field as its search cutoff and the app searches up to 16 independently.
 
 Extract the calibration archive outside the repository. It holds `dataset.json` with image paths relative to itself (`originals/`, `variants/`). Then, from the repository root:
 
@@ -73,4 +73,4 @@ The report records the hashes of the policy and of every image. The measurements
 
 ## Try it in the website
 
-Open [demos/h2-3-register.html](../demos/h2-3-register.html), register an original and download its bundle. On **Check**, import that bundle and choose a copy. A version 1 bundle is rejected on import.
+Open [demos/h2-3-register.html](../demos/h2-3-register.html), register an original and download its bundle. On **Check**, import that bundle and choose a copy. A bundle registered under version 1 imports too and is compared under version 2.

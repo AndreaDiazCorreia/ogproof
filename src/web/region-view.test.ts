@@ -129,7 +129,7 @@ test("a region is described from its threshold crossings, never its magnitudes",
   });
 });
 
-test("details report the underlying values against the signed thresholds", () => {
+test("details report the underlying values against the applied thresholds", () => {
   const values = new Map(describeRegion(inspection.regions[0], inspection));
   assert.equal(values.get("Largest mean RGB channel delta"), "13 of 255, above the threshold of 4");
   assert.equal(values.get("Largest standard deviation RGB delta"), "0 of 255, not above the threshold of 4");
@@ -208,11 +208,19 @@ test("global agreement is matching bits, shown with the raw distance and cutoff"
     near.get("Global fingerprint agreement"),
     "98.4% (matching bits, not percentage of image unchanged)",
   );
-  // The engine flag follows the signed policy (12); the screen follows the search cutoff (16).
+  // The engine flag follows the applied policy (12); the screen follows the search cutoff (16).
   const edge = describeGlobal({ ...inspection, globalDistance: 16, exceedsGlobalThreshold: true });
   assert.match(new Map(edge.rows).get("Global fingerprint agreement")!, /^75% /);
   assert.equal(new Map(edge.rows).get("Global distance"), "16 of 64 bits");
   assert.equal(new Map(edge.rows).get("Search cutoff"), "16 bits");
+  assert.equal(
+    new Map(edge.rows).get("Applied comparison policy"),
+    "ogproof-comparison version 2 (structure-or-color-v1)",
+  );
+  assert.equal(
+    new Map(edge.rows).get("Applied region thresholds"),
+    "Structure above 20 bits, mean color above 4, color standard deviation above 4; structure unassessed at variance 25 or less",
+  );
   assert.match(edge.note, /within the search cutoff/);
   const far = describeGlobal({ ...inspection, globalDistance: 17, exceedsGlobalThreshold: true });
   assert.match(far.note, /above the search cutoff.*every region is still compared/);

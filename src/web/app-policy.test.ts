@@ -2,9 +2,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { ComparisonPolicy, FingerprintSet, Manifest, TileDescriptor } from "#contract";
-import { compareVisualOnly } from "#engine";
+import type { FingerprintSet, TileDescriptor } from "#contract";
+import { compareFingerprints, compareVisualOnly } from "#engine";
 import { createLocalSigner, createManifest } from "#registry";
+import { LEGACY_POLICY, signLegacyManifest } from "../registry/legacy-manifest.fixture.ts";
 import { APP_POLICY, APP_PROFILE, SEARCH_MAX_HAMMING } from "./app-config.ts";
 import { serializeBundle, verifyBundle } from "./bundle.ts";
 
@@ -20,7 +21,8 @@ function fingerprints(change: Partial<TileDescriptor> = {}): FingerprintSet {
   return {
     profile: APP_PROFILE,
     globalHash: "0123456789abcdef",
-    tiles: Array.from({ length: 64 }, (_, index) => ({ ...tile, index, ...(index === 0 ? change : {}) })),
+    // Field order as the engine writes it, so bundle text can be compared as is.
+    tiles: Array.from({ length: 64 }, (_, index) => ({ index, ...tile, ...(index === 0 ? change : {}) })),
   };
 }
 
@@ -44,35 +46,32 @@ test("a region differs only above structure distance 20 or color delta 4", () =>
   assert.equal(firstRegion({ stdRgb: [15, 10, 10] }), differs);
 });
 
-test("a version 1 bundle is unsupported, and registering again under version 2 verifies", async () => {
-  const version1: ComparisonPolicy = {
-    id: "ogproof-comparison",
-    version: 1,
-    decisionRule: "structure-or-color-v1",
-    globalMaxHamming: 12,
-    structureMaxHamming: 10,
-    meanColorMaxDelta: 12,
-    stdColorMaxDelta: 12,
-    flatVarianceThreshold: 25,
-  };
-  const sign = async (policy: ComparisonPolicy): Promise<Manifest> => {
-    const signed = await createManifest({
-      fingerprints: fingerprints(),
-      policy,
-      signer: createLocalSigner(new Uint8Array(32).fill(7)),
-    });
-    assert.ok(signed.ok);
-    return signed.value;
-  };
-  const verify = async (policy: ComparisonPolicy) => verifyBundle(serializeBundle({ manifest: await sign(policy) }));
+test("old and new references verify, and each is judged by the policy applied to it", async () => {
+  const signer = createLocalSigner(new Uint8Array(32).fill(7));
+  const created = await createManifest({ fingerprints: fingerprints(), signer });
+  assert.ok(created.ok);
+  assert.equal("policy" in created.value.payload, false);
 
-  assert.equal(APP_POLICY.version, 2);
-  const old = await verify(version1);
-  assert.equal(old.ok ? "valid" : old.error.code, "unsupported_policy");
-  assert.ok((await verify(APP_POLICY)).ok);
-  // The version alone is enough to reject, with otherwise identical values.
-  const relabelled = await verify({ ...APP_POLICY, version: 1 });
-  assert.equal(relabelled.ok ? "valid" : relabelled.error.code, "unsupported_policy");
+  // Color delta 8: below the first signed threshold of 12, above the current 4.
+  const query = fingerprints({ meanRgb: [108, 100, 100] });
+  for (const manifest of [await signLegacyManifest(fingerprints(), signer), created.value]) {
+    const text = serializeBundle({ manifest });
+    const verified = await verifyBundle(text);
+    assert.ok(verified.ok);
+    const { reference } = verified.value;
+    assert.equal(serializeBundle({ manifest: reference.manifest }), text);
+    assert.equal(reference.manifest.registrationId, manifest.registrationId);
+
+    for (const [policy, status] of [
+      [LEGACY_POLICY, "no_differences_detected"],
+      [APP_POLICY, "differences_detected"],
+    ] as const) {
+      const compared = compareFingerprints({ query, reference, policy });
+      assert.ok(compared.ok && compared.value.visual);
+      assert.equal(compared.value.visual.status, status);
+      assert.deepEqual(compared.value.policy, policy);
+    }
+  }
 });
 
 test("the committed evaluation policy is the app policy with the search cutoff as its global limit", () => {

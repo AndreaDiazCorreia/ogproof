@@ -8,8 +8,10 @@ The engine is pure and contains no threshold values.
 - `compareFingerprints({ query, reference, policy })` is the contract operation.
   `reference` must be a `VerifiedReference` produced by registry verification.
   That is a TypeScript convention: this function verifies no signature, Merkle
-  root, id or timestamp. It checks the shapes it uses, the supported profile,
-  equal profiles, and that the signed policy equals the local one.
+  root, id or timestamp. It checks the shapes it uses, the supported profile
+  and equal profiles. `policy` is the verifier's own: a policy signed by an
+  older manifest is never applied. Every result, including an inspection,
+  carries a copy of the applied `policy`.
 - `compareVisualOnly({ query, reference, policy })` compares two
   `FingerprintSet` values under an explicit policy. It establishes no
   provenance, signature, timestamp, or eligibility beyond the visual global
@@ -29,8 +31,8 @@ The engine is pure and contains no threshold values.
 
 Errors: `invalid_fingerprint` for malformed descriptors, `unsupported_profile`
 for unsupported or different profiles (including grids), `unsupported_policy`
-for unsupported, out-of-range or unequal policies, and `invalid_manifest` when
-no verified reference is given. Unexpected fields are rejected.
+for unsupported or out-of-range policies, and `invalid_manifest` when no
+verified reference is given. Unexpected fields are rejected.
 
 ## Demo reference file
 

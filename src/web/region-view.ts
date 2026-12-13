@@ -222,10 +222,10 @@ export function summarizeResult(inspection: RegionalInspection) {
   };
 }
 
-/** The global fingerprint and overall counts, for the technical details. */
+/** The global fingerprint, overall counts and applied policy, for the technical details. */
 export function describeGlobal(inspection: RegionalInspection) {
-  // exceedsGlobalThreshold refers to the signed policy, not to what search accepts.
-  const { globalDistance } = inspection;
+  // exceedsGlobalThreshold refers to the policy, not to what search accepts.
+  const { globalDistance, policy } = inspection;
   const agreement = Number((((64 - globalDistance) / 64) * 100).toFixed(1));
   const counts = regionCounts(inspection);
   const rows: readonly (readonly [label: string, value: string])[] = [
@@ -233,6 +233,12 @@ export function describeGlobal(inspection: RegionalInspection) {
     ["Global distance", `${globalDistance} of 64 bits`],
     ["Search cutoff", `${SEARCH_MAX_HAMMING} bits`],
     ["Inconclusive regions", `${counts.inconclusive} of ${counts.total}`],
+    ["Applied comparison policy", `${policy.id} version ${policy.version} (${policy.decisionRule})`],
+    [
+      "Applied region thresholds",
+      `Structure above ${policy.structureMaxHamming} bits, mean color above ${policy.meanColorMaxDelta}, ` +
+        `color standard deviation above ${policy.stdColorMaxDelta}; structure unassessed at variance ${policy.flatVarianceThreshold} or less`,
+    ],
   ];
   return {
     rows,
@@ -253,7 +259,7 @@ export interface Reading {
   readonly context: string;
 }
 
-/** The two measurements of one region, each against its signed threshold. */
+/** The two measurements of one region, each against its applied threshold. */
 export function regionReadings(
   region: RegionMeasurement,
   { policy, fingerprintsEqual }: RegionalInspection,

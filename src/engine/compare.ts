@@ -40,7 +40,7 @@ export interface RegionalInspection {
   /** Context only: it never decides whether regions are measured. */
   readonly globalDistance: number;
   readonly exceedsGlobalThreshold: boolean;
-  /** The signed policy, equal to the local one, that judged the measurements. */
+  /** The local policy that judged the measurements. */
   readonly policy: ComparisonPolicy;
   readonly status: VisualStatus;
   /** Exactly grid.size ** 2 row-major measurements. */
@@ -59,8 +59,8 @@ export interface RegionalInspection {
  * This function performs no cryptographic verification. By TypeScript convention
  * the caller passes only a VerifiedReference returned by registry verification;
  * the signature, Merkle root, registration id and timestamp are not rechecked
- * here. Only the shapes used for comparison and the profile and policy equality
- * preconditions are.
+ * here. Only the shapes used for comparison, the local policy and the equality of
+ * profiles are. A policy signed into an older manifest is ignored.
  */
 export const compareFingerprints: OgproofOperations["compareFingerprints"] = (input) => {
   const trusted = fromVerifiedReference(input);
@@ -124,14 +124,6 @@ function fromVerifiedReference(input: CompareFingerprintsInput): Result<VisualCo
     return failure("invalid_manifest", "A verified reference is required.");
   }
 
-  const signed = validatePolicy(payload.policy);
-  if (!signed.ok) return signed;
-  const local = validatePolicy(input.policy);
-  if (!local.ok) return local;
-  if (!samePolicy(signed.value, local.value)) {
-    return failure("unsupported_policy", "The signed policy differs from the local policy.");
-  }
-
   return {
     ok: true,
     value: {
@@ -141,7 +133,7 @@ function fromVerifiedReference(input: CompareFingerprintsInput): Result<VisualCo
         globalHash: payload.globalHash,
         tiles: reference.manifest.tiles,
       },
-      policy: local.value,
+      policy: input.policy,
     },
   };
 }
@@ -157,7 +149,7 @@ export function compareVisualOnly(input: VisualComparisonInput): Result<Comparis
 
   const { globalDistance, policy } = checked.value;
   if (globalDistance > policy.globalMaxHamming) {
-    return { ok: true, value: { eligibility: "outside_threshold", globalDistance, visual: null } };
+    return { ok: true, value: { eligibility: "outside_threshold", policy, globalDistance, visual: null } };
   }
 
   // The contract's RegionResult carries none of the inspection-only fields.
@@ -168,6 +160,7 @@ export function compareVisualOnly(input: VisualComparisonInput): Result<Comparis
     ok: true,
     value: {
       eligibility: "within_threshold",
+      policy,
       globalDistance,
       visual: { status: aggregate(regions), regions },
     },
@@ -196,7 +189,8 @@ function validateComparison(input: VisualComparisonInput): Result<CheckedCompari
     value: {
       query: query.value,
       reference: reference.value,
-      policy: policy.value,
+      // A copy, so a result keeps naming the values that produced it.
+      policy: { ...policy.value },
       globalDistance: hammingDistance(query.value.globalHash, reference.value.globalHash),
     },
   };
@@ -268,10 +262,6 @@ function hammingDistance(a: Hash64Hex, b: Hash64Hex): number {
 
 const maxChannelDistance = (a: RgbTuple, b: RgbTuple) =>
   Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
-
-// Both sides already have exactly the policy fields.
-const samePolicy = (a: ComparisonPolicy, b: ComparisonPolicy) =>
-  (Object.keys(a) as (keyof ComparisonPolicy)[]).every((key) => a[key] === b[key]);
 
 function failure(code: ErrorCode, message: string): Result<never> {
   return { ok: false, error: { code, message } };

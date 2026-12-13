@@ -10,11 +10,12 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { concatBytes, hexToBytes } from "@noble/hashes/utils.js";
 import type { FingerprintSet } from "#contract";
-import { stampDigest } from "#registry";
+import { canonicalize, stampDigest } from "#registry";
+import { signLegacyManifest } from "../registry/legacy-manifest.fixture.ts";
 import { createRequestListener } from "../server/app.ts";
 import type { StampFunction } from "../server/app.ts";
 import { ManifestStore } from "../server/store.ts";
-import { APP_PROFILE } from "./app-config.ts";
+import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
 import { createIndexClient } from "./index-client.ts";
 import { loadDeviceKey } from "./key-store.ts";
 import { createRegisterFlow } from "./register-flow.ts";
@@ -133,12 +134,35 @@ test("publishes, searches and compares against the real index server", async () 
     verify.selectCandidate(receipt.registrationId);
     assert.equal((query as QueryState).status, "compared");
 
+    // A record with a signed policy is indexed and found beside the new one, unchanged.
+    const older = await signLegacyManifest(fingerprints, key.signer);
+    const accepted = await client.register(older);
+    assert.ok(accepted.ok, accepted.ok ? "" : accepted.error.message);
+    await verify.selectPhoto(photo);
+    const both = search as SearchState | null;
+    assert.deepEqual(both?.rejected, []);
+    assert.equal(both.candidates.length, 2);
+    for (const manifest of [older, register.current()!.manifest]) {
+      const listed: SearchState["candidates"][number] | undefined = both.candidates.find(
+        ({ bundle }) => bundle.reference.manifest.registrationId === manifest.registrationId,
+      );
+      assert.equal(canonicalize(listed?.bundle.reference.manifest), canonicalize(manifest));
+      verify.selectCandidate(manifest.registrationId);
+      const compared = query as QueryState | undefined;
+      assert.ok(compared?.status === "compared");
+      assert.deepEqual(compared.result.policy, APP_POLICY);
+    }
+
     // 16 and then 17 bits away from the registered global hash.
     for (const [mask, distances] of [[0xffffn, [16]], [0x1ffffn, []]] as const) {
       queryHash = (BigInt(`0x${fingerprints.globalHash}`) ^ mask).toString(16).padStart(16, "0");
       await verify.selectPhoto(photo);
       const at = search as SearchState | null;
-      assert.deepEqual(at?.candidates.map((candidate) => candidate.globalDistance), distances);
+      // Both records share the global hash.
+      assert.deepEqual(
+        at?.candidates.map((candidate) => candidate.globalDistance),
+        distances.flatMap((distance) => [distance, distance]),
+      );
       assert.deepEqual(at?.rejected, []);
     }
 
