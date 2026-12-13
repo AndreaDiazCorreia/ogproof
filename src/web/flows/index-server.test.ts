@@ -13,7 +13,7 @@ import type { FingerprintSet } from "#contract";
 import { canonicalize, stampDigest } from "#registry";
 import { signLegacyManifest } from "../../registry/legacy-manifest.fixture.ts";
 import { createRequestListener } from "../../server/app.ts";
-import type { StampFunction } from "../../server/app.ts";
+import type { StampFunction } from "../../server/timestamps.ts";
 import { ManifestStore } from "../../server/store.ts";
 import { APP_POLICY, APP_PROFILE } from "../config/app-config.ts";
 import { createIndexClient } from "../index/index-client.ts";
