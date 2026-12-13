@@ -15,7 +15,7 @@
     "dev": "vite",
     "dev:server": "node --watch src/server/index.ts",
     "build": "vite build && npm run build:demo",
-    "build:demo": "node scripts/build-normalization-demo.ts && node scripts/build-fingerprint-demo.ts && node scripts/build-comparison-demo.ts && node scripts/build-register-app.ts",
+    "build:demo": "node scripts/build-demos.ts",
     "start": "node src/server/index.ts",
     "eval": "node src/cli/eval.ts",
     "eval:smoke": "node src/cli/smoke.ts",

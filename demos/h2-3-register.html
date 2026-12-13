@@ -16557,10 +16557,9 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 	* ```
 	*/
 	var ripemd160 = /* @__PURE__ */ ripemd160Wrap(ripemd160Stateful);
-	// src/registry/opentimestamps.ts
+	// src/registry/opentimestamps/format.ts
 	var HEADER = concatBytes(Uint8Array.of(0), new TextEncoder().encode("OpenTimestamps"), Uint8Array.of(0, 0), new TextEncoder().encode("Proof"), Uint8Array.of(0, 191, 137, 226, 232, 132, 232, 146, 148));
 	var MAJOR_VERSION = 1;
-	var DIGEST_LENGTH = 32;
 	var MAX_MSG_LENGTH = 4096;
 	var MAX_PAYLOAD_LENGTH = 8192;
 	var MAX_URI_LENGTH = 1e3;
@@ -16725,7 +16724,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 		const version = reader.varuint();
 		if (version !== MAJOR_VERSION) throw new OtsError(`Unsupported proof version ${version}`);
 		if (reader.byte() !== OP_TAGS.sha256) throw new OtsError("Only SHA-256 file digests are supported");
-		const digest = reader.bytes(DIGEST_LENGTH);
+		const digest = reader.bytes(32);
 		const timestamp = readTimestamp(reader, digest, 0);
 		reader.assertEnd();
 		return {
@@ -16733,11 +16732,12 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			timestamp
 		};
 	}
+	// src/registry/opentimestamps/verify.ts
 	function collectStatus(node, pending, bitcoin) {
 		for (const attestation of node.attestations) {
 			if (attestation.kind === "pending") pending.add(attestation.uri);
 			if (attestation.kind === "bitcoin") {
-				if (node.msg.length !== DIGEST_LENGTH) throw new OtsError("Bitcoin attestation on a non-32-byte message");
+				if (node.msg.length !== 32) throw new OtsError("Bitcoin attestation on a non-32-byte message");
 				bitcoin.push({
 					height: attestation.height,
 					merkleRoot: bytesToHex(node.msg.slice().reverse())
@@ -17488,6 +17488,13 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			value: hash
 		};
 	}
+	/** Bits that differ between two 64-bit hashes in hex. */
+	function hammingDistance(a, b) {
+		let bits = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
+		let distance = 0;
+		for (; bits > 0n; bits &= bits - 1n) distance++;
+		return distance;
+	}
 	// src/engine/fingerprint.ts
 	var SIZE = 512;
 	/** Normalizes a decoded image and describes it. */
@@ -17763,12 +17770,6 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			structureReliable,
 			exceeds
 		};
-	}
-	function hammingDistance(a, b) {
-		let bits = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
-		let distance = 0;
-		for (; bits > 0n; bits &= bits - 1n) distance++;
-		return distance;
 	}
 	var maxChannelDistance = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
 	function failure$2(code, message) {

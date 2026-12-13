@@ -396,6 +396,13 @@
 			value: hash
 		};
 	}
+	/** Bits that differ between two 64-bit hashes in hex. */
+	function hammingDistance(a, b) {
+		let bits = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
+		let distance = 0;
+		for (; bits > 0n; bits &= bits - 1n) distance++;
+		return distance;
+	}
 	// src/engine/fingerprint.ts
 	var SIZE = 512;
 	/** Normalizes a decoded image and describes it. */
@@ -648,12 +655,6 @@
 			structureReliable,
 			exceeds
 		};
-	}
-	function hammingDistance(a, b) {
-		let bits = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
-		let distance = 0;
-		for (; bits > 0n; bits &= bits - 1n) distance++;
-		return distance;
 	}
 	var maxChannelDistance = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
 	function failure$1(code, message) {
