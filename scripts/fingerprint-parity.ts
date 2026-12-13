@@ -241,20 +241,17 @@ async function inChromium(list: readonly Sample[]): Promise<FingerprintSet[]> {
 }
 
 /** Signs and verifies the fingerprints as a reference, as if registered on that side. */
-async function asReference(fingerprints: FingerprintSet, policy: ComparisonPolicy): Promise<VerifiedReference> {
+async function asReference(fingerprints: FingerprintSet): Promise<VerifiedReference> {
   const key = await loadDeviceKey(undefined);
-  const manifest = await createManifest({ fingerprints, policy, signer: key.signer });
+  const manifest = await createManifest({ fingerprints, signer: key.signer });
   if (!manifest.ok) throw new Error(manifest.error.message);
-  const verified = await verifyManifest({
-    manifest: manifest.value,
-    context: { supportedProfile: APP_PROFILE, supportedPolicy: policy },
-  });
+  const verified = await verifyManifest({ manifest: manifest.value, context: { supportedProfile: APP_PROFILE } });
   if (!verified.ok) throw new Error(verified.error.message);
   return verified.value.reference;
 }
 
 async function inspect(query: FingerprintSet, reference: FingerprintSet, policy: ComparisonPolicy): Promise<RegionalInspection> {
-  const result = inspectRegions({ query, reference: await asReference(reference, policy), policy });
+  const result = inspectRegions({ query, reference: await asReference(reference), policy });
   if (!result.ok) throw new Error(result.error.message);
   return result.value;
 }
@@ -269,7 +266,8 @@ const policy = await readPolicy(options.policy);
 const list = await samples();
 if (options.export) {
   await mkdir(options.export, { recursive: true });
-  for (const { name, bytes } of list) await writeFile(join(options.export, name), bytes);
+  // Never overwrites: a photo with the same name in that folder is kept and reported.
+  for (const { name, bytes } of list) await writeFile(join(options.export, name), bytes, { flag: "wx" });
   console.log(`Wrote ${list.length} files to ${options.export}.\n`);
 }
 const browser = await inChromium(list);

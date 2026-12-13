@@ -255,7 +255,7 @@ both directions.
 "Reliable" regions are those whose luminance variance is above the flat threshold
 on both sides; only their structure distance counts.
 
-| File | Identical | Global bits | Max region bits | Max reliable region bits | Max mean / std delta | Policy v1 | Policy v2 (H3.1 draft) |
+| File | Identical | Global bits | Max region bits | Max reliable region bits | Max mean / std delta | Policy v1 | Policy v2 (app policy since H3.1) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `original1.jpg` | No | 1 | 14 | 11 | 1 / 1 | **1** / 12 | 0 / 12 |
 | `original1-compressed.jpg` | No | 1 | 14 | 10 | 1 / 1 | 0 / 12 | 0 / 12 |
@@ -281,8 +281,7 @@ on both sides; only their structure distance counts.
 Cross-device check, pending: `--export dir` writes the six files. Copy them to the
 phone, register and publish each one from the phone's browser on the public
 instance, then verify each file from the demo computer. The expected result is 0
-regions with differences for every file under the frozen policy, so this runs after
-H3.1 is deployed.
+regions with differences for every file under policy v2.
 
 The PNG sRGB precedence used by the adapter follows the
 [W3C PNG specification](https://www.w3.org/TR/png/#11sRGB).
