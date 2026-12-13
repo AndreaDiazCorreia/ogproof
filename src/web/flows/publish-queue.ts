@@ -111,7 +111,13 @@ export function createPublishQueue({ store, submit, now, show, acknowledged }: Q
         const message = error instanceof Error ? error.message : "The request failed.";
         result = { ok: false, error: { code: "network_error", message } };
       }
-      if (result.ok && result.value.registrationId === item.registrationId) {
+      if (result.ok && result.value.registrationId !== item.registrationId) {
+        result = {
+          ok: false,
+          error: { code: "invalid_response", message: "The acknowledgment names another registration." },
+        };
+      }
+      if (result.ok) {
         acknowledged(result.value);
         if (!(await forget(item.registrationId))) {
           const current = items.get(item.registrationId);
@@ -119,10 +125,7 @@ export function createPublishQueue({ store, submit, now, show, acknowledged }: Q
         }
       } else {
         const current = items.get(item.registrationId);
-        const error = result.ok
-          ? { code: "invalid_response" as const, message: "The acknowledgment names another registration." }
-          : result.error;
-        if (current) items.set(item.registrationId, { ...current, error });
+        if (current) items.set(item.registrationId, { ...current, error: result.error });
       }
       return result;
     })().finally(() => {

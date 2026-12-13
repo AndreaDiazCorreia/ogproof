@@ -59,20 +59,21 @@ export function useRegistration() {
     if (!index) return;
     const client = index;
     let active = true;
-    const opened = openPendingStore(browserStorage()).then(async (store) => {
-      const created = createPublishQueue({
+    // StrictMode may restart this effect while IndexedDB is still opening.
+    queue.current ??= openPendingStore(browserStorage()).then((store) =>
+      createPublishQueue({
         store,
         submit: client.register,
         now: () => new Date(),
         show: setPending,
-        acknowledged: (receipt) => flow.acknowledge(receipt),
-      });
-      await created.load();
-      return created;
-    });
-    queue.current = opened;
+        acknowledged: flow.acknowledge,
+      }),
+    );
+    const opened = queue.current;
     const retry = () => {
-      if (active) void opened.then((created) => created.retryAll());
+      void opened.then((created) => {
+        if (active) return created.retryAll();
+      });
     };
     retry();
     let settle: ReturnType<typeof setTimeout> | undefined;
