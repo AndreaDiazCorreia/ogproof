@@ -1,6 +1,6 @@
-import { isByteArray, isValidSize, resampleRows } from "./area-average.js";
-import type { ProcessingProfile, Result } from "./contracts.js";
-import { validateProfile } from "./profile.js";
+import type { ProcessingProfile, Result } from "#contract";
+import { isByteArray, isValidSize, resampleRows } from "./area-average.ts";
+import { validateProfile } from "./profile.ts";
 
 export type ExifOrientation = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 

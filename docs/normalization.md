@@ -6,11 +6,12 @@ implemented, and `computeFingerprint` does not exist yet.
 
 ## Usage
 
-The entry point is `packages/core/src/index.ts`, built to
-`packages/core/dist/index.js`.
+The entry point is `src/engine/index.ts`, imported as `#engine`. Shared types come
+from `#contract`.
 
 ```ts
-import { normalizeImage, type DecodedImage, type ProcessingProfile } from "ogproof";
+import type { ProcessingProfile } from "#contract";
+import { normalizeImage, type DecodedImage } from "#engine";
 
 function normalize(image: DecodedImage, profile: ProcessingProfile) {
   const result = normalizeImage({ image, profile });
@@ -25,8 +26,9 @@ produce the same normalized bytes.
 
 ## Decoder adapter obligations
 
-`DecodedImage` is the boundary between platform code and the shared core. An
-adapter must:
+`DecodedImage` is the boundary between decoding code and the engine. The website
+(in the browser) and the evaluation CLI (in Node) each need an adapter, which
+must:
 
 - decode the file and return `unsupported_image_format` for anything it cannot
   decode;
@@ -37,7 +39,7 @@ adapter must:
   true if the decoder already rotated or mirrored the pixels;
 - give `width` and `height` for the buffer as laid out.
 
-The core cannot detect a wrong color space, premultiplied alpha, or a wrong
+The engine cannot detect a wrong color space, premultiplied alpha, or a wrong
 `orientationApplied` flag. Some platform canvas and bitmap APIs premultiply alpha
 internally and lose precision before pixels can be read, so check each decoder.
 
@@ -61,6 +63,6 @@ Arbitrarily larger limits would not, so any increase of the constants in
 
 ## Not verified
 
-Tests use synthetic RGBA fixtures. Phone and browser decoder adapters, real image
-files, color conversion, cross-device equivalence, and speed on phone hardware are
-integration work. The phone platform has not been selected.
+Tests use synthetic RGBA fixtures. Decoding encoded files and converting color
+spaces remain integration work, as do the browser and CLI adapters, real image
+files, equivalence between those decoders, and speed in the browser.

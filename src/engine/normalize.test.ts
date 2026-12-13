@@ -2,14 +2,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import type { GridSize, ProcessingProfile, Result, RgbTuple } from "#contract";
 import {
   areaAverage,
   MAX_DIMENSION,
   normalizeImage,
   validateProfile,
-} from "../dist/index.js";
+} from "#engine";
+import type {
+  DecodedImage,
+  ExifOrientation,
+  NormalizedImage,
+  Raster,
+} from "#engine";
 
-const profile = (size = 8) => ({
+type Pixels = readonly (readonly number[])[];
+type Rows = readonly [string, ...string[]];
+
+const profile = (size: GridSize = 8): ProcessingProfile => ({
   id: "ogproof-image",
   version: 1,
   orientation: "exif-applied",
@@ -28,7 +38,12 @@ const profile = (size = 8) => ({
   colorDescriptor: "rgb-mean-population-std-u8-v1",
 });
 
-const image = (width, height, pixels, extra = {}) => ({
+const image = (
+  width: number,
+  height: number,
+  pixels: Pixels,
+  extra: Partial<DecodedImage> = {},
+): DecodedImage => ({
   data: new Uint8Array(pixels.flat()),
   width,
   height,
@@ -37,18 +52,32 @@ const image = (width, height, pixels, extra = {}) => ({
   ...extra,
 });
 
-const solid = (width, height, rgba) =>
-  image(width, height, Array(width * height).fill(rgba));
+const solid = (width: number, height: number, rgba: readonly number[]) =>
+  image(width, height, Array<readonly number[]>(width * height).fill(rgba));
 
-function normalize(input, size) {
+function normalize(input: DecodedImage, size?: GridSize): NormalizedImage {
   const result = normalizeImage({ image: input, profile: profile(size) });
-  assert.equal(result.ok, true, result.error?.message);
+  assert.ok(result.ok, result.ok ? undefined : result.error.message);
   return result.value;
 }
 
-const rgbAt = ({ rgb }, x, y) => [...rgb.subarray((y * 512 + x) * 3, (y * 512 + x) * 3 + 3)];
+function valueOf<T>(result: Result<T>): T {
+  assert.ok(result.ok, result.ok ? undefined : result.error.message);
+  return result.value;
+}
 
-function assertUniform({ rgb, luminance }, color, luma) {
+const errorCode = (result: Result<unknown>) =>
+  result.ok ? undefined : result.error.code;
+
+const rgbAt = ({ rgb }: NormalizedImage, x: number, y: number) => [
+  ...rgb.subarray((y * 512 + x) * 3, (y * 512 + x) * 3 + 3),
+];
+
+function assertUniform(
+  { rgb, luminance }: NormalizedImage,
+  color: readonly number[],
+  luma: number,
+) {
   assert.equal(rgb.length, 512 * 512 * 3);
   assert.equal(luminance.length, 512 * 512);
   assert.ok(rgb.every((value, i) => value === color[i % 3]));
@@ -56,7 +85,7 @@ function assertUniform({ rgb, luminance }, color, luma) {
 }
 
 // Stored raster, 3 wide by 2 tall:  A B C / D E F
-const letters = {
+const letters: Readonly<Record<string, RgbTuple>> = {
   A: [250, 0, 0],
   B: [0, 250, 0],
   C: [0, 0, 250],
@@ -65,20 +94,21 @@ const letters = {
   F: [250, 0, 250],
 };
 const stored = Object.values(letters).map((rgb) => [...rgb, 255]);
+const storedRows: Rows = ["ABC", "DEF"];
 
 // Upright layouts written out by hand from the EXIF definitions.
-const uprightLayouts = {
-  1: ["ABC", "DEF"],
-  2: ["CBA", "FED"],
-  3: ["FED", "CBA"],
-  4: ["DEF", "ABC"],
-  5: ["AD", "BE", "CF"],
-  6: ["DA", "EB", "FC"],
-  7: ["FC", "EB", "DA"],
-  8: ["CF", "BE", "AD"],
-};
+const uprightLayouts: readonly (readonly [ExifOrientation, Rows])[] = [
+  [1, storedRows],
+  [2, ["CBA", "FED"]],
+  [3, ["FED", "CBA"]],
+  [4, ["DEF", "ABC"]],
+  [5, ["AD", "BE", "CF"]],
+  [6, ["DA", "EB", "FC"]],
+  [7, ["FC", "EB", "DA"]],
+  [8, ["CF", "BE", "AD"]],
+];
 
-function assertLayout(output, rows) {
+function assertLayout(output: NormalizedImage, rows: Rows) {
   rows.forEach((row, r) => {
     [...row].forEach((letter, c) => {
       const x = Math.floor(((c + 0.5) * 512) / row.length);
@@ -88,41 +118,40 @@ function assertLayout(output, rows) {
   });
 }
 
-for (const [orientation, rows] of Object.entries(uprightLayouts)) {
+for (const [orientation, rows] of uprightLayouts) {
   test(`applies EXIF orientation ${orientation} once`, () => {
-    const input = image(3, 2, stored, { orientation: Number(orientation) });
+    const input = image(3, 2, stored, { orientation });
     assertLayout(normalize(input), rows);
   });
 
   test(`does not reapply orientation ${orientation} after the decoder`, () => {
     const input = image(3, 2, stored, {
-      orientation: Number(orientation),
+      orientation,
       orientationApplied: true,
     });
-    assertLayout(normalize(input), uprightLayouts[1]);
+    assertLayout(normalize(input), storedRows);
   });
 }
 
 // Whole-output comparison, including the blended footprints between cells.
-for (const [orientation, rows] of Object.entries(uprightLayouts)) {
+for (const [orientation, rows] of uprightLayouts) {
   test(`orientation ${orientation} matches the upright fixture byte for byte`, () => {
     const upright = image(
       rows[0].length,
       rows.length,
-      [...rows.join("")].map((letter) => [...letters[letter], 255]),
+      [...rows.join("")].map((letter) => [...letters[letter]!, 255]),
     );
     const expected = normalize(upright);
-    const tag = Number(orientation);
-    assert.deepEqual(normalize(image(3, 2, stored, { orientation: tag })), expected);
+    assert.deepEqual(normalize(image(3, 2, stored, { orientation })), expected);
     assert.deepEqual(
-      normalize({ ...upright, orientation: tag, orientationApplied: true }),
+      normalize({ ...upright, orientation, orientationApplied: true }),
       expected,
     );
   });
 }
 
 test("composites transparent and partial alpha onto white", () => {
-  const cases = [
+  const cases: [number[], number[]][] = [
     [[12, 34, 56, 0], [255, 255, 255]],
     [[0, 100, 200, 100], [155, 194, 233]],
     [[10, 100, 0, 200], [63, 133, 55]],
@@ -143,7 +172,7 @@ test("composites before averaging", () => {
 });
 
 test("computes known rec601 integer luminance values", () => {
-  const cases = [
+  const cases: [number[], number][] = [
     [[0, 0, 0], 0],
     [[255, 255, 255], 255],
     [[255, 0, 0], 77],
@@ -159,13 +188,13 @@ test("computes known rec601 integer luminance values", () => {
 test("area-averages noninteger footprints", () => {
   const line = { data: new Uint8Array([0, 90, 255]), channels: 1 };
   const expected = new Uint8Array([30, 200]);
-  assert.deepEqual(areaAverage({ ...line, width: 3, height: 1 }, 2, 1).value, expected);
-  assert.deepEqual(areaAverage({ ...line, width: 1, height: 3 }, 1, 2).value, expected);
+  assert.deepEqual(valueOf(areaAverage({ ...line, width: 3, height: 1 }, 2, 1)), expected);
+  assert.deepEqual(valueOf(areaAverage({ ...line, width: 1, height: 3 }, 1, 2)), expected);
 
   // The center pixel covers 0.25 of each 2.25-pixel footprint.
   const center = new Uint8Array([0, 0, 0, 0, 90, 0, 0, 0, 0]);
   assert.deepEqual(
-    areaAverage({ data: center, width: 3, height: 3, channels: 1 }, 2, 2).value,
+    valueOf(areaAverage({ data: center, width: 3, height: 3, channels: 1 }, 2, 2)),
     new Uint8Array([10, 10, 10, 10]),
   );
 });
@@ -173,21 +202,21 @@ test("area-averages noninteger footprints", () => {
 test("rounds halves up and keeps channels independent", () => {
   const data = new Uint8Array([0, 2, 1, 3]);
   assert.deepEqual(
-    areaAverage({ data, width: 2, height: 1, channels: 2 }, 1, 1).value,
+    valueOf(areaAverage({ data, width: 2, height: 1, channels: 2 }, 1, 1)),
     new Uint8Array([1, 3]),
   );
 });
 
 test("upscales by overlap area", () => {
   const source = { data: new Uint8Array([0, 255]), width: 2, height: 1, channels: 1 };
-  assert.deepEqual(areaAverage(source, 4, 1).value, new Uint8Array([0, 0, 255, 255]));
-  assert.deepEqual(areaAverage(source, 3, 2).value, new Uint8Array([0, 128, 255, 0, 128, 255]));
+  assert.deepEqual(valueOf(areaAverage(source, 4, 1)), new Uint8Array([0, 0, 255, 255]));
+  assert.deepEqual(valueOf(areaAverage(source, 3, 2)), new Uint8Array([0, 128, 255, 0, 128, 255]));
 });
 
 test("normalizes noninteger downscaling", () => {
   // 768 columns map to 512 with a footprint of 1.5 source pixels.
   const pixels = Array.from({ length: 768 }, (_, x) => {
-    const value = [0, 90, 255][x % 3];
+    const value = [0, 90, 255][x % 3]!;
     return [value, value, value, 255];
   });
   const output = normalize(image(768, 1, pixels));
@@ -200,13 +229,15 @@ test("normalizes noninteger downscaling", () => {
 });
 
 test("preserves constant images when scaling up and down", () => {
-  for (const [width, height] of [[1, 1], [7, 3], [512, 512], [700, 333], [1111, 1031]]) {
+  const sizes = [[1, 1], [7, 3], [512, 512], [700, 333], [1111, 1031]] as const;
+  for (const [width, height] of sizes) {
     assertUniform(normalize(solid(width, height, [10, 20, 30, 255])), [10, 20, 30], 18);
   }
 });
 
 test("is repeatable, accepts clamped bytes, and does not mutate input", () => {
-  const input = image(3, 2, stored.map(([r, g, b]) => [r, g, b, 100]), { orientation: 6 });
+  const translucent = stored.map((rgba) => [...rgba.slice(0, 3), 100]);
+  const input = image(3, 2, translucent, { orientation: 6 });
   const before = input.data.slice();
   const first = normalize(input);
   const second = normalize(input);
@@ -226,7 +257,7 @@ test("produces identical output for every supported grid", () => {
 
 test("rejects unsupported profiles", () => {
   const base = profile();
-  const profiles = [
+  const profiles: unknown[] = [
     undefined,
     null,
     {},
@@ -251,15 +282,18 @@ test("rejects unsupported profiles", () => {
     { ...base, extra: true },
   ];
   for (const candidate of profiles) {
-    assert.equal(validateProfile(candidate).error?.code, "unsupported_profile");
-    const result = normalizeImage({ image: solid(1, 1, [0, 0, 0, 255]), profile: candidate });
-    assert.equal(result.error?.code, "unsupported_profile");
+    assert.equal(errorCode(validateProfile(candidate)), "unsupported_profile");
+    const result = normalizeImage({
+      image: solid(1, 1, [0, 0, 0, 255]),
+      profile: candidate as ProcessingProfile,
+    });
+    assert.equal(errorCode(result), "unsupported_profile");
   }
 });
 
 test("rejects malformed decoded images", () => {
   const valid = solid(2, 2, [0, 0, 0, 255]);
-  const images = [
+  const images: unknown[] = [
     undefined,
     null,
     { bytes: new Uint8Array([0xff, 0xd8, 0xff]) },
@@ -280,9 +314,12 @@ test("rejects malformed decoded images", () => {
     { ...valid, orientationApplied: 0 },
   ];
   for (const candidate of images) {
-    const result = normalizeImage({ image: candidate, profile: profile() });
+    const result = normalizeImage({
+      image: candidate as DecodedImage,
+      profile: profile(),
+    });
     assert.equal(result.ok, false);
-    assert.equal(result.error.code, "invalid_image");
+    assert.equal(errorCode(result), "invalid_image");
   }
 });
 
@@ -296,26 +333,33 @@ test("rejects malformed rasters", () => {
     areaAverage(source, 1, 1.5),
     areaAverage(source, MAX_DIMENSION, MAX_DIMENSION),
   ];
-  attempts.push(areaAverage(null, 1, 1), areaAverage(undefined, 1, 1));
+  attempts.push(
+    areaAverage(null as unknown as Raster, 1, 1),
+    areaAverage(undefined as unknown as Raster, 1, 1),
+  );
   for (const result of attempts) {
-    assert.equal(result.error?.code, "invalid_image");
+    assert.equal(errorCode(result), "invalid_image");
   }
 });
 
 test("rejects objects posing as byte arrays", () => {
-  const data = { length: 4, 0: 12, [Symbol.toStringTag]: "Uint8Array" };
+  const data = {
+    length: 4,
+    0: 12,
+    [Symbol.toStringTag]: "Uint8Array",
+  } as unknown as Uint8Array;
   const raster = areaAverage({ data, width: 4, height: 1, channels: 1 }, 1, 1);
-  assert.equal(raster.error?.code, "invalid_image");
+  assert.equal(errorCode(raster), "invalid_image");
   const decoded = { ...solid(1, 1, [0, 0, 0, 255]), data };
   const result = normalizeImage({ image: decoded, profile: profile() });
-  assert.equal(result.error?.code, "invalid_image");
+  assert.equal(errorCode(result), "invalid_image");
 });
 
 test("accepts byte arrays from another realm", () => {
-  const data = runInNewContext("new Uint8Array([10, 20])");
+  const data: Uint8Array = runInNewContext("new Uint8Array([10, 20])");
   assert.equal(data instanceof Uint8Array, false);
   assert.deepEqual(
-    areaAverage({ data, width: 2, height: 1, channels: 1 }, 1, 1).value,
+    valueOf(areaAverage({ data, width: 2, height: 1, channels: 1 }, 1, 1)),
     new Uint8Array([15]),
   );
 });

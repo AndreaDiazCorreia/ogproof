@@ -1,4 +1,4 @@
-import type { Result } from "./contracts.js";
+import type { Result } from "#contract";
 
 /** Longest accepted side, in pixels, of a source or destination raster. */
 export const MAX_DIMENSION = 16_384;

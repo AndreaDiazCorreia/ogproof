@@ -1,4 +1,4 @@
-import type { ProcessingProfile, Result } from "./contracts.js";
+import type { ProcessingProfile, Result } from "#contract";
 
 /** Accepts only the exact `ogproof-image` version 1 configurations. */
 export function validateProfile(profile: unknown): Result<ProcessingProfile> {
