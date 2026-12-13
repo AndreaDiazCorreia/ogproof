@@ -21,7 +21,7 @@ A request whose URL cannot be parsed gets a 400 response. Every route is served 
 
 ## Website
 
-With `OGPROOF_WEB_DIR` set, every `GET` or `HEAD` outside the API serves a file from that directory, `/` being `index.html`, so the website and `/api` share one origin. Paths that resolve outside the directory, directories and unknown file types get 404; undecodable paths get 400. Hashed files under `/assets/` are cached as immutable; everything else is revalidated. HTML responses carry a Content Security Policy that allows scripts only from the same origin, which keeps injected scripts from reading the signing seed stored in IndexedDB, and allows inline styles, `blob:` images and same-origin requests, which the built page uses.
+With `OGPROOF_WEB_DIR` set, every `GET` or `HEAD` outside the API serves a file from that directory, `/` being `index.html`, so the website and `/api` share one origin. Paths that resolve outside the directory, directories and unknown file types get 404; undecodable paths get 400. Hashed files under `/assets/` are cached as immutable; everything else is revalidated. HTML responses carry a Content Security Policy that allows scripts only from the same origin, which keeps injected scripts from reading the signing seed stored in IndexedDB, and allows inline styles, `blob:` images, same-origin requests and requests to `https://mempool.space`, which the built page uses; the last one serves the Bitcoin block headers the page checks timestamps against.
 
 ## Routes
 
@@ -45,7 +45,7 @@ Everything registered is public. A manifest carries no photo, but its 64 regiona
 
 On the first registration of an id, the server submits the decoded registration id to the OpenTimestamps calendars before answering. The receipt's `reportedTimestamp` is `pending` when at least one calendar accepted it and `error` when none did; the manifest is registered either way. A proof with no usable attestation is discarded and reported as `error`. A record without proof is stamped again, at most once a minute, when the same manifest is resubmitted and in the periodic run; its id and `receivedAt` do not change. The record is stored before its first stamp request, and each retry is reserved in SQLite just before the calendars are called, so concurrent requests never stamp the same record twice within that minute. While the first request runs, a concurrent resubmission reports `error` with the message `Timestamp request in progress`, since the contract has no state for it. An upgrade only replaces the pending proof it started from, so a slower run cannot overwrite a newer or confirmed proof, and periodic runs never overlap. Every ten minutes, and once at startup, the server retries those records and asks the calendars to upgrade pending proofs, recording `confirmed` when a Bitcoin attestation arrives. Search candidates carry the current proof as `timestampEvidence`.
 
-The reported state is advisory. `confirmed` means the proof claims a Bitcoin block; only the client's timestamp verifier checks it against block headers.
+The reported state is advisory. `confirmed` means the proof claims a Bitcoin block; only the website's timestamp verifier checks it against block headers.
 
 ## Deployment
 
@@ -57,7 +57,3 @@ fly logs --app ogproof-index
 ```
 
 `--ha=false` is required on every deploy; without it fly.io creates a second machine with its own empty volume. CI deploys every push to `main` after the checks pass, using the `FLY_API_TOKEN` repository secret.
-
-## Not done
-
-- Bitcoin chain verification of timestamps in the website.

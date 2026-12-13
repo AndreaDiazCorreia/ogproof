@@ -1,11 +1,16 @@
 // The ogproof web app: Register and Verify screens. Everything runs in this browser.
+import type { VerifiedTimestamp } from "#contract";
 import { fingerprintImage } from "#engine";
+import { createTimestampVerifier } from "#registry";
 import type { DecodedImage, RegionalInspection, RegionMeasurement } from "#engine";
 import { APP_PROFILE, SEARCH_MAX_HAMMING } from "./app-config.ts";
+import { createBlockHeaderLookup } from "./block-source.ts";
+import type { VerifiedBundle } from "./bundle.ts";
 import { bindHold } from "./hold-button.ts";
 import { computeFingerprint, decodeImage } from "./image-decoder.ts";
 import { createIndexClient } from "./index-client.ts";
-import { describePublication, describeSearch, describeTimestamp, OFFLINE_NOTE } from "./index-view.ts";
+import { describePublication, describeRecordTimestamp, describeSearch, OFFLINE_NOTE } from "./index-view.ts";
+import type { RecordTimestampState, RecordTimestampView } from "./index-view.ts";
 import { createKeyLoader, keyFingerprint } from "./key-store.ts";
 import { createRegisterFlow, NOT_PUBLISHED } from "./register-flow.ts";
 import type { Publication, RegisterState } from "./register-flow.ts";
@@ -49,8 +54,8 @@ const holdButton = element("overlay-hold", HTMLButtonElement);
 const hatchToggle = element("show-unassessable", HTMLInputElement);
 const viewOptions = element("view-options", HTMLDetailsElement);
 const setup = element("setup", HTMLDetailsElement);
-/** The imported reference has a timestamp problem, to be named even with setup closed. */
-let referenceTimestampError = false;
+/** The timestamp state on screen, named on the closed setup when it is an error. */
+let recordTimestampState: RecordTimestampState | null = null;
 
 const regionView = createRegionView(showRegions);
 /** One button per region of the inspection on screen, in row-major order. */
@@ -63,8 +68,13 @@ const loadKey = createKeyLoader(browserStorage());
 // The standalone build blocks all network access and says so in its head.
 const standalone = document.querySelector('meta[name="ogproof-build"][content="standalone"]') !== null;
 const index = standalone ? null : createIndexClient({ fetch: (url, init) => fetch(url, init) });
+const verifyTimestamp = standalone
+  ? null
+  : createTimestampVerifier(createBlockHeaderLookup({ fetch: (url, init) => fetch(url, init) }));
 /** The search on screen, for the actions on its selected candidate. */
 let shownSearch: SearchState | null = null;
+/** Only the latest timestamp check may paint the record detail. */
+let latestRecordCheck = 0;
 
 const register = createRegisterFlow({
   fingerprint: async (bytes) => {
@@ -93,6 +103,7 @@ const verify = createVerifyFlow({
   search: index ? index.search : null,
   showSource,
   showSearch,
+  showRecord,
 });
 
 for (const screen of SCREENS) {
@@ -300,7 +311,6 @@ function createCandidate({ bundle, globalDistance }: Candidate): HTMLLIElement {
       ["Manifest integrity", "Verified on this device"],
       ["Public key fingerprint (SHA-256)", keyFingerprint(payload.publicKey)],
       ["Device-declared time (signed, not a trusted timestamp)", payload.claimedAt ?? "Not declared"],
-      ["Timestamp", describeTimestamp(bundle)],
     ]),
   );
   details.append(toggle, terms);
@@ -308,9 +318,49 @@ function createCandidate({ bundle, globalDistance }: Candidate): HTMLLIElement {
   return item;
 }
 
+/** Each showing checks the timestamp again, so a failed or pending check can be retried. */
+function showRecord(record: VerifiedBundle | null): void {
+  const check = ++latestRecordCheck;
+  byId("record").hidden = !record;
+  if (!record) {
+    recordTimestampState = null;
+    return;
+  }
+  const { registrationId, payload } = record.reference.manifest;
+  byId("record-id").textContent = registrationId;
+  byId("record-signature").textContent =
+    "Valid. The ML-DSA-44 signature, Merkle root and registration ID were checked on this device.";
+  byId("record-key").textContent = keyFingerprint(payload.publicKey);
+  byId("record-time").textContent = payload.claimedAt ?? "Not declared";
+  void showRecordTimestamp(record, check);
+}
+
+async function showRecordTimestamp(record: VerifiedBundle, check: number): Promise<void> {
+  const options = { hasTimestampProof: record.hasTimestampProof, standalone };
+  const evidence = record.timestampEvidence;
+  if (!evidence || !verifyTimestamp) return paintTimestamp(describeRecordTimestamp(record.timestamp, options));
+  paintTimestamp(describeRecordTimestamp("checking", options));
+  let checked: VerifiedTimestamp;
+  try {
+    checked = await verifyTimestamp({ evidence, expectedDigest: record.reference.manifest.registrationId });
+  } catch (error) {
+    checked = { status: "error", message: error instanceof Error ? error.message : "Timestamp check failed." };
+  }
+  if (check === latestRecordCheck) paintTimestamp(describeRecordTimestamp(checked, options));
+}
+
+function paintTimestamp({ state, label, note }: RecordTimestampView): void {
+  const badge = byId("record-timestamp");
+  badge.dataset["state"] = state;
+  badge.textContent = label;
+  byId("record-timestamp-note").textContent = note;
+  recordTimestampState = state;
+  // A check can end after the comparison closed the setup.
+  if (!setup.open) labelClosedSetup();
+}
+
 function showBundle(state: BundleState): void {
   byId("reference").hidden = state.status !== "verified";
-  referenceTimestampError = state.status === "verified" && state.bundle.timestamp.status === "error";
   if (state.status === "error") openSetup();
   if (state.status === "working") return setStatus("bundle-status", "working", "Verifying the bundle...");
   if (state.status === "error") {
@@ -320,7 +370,6 @@ function showBundle(state: BundleState): void {
   byId("reference-id").textContent = registrationId;
   byId("reference-key").textContent = keyFingerprint(payload.publicKey);
   byId("reference-time").textContent = payload.claimedAt ?? "Not declared";
-  byId("reference-timestamp").textContent = describeTimestamp(state.bundle);
   // A timestamp problem must not stay folded away.
   element("reference-details", HTMLDetailsElement).open = state.bundle.timestamp.status === "error";
   setStatus("bundle-status", "done", "Manifest integrity verified on this device.");
@@ -367,21 +416,20 @@ function openSetup(): void {
 
 /** Makes room for the photo. Problems hidden inside are named on the closed section. */
 function closeSetup(): void {
-  const selected = shownSearch?.candidates.find(
-    ({ bundle }) => bundle.reference.manifest.registrationId === shownSearch?.selected,
-  );
-  const alerts: string[] = [];
-  if (shownSearch ? selected?.bundle.timestamp.status === "error" : referenceTimestampError) {
-    alerts.push("Reference timestamp error");
-  }
-  if (shownSearch?.rejected.length) {
-    alerts.push(`Records rejected by local checks: ${shownSearch.rejected.length}`);
-  }
-  labelSetup(shownSearch ? "Change photo or candidate" : "Change photo or reference", alerts);
+  labelClosedSetup();
   // Focus must not be left on a control that is about to disappear.
   const hadFocus = setup.contains(document.activeElement);
   setup.open = false;
   if (hadFocus) byId("setup-summary").focus({ preventScroll: true });
+}
+
+function labelClosedSetup(): void {
+  const alerts: string[] = [];
+  if (recordTimestampState === "error") alerts.push("Reference timestamp error");
+  if (shownSearch?.rejected.length) {
+    alerts.push(`Records rejected by local checks: ${shownSearch.rejected.length}`);
+  }
+  labelSetup(shownSearch ? "Change photo or candidate" : "Change photo or reference", alerts);
 }
 
 function labelSetup(label: string, alerts: readonly string[]): void {

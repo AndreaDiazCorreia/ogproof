@@ -118,6 +118,7 @@ test("publishes, searches and compares against the real index server", async () 
       search: client.search,
       showSource: () => {},
       showSearch: (next) => (search = next),
+      showRecord: () => {},
     });
     verify.setSource("search");
     await verify.selectPhoto(photo);

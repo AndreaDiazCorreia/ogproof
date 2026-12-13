@@ -165,6 +165,20 @@
       #key-panel[data-mode="session"] #key-title, #key-panel[data-mode="session"] #key-warning { color: var(--warning); }
       #key-panel[data-mode="error"] #key-title, #key-panel[data-mode="error"] #key-warning { color: var(--error); }
 
+      #record { margin-top: 1.5rem; border-top: 1px solid var(--line); padding-top: 1rem; max-width: 40rem; }
+      #record h2 { margin: 0 0 0.75rem; }
+      /* The mark's shape repeats the state, so color is never the only cue. */
+      .badge { display: inline-flex; align-items: center; gap: 0.55rem; margin: 0; padding: 0.3rem 0.8rem; border: 1px solid currentColor; border-radius: 3px; font-weight: 600; }
+      .badge::before { content: ""; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: currentColor; }
+      .badge[data-state="confirmed"] { color: var(--ink); border-width: 2px; }
+      .badge[data-state="pending"] { color: var(--warning); border-style: dashed; }
+      .badge[data-state="pending"]::before { background: none; border: 2px solid currentColor; }
+      .badge[data-state="checking"] { color: var(--accent); }
+      .badge[data-state="unchecked"] { color: var(--muted); }
+      .badge[data-state="unchecked"]::before { border-radius: 0; height: 2px; }
+      .badge[data-state="error"] { color: var(--error); }
+      .badge[data-state="error"]::before { border-radius: 0; transform: rotate(45deg); }
+
       footer { margin-top: 2.5rem; border-top: 1px solid var(--line); }
       footer p { font-size: 0.85rem; color: var(--muted); max-width: 40rem; }
       [hidden] { display: none !important; }
@@ -236,8 +250,6 @@
                       <dd><code id="reference-key"></code></dd>
                       <dt>Device-declared time (signed, not a trusted timestamp)</dt>
                       <dd id="reference-time"></dd>
-                      <dt>Timestamp</dt>
-                      <dd id="reference-timestamp"></dd>
                     </dl>
                     <p class="hint">
                       A valid signature shows the bundle is unchanged since the holder of
@@ -347,6 +359,29 @@
               <p id="global-note" class="hint"></p>
             </details>
           </div>
+
+          <section id="record" aria-labelledby="record-title" hidden>
+            <h2 id="record-title">Reference record</h2>
+            <div aria-live="polite">
+              <p id="record-timestamp" class="badge" data-state="unchecked"></p>
+              <p id="record-timestamp-note" class="hint"></p>
+            </div>
+            <dl>
+              <dt>Registration ID</dt>
+              <dd><code id="record-id"></code></dd>
+              <dt>Signature</dt>
+              <dd id="record-signature"></dd>
+              <dt>Signing key fingerprint (SHA-256)</dt>
+              <dd><code id="record-key"></code></dd>
+              <dt>Device-declared time (signed, not a trusted timestamp)</dt>
+              <dd id="record-time"></dd>
+            </dl>
+            <p class="hint">
+              A valid signature shows the record is unchanged since the holder of
+              this key signed it. The key fingerprint identifies a key, not a
+              person, and anyone can sign a record with their own key.
+            </p>
+          </section>
         </section>
 
         <section id="screen-register" class="register" hidden>

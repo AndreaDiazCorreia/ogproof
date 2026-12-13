@@ -53,8 +53,8 @@ How the website treats the server:
 
 - **Every candidate is verified locally** against the app's profile and policy, and its distance is recomputed. Tampered, unsupported, repeated or out-of-range records are left out and counted. A valid candidate is not necessarily the right reference, so the page never selects one automatically.
 - **"No match found"** means the server returned nothing usable within the cutoff. A failed request is reported as a failure, not as no match.
-- **Timestamps** reported by the server (`pending`, `confirmed` or `error`) are shown as the server's claim. The page does not yet verify Bitcoin block headers.
-- **Requests** go only to `/api` on the page's own origin, time out after 20 seconds and are limited to 2 MB. There is no offline publication queue.
+- **Timestamps** are checked on the device. Selecting a candidate or importing a bundle opens its **Reference record**: signature, signing key fingerprint, device-declared time and timestamp state. A proof is shown as confirmed only after the page fetches the Bitcoin block header it names from mempool.space, checks the header's hash and proof of work, and matches its merkle root. mempool.space is trusted for which block is on the main chain at that height. Otherwise it is pending, not checked or rejected. The state the server reports at publication stays labelled as the server's claim.
+- **Requests** go only to `/api` on the page's own origin, time out after 20 seconds and are limited to 2 MB, plus block header requests to mempool.space that carry only a block height or hash. There is no offline publication queue.
 
 ## Reading the result
 

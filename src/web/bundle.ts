@@ -1,5 +1,5 @@
 // Ingestion and export of the portable ManifestBundle. Imported files are untrusted.
-import type { ManifestBundle, ManifestVerification, Result } from "#contract";
+import type { ManifestBundle, ManifestVerification, Result, TimestampEvidence } from "#contract";
 import { parseJsonStrict, verifyManifest } from "#registry";
 import { APP_CONTEXT } from "./app-config.ts";
 
@@ -14,6 +14,19 @@ export interface UnverifiedBundle {
 export interface VerifiedBundle extends ManifestVerification {
   /** A proof is attached. It says nothing until a chain verifier checks it. */
   readonly hasTimestampProof: boolean;
+  /** A well-formed proof left for the chain check; absent when missing or rejected. */
+  readonly timestampEvidence?: TimestampEvidence;
+}
+
+/** Keeps a proof that passed the format checks of verifyManifest, for a later chain check. */
+export function toVerifiedBundle(verification: ManifestVerification, evidence: unknown): VerifiedBundle {
+  const hasTimestampProof = evidence !== undefined;
+  const checkable = hasTimestampProof && verification.timestamp.status === "not_checked";
+  return {
+    ...verification,
+    hasTimestampProof,
+    ...(checkable ? { timestampEvidence: evidence as TimestampEvidence } : {}),
+  };
 }
 
 export function serializeBundle(bundle: ManifestBundle): string {
@@ -51,10 +64,7 @@ export async function verifyBundle(text: string): Promise<Result<VerifiedBundle>
   if (!parsed.ok) return parsed;
   const verified = await verifyManifest({ ...parsed.value, context: APP_CONTEXT });
   if (!verified.ok) return verified;
-  return {
-    ok: true,
-    value: { ...verified.value, hasTimestampProof: parsed.value.timestampEvidence !== undefined },
-  };
+  return { ok: true, value: toVerifiedBundle(verified.value, parsed.value.timestampEvidence) };
 }
 
 function invalid(message: string): Result<never> {

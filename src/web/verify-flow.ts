@@ -50,20 +50,32 @@ export interface VerifyPorts {
   readonly showSource: (source: VerifySource) => void;
   /** Null removes every candidate from the screen. */
   readonly showSearch: (state: SearchState | null) => void;
+  /** The reference in use for the current source; null when there is none. */
+  readonly showRecord: (record: VerifiedBundle | null) => void;
 }
 
 export function createVerifyFlow(ports: VerifyPorts) {
-  const { readPhoto, showBundle, showQuery, search, showSource, showSearch } = ports;
+  const { readPhoto, showBundle, showQuery, search, showSource, showSearch, showRecord } = ports;
   let latestBundle = 0;
   let latestQuery = 0;
   let source: VerifySource = "bundle";
-  let reference: VerifiedReference | null = null;
+  let imported: VerifiedBundle | null = null;
   let found: { readonly photo: QueryPhoto; readonly results: SearchState } | null = null;
+  let shownRecord: VerifiedBundle | null = null;
+
+  /** Choosing the same candidate again shows it again, which retries its timestamp check. */
+  function updateRecord(force = false): void {
+    const record = source === "bundle" ? imported : (found && find(found.results, found.results.selected)?.bundle) ?? null;
+    if (record === shownRecord && !force) return;
+    shownRecord = record;
+    showRecord(record);
+  }
 
   /** Invalidates any request in progress and everything found by an earlier one. */
   function discardSearch(): number {
     found = null;
     showSearch(null);
+    updateRecord();
     return ++latestQuery;
   }
 
@@ -72,14 +84,16 @@ export function createVerifyFlow(ports: VerifyPorts) {
     source = next;
     discardSearch();
     showSource(source);
-    showQuery({ status: source === "search" ? "search-ready" : reference ? "ready" : "locked" });
+    updateRecord();
+    showQuery({ status: source === "search" ? "search-ready" : imported ? "ready" : "locked" });
   }
 
   async function selectBundle(file: PickedFile): Promise<void> {
     if (source !== "bundle") return;
     const selection = ++latestBundle;
     discardSearch();
-    reference = null;
+    imported = null;
+    updateRecord();
     showQuery({ status: "locked" });
     showBundle({ status: "working" });
     try {
@@ -88,8 +102,9 @@ export function createVerifyFlow(ports: VerifyPorts) {
       const verified = await verifyBundle(text);
       if (selection !== latestBundle) return;
       if (!verified.ok) return showBundle({ status: "error", message: verified.error.message });
-      reference = verified.value.reference;
+      imported = verified.value;
       showBundle({ status: "verified", bundle: verified.value });
+      updateRecord();
       // A search started meanwhile keeps the screen.
       if (source === "bundle") showQuery({ status: "ready" });
     } catch (error) {
@@ -99,7 +114,7 @@ export function createVerifyFlow(ports: VerifyPorts) {
 
   async function selectPhoto(file: PickedFile): Promise<void> {
     if (source === "search") return searchPhoto(file);
-    const verified = reference;
+    const verified = imported?.reference;
     if (!verified) return;
     const selection = ++latestQuery;
     showQuery({ status: "working" });
@@ -146,6 +161,7 @@ export function createVerifyFlow(ports: VerifyPorts) {
     if (!candidate) return;
     found = { photo: found.photo, results: { ...found.results, selected: registrationId } };
     showSearch(found.results);
+    updateRecord(true);
     compare(found.photo, candidate.bundle.reference);
   }
 
@@ -154,6 +170,8 @@ export function createVerifyFlow(ports: VerifyPorts) {
     const selected = found && find(found.results, found.results.selected);
     if (!selected) return;
     const bytes = new TextEncoder().encode(selected.bundleText);
+    // The previous import is replaced, so it is never shown or checked on the way.
+    imported = null;
     setSource("bundle");
     await selectBundle({ name: "candidate.json", size: bytes.length, arrayBuffer: async () => bytes.buffer });
   }
