@@ -125,6 +125,8 @@ The smoke run writes `dist/eval-smoke/results/report.html`, `report.json` and `r
 
 The public instance runs on fly.io as the app `ogproof-index`: one machine with 256 MB in `iad`, and a volume `ogproof_data` mounted at `/data` for the SQLite database. A single machine is required because SQLite does not replicate across volumes.
 
+Every push to `main` deploys automatically once typecheck, tests and build pass: the `deploy` job in `.github/workflows/ci.yml` runs `flyctl deploy --remote-only --ha=false` with a deploy token stored as the `FLY_API_TOKEN` repository secret. Pull requests never deploy. A manual deploy uses the same flags:
+
 ```sh
 fly deploy --app ogproof-index --ha=false
 ```
