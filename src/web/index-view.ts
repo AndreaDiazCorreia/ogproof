@@ -1,6 +1,6 @@
 // Wording for publication, search and timestamp states, without the DOM.
 // Publication, manifest integrity and timestamp are always worded separately.
-import type { RegistrationReceipt } from "#contract";
+import type { RegistrationReceipt, VerifiedTimestamp } from "#contract";
 import type { VerifiedBundle } from "./bundle.ts";
 import type { Publication } from "./register-flow.ts";
 import type { CheckedCandidates } from "./search.ts";
@@ -46,9 +46,9 @@ export function describePublication(
 function receiptRows({ disposition, receivedAt, reportedTimestamp }: RegistrationReceipt) {
   const timestamp =
     reportedTimestamp.status === "pending"
-      ? "Server reports: pending. Not checked by this page."
+      ? "Server reports: pending. The proof is checked on this device when the record is found by search."
       : reportedTimestamp.status === "confirmed"
-        ? "Server reports: confirmed. This page has no Bitcoin chain verifier, so it is not a verified date."
+        ? "Server reports: confirmed. That is the server's claim, not a verified date; searching the index for this record checks it against Bitcoin on this device."
         : `Server reports an error: ${reportedTimestamp.message}. The registration stands without a timestamp. Publishing again after a minute asks for the current state.`;
   return [
     [
@@ -60,12 +60,60 @@ function receiptRows({ disposition, receivedAt, reportedTimestamp }: Registratio
   ] as const;
 }
 
-/** The local state of a verified bundle's timestamp. Nothing here confirms a date. */
-export function describeTimestamp({ timestamp, hasTimestampProof }: VerifiedBundle): string {
-  if (timestamp.status === "error") return `Error: ${timestamp.message}`;
-  return hasTimestampProof
-    ? "Not checked. A proof is included, but this page has no Bitcoin chain verifier."
-    : "Not checked. The bundle includes no timestamp proof.";
+export type RecordTimestampState = "confirmed" | "pending" | "checking" | "unchecked" | "error";
+
+export interface RecordTimestampView {
+  readonly state: RecordTimestampState;
+  readonly label: string;
+  readonly note: string;
+}
+
+const TIMESTAMP_MEANING =
+  "It shows that this signed manifest existed before that block. It does not show who registered it, when the photo was taken, or that the photo was unedited before registration.";
+
+/** The record detail's timestamp, from a check run on this device or none at all. */
+export function describeRecordTimestamp(
+  checked: VerifiedTimestamp | "checking",
+  { hasTimestampProof, standalone }: { readonly hasTimestampProof: boolean; readonly standalone: boolean },
+): RecordTimestampView {
+  if (checked === "checking") {
+    return { state: "checking", label: "Checking against Bitcoin...", note: "Fetching the block header named by the proof." };
+  }
+  switch (checked.status) {
+    case "confirmed":
+      return {
+        state: "confirmed",
+        label: `Confirmed in Bitcoin block ${checked.blockHeight}, ${formatBlockTime(checked.blockTime)}`,
+        note: `Checked on this device: the proof commits to this block's header, which hashes to the block and carries its proof of work. Which block is at that height comes from mempool.space. ${TIMESTAMP_MEANING}`,
+      };
+    case "pending":
+      return {
+        state: "pending",
+        label: "Pending: this proof has no Bitcoin attestation",
+        note: "The proof only points to calendar servers, so it gives no date. Proofs are usually upgraded within a few hours; searching the index again may return a newer one.",
+      };
+    case "error":
+      return { state: "error", label: "Timestamp proof rejected", note: checked.message };
+    case "not_checked":
+      if (!hasTimestampProof) {
+        return {
+          state: "unchecked",
+          label: "No timestamp proof",
+          note: "The index server stamps a registration when it is published. Searching the index for this record returns the proof.",
+        };
+      }
+      return {
+        state: "unchecked",
+        label: "Not checked",
+        note: standalone
+          ? "A proof is included, but this standalone file has no network access to fetch Bitcoin block headers."
+          : "A proof is included, but no Bitcoin block header could be fetched. Selecting or importing the record again retries.",
+      };
+  }
+}
+
+function formatBlockTime(iso: string): string {
+  return `${iso.slice(0, 16).replace("T", " ")} UTC`;
 }
 
 export function describeSearch(

@@ -167,6 +167,20 @@
       #key-panel[data-mode="session"] #key-title, #key-panel[data-mode="session"] #key-warning { color: var(--warning); }
       #key-panel[data-mode="error"] #key-title, #key-panel[data-mode="error"] #key-warning { color: var(--error); }
 
+      #record { margin-top: 1.5rem; border-top: 1px solid var(--line); padding-top: 1rem; max-width: 40rem; }
+      #record h2 { margin: 0 0 0.75rem; }
+      /* The mark's shape repeats the state, so color is never the only cue. */
+      .badge { display: inline-flex; align-items: center; gap: 0.55rem; margin: 0; padding: 0.3rem 0.8rem; border: 1px solid currentColor; border-radius: 3px; font-weight: 600; }
+      .badge::before { content: ""; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: currentColor; }
+      .badge[data-state="confirmed"] { color: var(--ink); border-width: 2px; }
+      .badge[data-state="pending"] { color: var(--warning); border-style: dashed; }
+      .badge[data-state="pending"]::before { background: none; border: 2px solid currentColor; }
+      .badge[data-state="checking"] { color: var(--accent); }
+      .badge[data-state="unchecked"] { color: var(--muted); }
+      .badge[data-state="unchecked"]::before { border-radius: 0; height: 2px; }
+      .badge[data-state="error"] { color: var(--error); }
+      .badge[data-state="error"]::before { border-radius: 0; transform: rotate(45deg); }
+
       footer { margin-top: 2.5rem; border-top: 1px solid var(--line); }
       footer p { font-size: 0.85rem; color: var(--muted); max-width: 40rem; }
       [hidden] { display: none !important; }
@@ -238,8 +252,6 @@
                       <dd><code id="reference-key"></code></dd>
                       <dt>Device-declared time (signed, not a trusted timestamp)</dt>
                       <dd id="reference-time"></dd>
-                      <dt>Timestamp</dt>
-                      <dd id="reference-timestamp"></dd>
                     </dl>
                     <p class="hint">
                       A valid signature shows the bundle is unchanged since the holder of
@@ -349,6 +361,29 @@
               <p id="global-note" class="hint"></p>
             </details>
           </div>
+
+          <section id="record" aria-labelledby="record-title" hidden>
+            <h2 id="record-title">Reference record</h2>
+            <div aria-live="polite">
+              <p id="record-timestamp" class="badge" data-state="unchecked"></p>
+              <p id="record-timestamp-note" class="hint"></p>
+            </div>
+            <dl>
+              <dt>Registration ID</dt>
+              <dd><code id="record-id"></code></dd>
+              <dt>Signature</dt>
+              <dd id="record-signature"></dd>
+              <dt>Signing key fingerprint (SHA-256)</dt>
+              <dd><code id="record-key"></code></dd>
+              <dt>Device-declared time (signed, not a trusted timestamp)</dt>
+              <dd id="record-time"></dd>
+            </dl>
+            <p class="hint">
+              A valid signature shows the record is unchanged since the holder of
+              this key signed it. The key fingerprint identifies a key, not a
+              person, and anyone can sign a record with their own key.
+            </p>
+          </section>
         </section>
 
         <section id="screen-register" class="register" hidden>
@@ -1007,48 +1042,16 @@
 			}
 		};
 	}
-	// src/registry/encoding.ts
-	function encodeBase64Url(bytes) {
-		let binary = "";
-		for (const byte of bytes) binary += String.fromCharCode(byte);
-		return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+	// node_modules/@noble/hashes/_u64.js
+	var fromNumH = (n) => n / 2 ** 32 | 0;
+	var fromNumL = (n) => n >>> 0;
+	function setU64FromNum(view, byteOffset, n, isLE) {
+		const h = fromNumH(n);
+		const l = fromNumL(n);
+		view.setUint32(byteOffset, isLE ? l : h, isLE);
+		view.setUint32(byteOffset + 4, isLE ? h : l, isLE);
 	}
-	/** Returns null for anything that is not canonical, unpadded base64url. */
-	function decodeBase64Url(text) {
-		if (!/^[A-Za-z0-9_-]*$/.test(text) || text.length % 4 === 1) return null;
-		const padded = text.replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - text.length % 4) % 4);
-		const bytes = Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
-		return encodeBase64Url(bytes) === text ? bytes : null;
-	}
-	// src/registry/jcs.ts
-	/**
-	* RFC 8785 JSON Canonicalization Scheme. ECMAScript number and string serialization
-	* is what RFC 8785 specifies, so JSON.stringify is used for primitives.
-	*/
-	function canonicalize(value) {
-		if (value === null) return "null";
-		switch (typeof value) {
-			case "boolean": return value ? "true" : "false";
-			case "number":
-				if (!Number.isFinite(value)) throw new TypeError("JCS: non-finite number");
-				return JSON.stringify(value);
-			case "string":
-				if (!value.isWellFormed()) throw new TypeError("JCS: lone surrogate in string");
-				return JSON.stringify(value);
-			case "object": {
-				if (Array.isArray(value)) return `[${Array.from(value, canonicalize).join(",")}]`;
-				const prototype = Object.getPrototypeOf(value);
-				if (prototype !== Object.prototype && prototype !== null) throw new TypeError("JCS: only plain objects are supported");
-				const record = value;
-				return `{${Object.keys(record).sort().map((key) => `${canonicalize(key)}:${canonicalize(record[key])}`).join(",")}}`;
-			}
-			default: throw new TypeError(`JCS: unsupported value of type ${typeof value}`);
-		}
-	}
-	function canonicalBytes(value) {
-		return new TextEncoder().encode(canonicalize(value));
-	}
-	// ../ogproof-h1-6/node_modules/@noble/hashes/utils.js
+	// node_modules/@noble/hashes/utils.js
 	/**
 	* Checks if something is Uint8Array. Be careful: nodejs Buffer will return true.
 	* @param a - value to test
@@ -1275,6 +1278,44 @@
 		}
 		return hex + batch.join("");
 	}
+	function asciiToBase16(ch) {
+		return ch >= 48 && ch <= 57 ? ch - 48 : ch >= 65 && ch <= 70 ? ch - 55 : ch >= 97 && ch <= 102 ? ch - 87 : void 0;
+	}
+	/**
+	* Convert hex string to byte array. Uses built-in function, when available.
+	* @param hex - hexadecimal string to decode
+	* @returns Decoded bytes.
+	* @throws On wrong argument types. {@link TypeError}
+	* @throws On wrong argument ranges or values. {@link RangeError}
+	* @example
+	* Decode lowercase hexadecimal into bytes.
+	* ```ts
+	* hexToBytes('cafe0123'); // Uint8Array.from([0xca, 0xfe, 0x01, 0x23])
+	* ```
+	*/
+	function hexToBytes(hex) {
+		if (typeof hex !== "string") throw new TypeError("hex string expected, got " + typeof hex);
+		if (hasHexBuiltin) try {
+			return Uint8Array.fromHex(hex);
+		} catch (error) {
+			if (error instanceof SyntaxError) throw new RangeError(error.message);
+			throw error;
+		}
+		const hl = hex.length;
+		const al = hl / 2;
+		if (hl % 2) throw new RangeError("hex string expected, got unpadded hex of length " + hl);
+		const array = new Uint8Array(al);
+		for (let ai = 0, hi = 0; ai < al; ai++, hi += 2) {
+			const n1 = asciiToBase16(hex.charCodeAt(hi));
+			const n2 = asciiToBase16(hex.charCodeAt(hi + 1));
+			if (n1 === void 0 || n2 === void 0) {
+				const char = hex[hi] + hex[hi + 1];
+				throw new RangeError("hex string expected, got non-hex character \"" + char + "\" at index " + hi);
+			}
+			array[ai] = n1 * 16 + n2;
+		}
+		return array;
+	}
 	/**
 	* Copies several Uint8Arrays into one.
 	* @param arrays - arrays to concatenate
@@ -1408,7 +1449,425 @@
 		2,
 		suffix
 	]) });
-	// ../ogproof-h1-6/node_modules/@noble/hashes/sha3.js
+	// node_modules/@noble/hashes/_md.js
+	/**
+	* Internal Merkle-Damgard hash utils.
+	* @module
+	*/
+	/**
+	* Merkle-Damgard hash construction base class.
+	* Could be used to create MD5, RIPEMD, SHA1, SHA2.
+	* Accepts only byte-aligned `Uint8Array` input, even when the underlying spec describes bit
+	* strings with partial-byte tails.
+	* @param blockLen - internal block size in bytes
+	* @param outputLen - digest size in bytes
+	* @param padOffset - trailing length field size in bytes
+	* @param isLE - whether length and state words are encoded in little-endian
+	* @example
+	* Use a concrete subclass to get the shared Merkle-Damgard update/digest flow.
+	* ```ts
+	* import { _SHA1 } from '@noble/hashes/legacy.js';
+	* const hash = new _SHA1();
+	* hash.update(new Uint8Array([97, 98, 99]));
+	* hash.digest();
+	* ```
+	*/
+	var HashMD = class {
+		blockLen;
+		outputLen;
+		canXOF = false;
+		padOffset;
+		isLE;
+		buffer;
+		view;
+		finished = false;
+		length = 0;
+		pos = 0;
+		destroyed = false;
+		constructor(blockLen, outputLen, padOffset, isLE) {
+			anumber(blockLen, "blockLen");
+			anumber(outputLen, "outputLen");
+			anumber(padOffset, "padOffset");
+			abool(isLE, "isLE");
+			this.blockLen = blockLen;
+			this.outputLen = outputLen;
+			this.padOffset = padOffset;
+			this.isLE = isLE;
+			this.buffer = new Uint8Array(blockLen);
+			this.view = createView(this.buffer);
+		}
+		update(data) {
+			aexists(this);
+			abytes(data);
+			const { view, buffer, blockLen } = this;
+			const len = data.length;
+			let processed = false;
+			for (let pos = 0; pos < len;) {
+				const take = Math.min(blockLen - this.pos, len - pos);
+				if (take === blockLen) {
+					if (len - pos < 2 * blockLen && data.byteLength - pos >= blockLen) {
+						buffer.set(len === blockLen ? data : data.subarray(pos, pos + blockLen));
+						this.process(view, 0);
+						buffer.fill(0);
+						pos += blockLen;
+						processed = true;
+						continue;
+					}
+					const dataView = createView(data);
+					for (; blockLen <= len - pos; pos += blockLen) this.process(dataView, pos);
+					processed = true;
+					continue;
+				}
+				buffer.set(pos === 0 && take === len ? data : data.subarray(pos, pos + take), this.pos);
+				this.pos += take;
+				pos += take;
+				if (this.pos === blockLen) {
+					this.process(view, 0);
+					this.pos = 0;
+					processed = true;
+				}
+			}
+			this.length += data.length;
+			if (processed) this.roundClean();
+			return this;
+		}
+		digestInto(out) {
+			aexists(this);
+			aoutput(out, this);
+			this.finished = true;
+			const { buffer, view, blockLen, isLE } = this;
+			let { pos } = this;
+			buffer[pos++] = 128;
+			buffer.fill(0, pos);
+			if (this.padOffset > blockLen - pos) {
+				this.process(view, 0);
+				buffer.fill(0);
+			}
+			setU64FromNum(view, blockLen - 8, this.length * 8, isLE);
+			this.process(view, 0);
+			this.roundClean();
+			const len = this.outputLen;
+			const outLen = len / 4;
+			const state = this.get();
+			if (len % 4 || outLen > state.length) throw new Error("invalid outputLen");
+			for (let i = 0, p = 0; i < outLen; i++, p += 4) {
+				const w = state[i];
+				if (isLE) {
+					out[p] = w;
+					out[p + 1] = w >>> 8;
+					out[p + 2] = w >>> 16;
+					out[p + 3] = w >>> 24;
+				} else {
+					out[p] = w >>> 24;
+					out[p + 1] = w >>> 16;
+					out[p + 2] = w >>> 8;
+					out[p + 3] = w;
+				}
+			}
+		}
+		digest() {
+			const { buffer, outputLen } = this;
+			this.digestInto(buffer);
+			const res = buffer.slice(0, outputLen);
+			this.destroy();
+			return res;
+		}
+		_cloneIntoMeta(to) {
+			const { buffer, length, finished, destroyed, pos } = this;
+			to.destroyed = destroyed;
+			to.finished = finished;
+			to.length = length;
+			to.pos = pos;
+			if (pos) to.buffer.set(buffer);
+			return to;
+		}
+		clone() {
+			return this._cloneInto();
+		}
+	};
+	/**
+	* Initial SHA-2 state: fractional parts of square roots of first 16 primes 2..53.
+	* Check out `test/misc/sha2-gen-iv.js` for recomputation guide.
+	*/
+	/**
+	* Derives the first 32 fractional bits of `fn(p)` for the first `out.length` primes `p`, verified
+	* against a 32-bit rolling checksum (`31 * h + w`) so a broken root implementation fails fast.
+	* @param out - destination typed array to fill
+	* @param fn - root function (`Math.sqrt` or `Math.cbrt`)
+	* @param check - expected 32-bit signed polynomial checksum over the derived words
+	* @returns The filled `out` array.
+	* @throws If the derived words fail the integrity checksum. {@link Error}
+	* @example
+	* ```ts
+	* import { _primeRoots } from '@noble/hashes/_md.js';
+	* const iv = _primeRoots(new Uint32Array(8), Math.sqrt, -1516613119);
+	* ```
+	* @internal
+	*/
+	function _primeRoots(out, fn, check) {
+		let h = 0;
+		for (let p = 2, i = 0; i < out.length; p++) {
+			let d = 2;
+			while (p % d) d++;
+			if (d === p) {
+				const w = fn(p) % 1 * 2 ** 32 | 0;
+				out[i++] = w;
+				h = (h << 5) - h + w | 0;
+			}
+		}
+		if (h !== check) throw new Error("invalid SHA2 constants");
+		return out;
+	}
+	/** Initial SHA256 state from RFC 6234 §6.1: the first 32 bits of the fractional parts of the
+	* square roots of the first eight prime numbers. Exported as a shared table; callers must treat
+	* it as read-only because constructors copy words from it by index. */
+	var SHA256_IV = /* @__PURE__ */ _primeRoots(/* @__PURE__ */ new Uint32Array(8), Math.sqrt, -0x5a65adff);
+	// node_modules/@noble/hashes/sha2.js
+	/**
+	* SHA2 hash function. A.k.a. sha256, sha384, sha512, sha512_224, sha512_256.
+	* SHA256 is the fastest hash implementable in JS, even faster than Blake3.
+	* Check out {@link https://www.rfc-editor.org/rfc/rfc4634 | RFC 4634} and
+	* {@link https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf | FIPS 180-4}.
+	* @module
+	*/
+	/**
+	* SHA-224 / SHA-256 round constants from RFC 6234 §5.1: the first 32 bits
+	* of the cube roots of the first 64 primes (2..311).
+	* Derived at import time with a 32-bit integrity checksum (~6,483-ULP margin to nearest boundary).
+	*/
+	var SHA256_K = /* @__PURE__ */ _primeRoots(/* @__PURE__ */ new Int32Array(64), Math.cbrt, -366505483);
+	/**
+	* Reusable 16-word rolling SHA-224 / SHA-256 message schedule (off-heap Int32Array avoids
+	* V8 on-heap pointer arithmetic and JSC bit-31 deopts). Shared with the short one-shot path.
+	*/
+	var SHA256_W = /* @__PURE__ */ new Int32Array(/* @__PURE__ */ new ArrayBuffer(64));
+	var sha256OneShotBusy = false;
+	function setBig32(out, pos, word) {
+		out[pos] = word >>> 24;
+		out[pos + 1] = word >>> 16;
+		out[pos + 2] = word >>> 8;
+		out[pos + 3] = word;
+	}
+	/** Reusable SHA-224 / SHA-256 chaining state for short one-shot calls. */
+	var SHA256_S = /* @__PURE__ */ new Int32Array(8);
+	function sha256Compress(S, W) {
+		let A = S[0], B = S[1], C = S[2], D = S[3], E = S[4], F = S[5], G = S[6], H = S[7];
+		let T1 = 0, T2 = 0;
+		for (let i = 0; i < 64; i += 2) {
+			const j = i & 15;
+			let w0 = W[j];
+			if (i >= 16) {
+				const W15 = W[j + 1 & 15], W2 = W[j + 14 & 15];
+				w0 = (w0 + ((W15 >>> 7 | W15 << 25) ^ (W15 >>> 18 | W15 << 14) ^ W15 >>> 3) | 0) + (W[j + 9 & 15] + ((W2 >>> 17 | W2 << 15) ^ (W2 >>> 19 | W2 << 13) ^ W2 >>> 10) | 0) | 0;
+				W[j] = w0;
+			}
+			T1 = ((H + SHA256_K[i] | 0) + w0 | 0) + (G ^ E & (F ^ G)) | 0;
+			T1 = T1 + ((E >>> 6 | E << 26) ^ (E >>> 11 | E << 21) ^ (E >>> 25 | E << 7)) | 0;
+			T2 = ((A >>> 2 | A << 30) ^ (A >>> 13 | A << 19) ^ (A >>> 22 | A << 10)) + (A & B ^ C & (A ^ B)) | 0;
+			H = G;
+			G = F;
+			F = E;
+			E = D + T1 | 0;
+			D = C;
+			C = B;
+			B = A;
+			A = T1 + T2 | 0;
+			const j1 = i + 1 & 15;
+			let w1 = W[j1];
+			if (i >= 16) {
+				const W15 = W[j1 + 1 & 15], W2 = W[j1 + 14 & 15];
+				w1 = (w1 + ((W15 >>> 7 | W15 << 25) ^ (W15 >>> 18 | W15 << 14) ^ W15 >>> 3) | 0) + (W[j1 + 9 & 15] + ((W2 >>> 17 | W2 << 15) ^ (W2 >>> 19 | W2 << 13) ^ W2 >>> 10) | 0) | 0;
+				W[j1] = w1;
+			}
+			T1 = ((H + SHA256_K[i + 1] | 0) + w1 | 0) + (G ^ E & (F ^ G)) | 0;
+			T1 = T1 + ((E >>> 6 | E << 26) ^ (E >>> 11 | E << 21) ^ (E >>> 25 | E << 7)) | 0;
+			T2 = ((A >>> 2 | A << 30) ^ (A >>> 13 | A << 19) ^ (A >>> 22 | A << 10)) + (A & B ^ C & (A ^ B)) | 0;
+			H = G;
+			G = F;
+			F = E;
+			E = D + T1 | 0;
+			D = C;
+			C = B;
+			B = A;
+			A = T1 + T2 | 0;
+		}
+		S[0] = A + S[0] | 0;
+		S[1] = B + S[1] | 0;
+		S[2] = C + S[2] | 0;
+		S[3] = D + S[3] | 0;
+		S[4] = E + S[4] | 0;
+		S[5] = F + S[5] | 0;
+		S[6] = G + S[6] | 0;
+		S[7] = H + S[7] | 0;
+	}
+	function sha256OneShotCore(input, len, IV, outputLen, W, S) {
+		S.set(IV);
+		for (let start = 0;; start += 64) {
+			const blockLen = Math.min(64, Math.max(0, len - start));
+			let pos = 0;
+			for (; pos + 4 <= blockLen; pos += 4) {
+				const offset = start + pos;
+				W[pos >>> 2] = input[offset] << 24 | input[offset + 1] << 16 | input[offset + 2] << 8 | input[offset + 3];
+			}
+			for (let i = pos >>> 2; i < 16; i++) W[i] = 0;
+			let word = 0;
+			let shift = 24;
+			for (; pos < blockLen; pos++, shift -= 8) word |= input[start + pos] << shift;
+			if (len >= start && blockLen < 64) W[pos >>> 2] = word | 128 << shift;
+			const last = len - start < 56;
+			if (last) W[15] = len * 8;
+			sha256Compress(S, W);
+			if (last) break;
+		}
+		const out = new Uint8Array(outputLen);
+		for (let pos = 0; pos < outputLen; pos += 4) setBig32(out, pos, S[pos >>> 2]);
+		return out;
+	}
+	function sha256HashOneShot(input, len, IV, outputLen) {
+		const shared = !sha256OneShotBusy;
+		const W = shared ? SHA256_W : /* @__PURE__ */ new Int32Array(16);
+		const S = shared ? SHA256_S : /* @__PURE__ */ new Int32Array(8);
+		if (shared) sha256OneShotBusy = true;
+		try {
+			return sha256OneShotCore(input, len, IV, outputLen, W, S);
+		} finally {
+			for (let i = 0; i < 16; i++) W[i] = 0;
+			for (let i = 0; i < 8; i++) S[i] = 0;
+			if (shared) sha256OneShotBusy = false;
+		}
+	}
+	function sha256Wrap(stateful, IV) {
+		const outputLen = stateful.outputLen;
+		return _wrapShortHash(stateful, 119, (input, len) => sha256HashOneShot(input, len, IV, outputLen));
+	}
+	/** Internal SHA-224 / SHA-256 compression engine from RFC 6234 §6.2. */
+	var SHA2_32B = class extends HashMD {
+		S;
+		constructor(outputLen, IV) {
+			super(64, outputLen, 8, false);
+			const S = /* @__PURE__ */ new Int32Array(8);
+			S.set(IV);
+			this.S = S;
+		}
+		get() {
+			return this.S;
+		}
+		_cloneInto(to) {
+			(to ||= new this.constructor()).S.set(this.S);
+			return this._cloneIntoMeta(to);
+		}
+		process(view, offset) {
+			for (let i = 0; i < 16; i++, offset += 4) SHA256_W[i] = view.getInt32(offset, false);
+			sha256Compress(this.S, SHA256_W);
+		}
+		roundClean() {
+			for (let i = 0; i < 16; i++) SHA256_W[i] = 0;
+		}
+		destroy() {
+			this.destroyed = true;
+			this.buffer.fill(0);
+			for (let i = 0; i < 8; i++) this.S[i] = 0;
+		}
+	};
+	/** Internal SHA-256 hash class grounded in RFC 6234 §6.2. */
+	var _SHA256 = class extends SHA2_32B {
+		constructor() {
+			super(32, SHA256_IV);
+		}
+	};
+	/**
+	* SHA2-256 hash function from RFC 4634. In JS it's the fastest: even faster than Blake3. Some info:
+	*
+	* - Trying 2^128 hashes would get 50% chance of collision, using birthday attack.
+	* - BTC network is doing 2^70 hashes/sec (2^95 hashes/year) as per 2025.
+	* - Each sha256 hash is executing 2^18 bit operations.
+	* - Good 2024 ASICs can do 200Th/sec with 3500 watts of power, corresponding to 2^36 hashes/joule.
+	* @param msg - message bytes to hash
+	* @param opts - Reserved hash options.
+	* @returns Digest bytes.
+	* @example
+	* Hash a message with SHA2-256.
+	* ```ts
+	* sha256(new Uint8Array([97, 98, 99]));
+	* ```
+	*/
+	var sha256 = /* @__PURE__ */ sha256Wrap(/* @__PURE__ */ _createHasher(() => new _SHA256(), /* @__PURE__ */ oidNist(1)), SHA256_IV);
+	/** Difficulty 1 target, from the Bitcoin genesis block. */
+	var MAX_TARGET = 65535n << 208n;
+	/**
+	* Reached by mainnet in 2017. A header with less work could be produced cheaply, so a
+	* header source would not need the network's cooperation to fake a confirmation.
+	*/
+	var DEFAULT_MINIMUM_DIFFICULTY = 1000000000000n;
+	var BlockHeaderError = class extends Error {
+		name = "BlockHeaderError";
+	};
+	/**
+	* Parses an 80-byte header given as hex and checks that it hashes to expectedHash with
+	* enough proof of work. Binds the merkle root and time to the block hash, so the source
+	* of the header only has to be trusted for which block sits at a height.
+	*/
+	function verifyBlockHeader(headerHex, expectedHash, minimumDifficulty = DEFAULT_MINIMUM_DIFFICULTY) {
+		if (headerHex.length !== 160 || !/^[0-9a-f]+$/i.test(headerHex)) throw new BlockHeaderError("Block header is not 80 bytes of hex");
+		const bytes = hexToBytes(headerHex.toLowerCase());
+		const hash = bytesToHex(sha256(sha256(bytes)).reverse());
+		if (hash !== expectedHash.toLowerCase()) throw new BlockHeaderError(`Block header hashes to ${hash}, not ${expectedHash}`);
+		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+		const bits = view.getUint32(72, true);
+		const exponent = bits >>> 24;
+		const mantissa = BigInt(bits & 8388607);
+		if (bits & 8388608 || mantissa === 0n) throw new BlockHeaderError("Invalid difficulty target");
+		const target = exponent <= 3 ? mantissa >> BigInt(8 * (3 - exponent)) : mantissa << BigInt(8 * (exponent - 3));
+		if (BigInt(`0x${hash}`) > target) throw new BlockHeaderError("Block hash does not meet its target");
+		if (target > MAX_TARGET / minimumDifficulty) throw new BlockHeaderError("Block header has too little proof of work");
+		return {
+			hash,
+			merkleRoot: bytesToHex(bytes.slice(36, 68).reverse()),
+			time: view.getUint32(68, true)
+		};
+	}
+	// src/registry/encoding.ts
+	function encodeBase64Url(bytes) {
+		let binary = "";
+		for (const byte of bytes) binary += String.fromCharCode(byte);
+		return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+	}
+	/** Returns null for anything that is not canonical, unpadded base64url. */
+	function decodeBase64Url(text) {
+		if (!/^[A-Za-z0-9_-]*$/.test(text) || text.length % 4 === 1) return null;
+		const padded = text.replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - text.length % 4) % 4);
+		const bytes = Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
+		return encodeBase64Url(bytes) === text ? bytes : null;
+	}
+	// src/registry/jcs.ts
+	/**
+	* RFC 8785 JSON Canonicalization Scheme. ECMAScript number and string serialization
+	* is what RFC 8785 specifies, so JSON.stringify is used for primitives.
+	*/
+	function canonicalize(value) {
+		if (value === null) return "null";
+		switch (typeof value) {
+			case "boolean": return value ? "true" : "false";
+			case "number":
+				if (!Number.isFinite(value)) throw new TypeError("JCS: non-finite number");
+				return JSON.stringify(value);
+			case "string":
+				if (!value.isWellFormed()) throw new TypeError("JCS: lone surrogate in string");
+				return JSON.stringify(value);
+			case "object": {
+				if (Array.isArray(value)) return `[${Array.from(value, canonicalize).join(",")}]`;
+				const prototype = Object.getPrototypeOf(value);
+				if (prototype !== Object.prototype && prototype !== null) throw new TypeError("JCS: only plain objects are supported");
+				const record = value;
+				return `{${Object.keys(record).sort().map((key) => `${canonicalize(key)}:${canonicalize(record[key])}`).join(",")}}`;
+			}
+			default: throw new TypeError(`JCS: unsupported value of type ${typeof value}`);
+		}
+	}
+	function canonicalBytes(value) {
+		return new TextEncoder().encode(canonicalize(value));
+	}
+	// node_modules/@noble/hashes/sha3.js
 	/**
 	* SHA3 (keccak) hash function, based on a new "Sponge function" design.
 	* Different from older hashes, the internal state is bigger than output size.
@@ -1946,6 +2405,22 @@
 		fromBI(s, 50);
 		wipeScratch();
 	}
+	function absorbBlocksBI(s, data, offset, blocks, rateWords, rounds) {
+		toBI(s, 50);
+		flipLC(s);
+		for (let b = 0; b < blocks; b++, offset += rateWords) {
+			for (let i = 0; i < rateWords; i += 2) {
+				const lo = unshuffle32(data[offset + i]);
+				const hi = unshuffle32(data[offset + i + 1]);
+				s[i] ^= lo & 65535 | hi << 16;
+				s[i + 1] ^= lo >>> 16 | hi & 0xffff0000;
+			}
+			keccakP1600BI(s, rounds);
+		}
+		flipLC(s);
+		fromBI(s, 50);
+		wipeScratch();
+	}
 	Uint8Array.prototype.set;
 	var checkRounds = (rounds) => {
 		anumber(rounds, "rounds");
@@ -1971,7 +2446,155 @@
 		checkRounds(rounds);
 		keccakP1600(_i32(s), rounds);
 	}
-	// ../ogproof-h1-6/node_modules/@noble/post-quantum/utils.js
+	function keccakOneShotCore(input, len, suffix, blockLen, outputLen, state, state32, stateI32) {
+		for (let i = 0; i < len; i++) state[i] = input[i];
+		state[len] ^= suffix;
+		const inWords = (len >>> 3) + 1 << 1;
+		const lastInTail = len >= blockLen - 8;
+		if (lastInTail) state[blockLen - 1] ^= 128;
+		swap32IfBE(state32);
+		toBI(stateI32, inWords);
+		if (!lastInTail) stateI32[(blockLen >>> 2) - 1] = -0x80000000;
+		flipLC(stateI32);
+		keccakP1600BI(stateI32, 24);
+		flipLC(stateI32);
+		fromBI(stateI32, outputLen + 7 >>> 3 << 1);
+		swap32IfBE(state32);
+		wipeScratch();
+		const out = new Uint8Array(outputLen);
+		for (let i = 0; i < outputLen; i++) out[i] = state[i];
+		return out;
+	}
+	var KeccakFixed = class KeccakFixed {
+		state;
+		pos = 0;
+		posOut = 0;
+		finished = false;
+		state32;
+		stateI32;
+		destroyed = false;
+		blockLen;
+		suffix;
+		outputLen;
+		canXOF = false;
+		constructor(blockLen, suffix, outputLen) {
+			this.blockLen = blockLen;
+			this.suffix = suffix;
+			this.outputLen = outputLen;
+			const buffer = /* @__PURE__ */ new ArrayBuffer(200);
+			this.state = new Uint8Array(buffer);
+			this.state32 = new Uint32Array(buffer);
+			this.stateI32 = new Int32Array(buffer);
+		}
+		clone() {
+			return this._cloneInto();
+		}
+		keccak() {
+			const { state32 } = this;
+			swap32IfBE(state32);
+			keccakP1600(this.stateI32, 24);
+			swap32IfBE(state32);
+			this.posOut = 0;
+			this.pos = 0;
+		}
+		update(data) {
+			aexists(this);
+			abytes(data);
+			const { blockLen, state, stateI32 } = this;
+			const len = data.length;
+			const blockLen32 = blockLen >>> 2;
+			const dataI32 = data.byteOffset % 4 === 0 && len >= blockLen ? _i32(data) : void 0;
+			for (let pos = 0; pos < len;) {
+				if (dataI32 !== void 0 && this.pos === 0 && pos % 4 === 0 && len - pos >= blockLen) {
+					const blocks = Math.floor((len - pos) / blockLen);
+					if (isLE && blocks >= 2) {
+						absorbBlocksBI(stateI32, dataI32, pos / 4, blocks, blockLen32, 24);
+						pos += blocks * blockLen;
+						this.posOut = 0;
+						continue;
+					}
+					for (let i = 0, o = pos / 4; i < blockLen32; i++) stateI32[i] ^= dataI32[o + i];
+					pos += blockLen;
+					this.keccak();
+					continue;
+				}
+				const take = Math.min(blockLen - this.pos, len - pos);
+				for (let i = 0; i < take; i++) state[this.pos++] ^= data[pos++];
+				if (this.pos === blockLen) this.keccak();
+			}
+			return this;
+		}
+		digestInto(out) {
+			aexists(this);
+			aoutput(out, this);
+			this.finished = true;
+			const { state, suffix, pos, blockLen, outputLen } = this;
+			state[pos] ^= suffix;
+			state[blockLen - 1] ^= 128;
+			this.keccak();
+			for (let i = 0; i < outputLen; i++) out[i] = state[i];
+			this.destroy();
+		}
+		digest() {
+			aexists(this);
+			const out = new Uint8Array(this.outputLen);
+			this.digestInto(out);
+			return out;
+		}
+		destroy() {
+			this.destroyed = true;
+			this.state.fill(0);
+		}
+		_cloneInto(to) {
+			const { blockLen, suffix, outputLen } = this;
+			to ||= new KeccakFixed(blockLen, suffix, outputLen);
+			to.blockLen = blockLen;
+			to.state32.set(this.state32);
+			to.pos = this.pos;
+			to.posOut = this.posOut;
+			to.finished = this.finished;
+			to.suffix = suffix;
+			to.outputLen = outputLen;
+			to.destroyed = this.destroyed;
+			return to;
+		}
+	};
+	var genKeccak = (suffix, blockLen, outputLen, info) => {
+		const stateful = _createHasher(() => new KeccakFixed(blockLen, suffix, outputLen), info);
+		const buf = /* @__PURE__ */ new ArrayBuffer(200);
+		const sharedState = new Uint8Array(buf);
+		const sharedState32 = new Uint32Array(buf);
+		const sharedStateI32 = new Int32Array(buf);
+		let busy = false;
+		const hashOneShot = (input, len) => {
+			const shared = !busy;
+			const b = shared ? buf : /* @__PURE__ */ new ArrayBuffer(200);
+			const state = shared ? sharedState : new Uint8Array(b);
+			const state32 = shared ? sharedState32 : new Uint32Array(b);
+			const stateI32 = shared ? sharedStateI32 : new Int32Array(b);
+			if (shared) busy = true;
+			try {
+				return keccakOneShotCore(input, len, suffix, blockLen, outputLen, state, state32, stateI32);
+			} finally {
+				for (let i = 0; i < 50; i++) stateI32[i] = 0;
+				if (shared) busy = false;
+			}
+		};
+		return _wrapShortHash(stateful, blockLen - 1, hashOneShot);
+	};
+	/**
+	* Keccak-256 hash function. Different from SHA3-256.
+	* @param msg - message bytes to hash
+	* @param opts - Reserved hash options.
+	* @returns Digest bytes.
+	* @example
+	* Hash a message with Keccak-256.
+	* ```ts
+	* keccak_256(new Uint8Array([97, 98, 99]));
+	* ```
+	*/
+	var keccak_256 = /* @__PURE__ */ genKeccak(1, 136, 32);
+	// node_modules/@noble/post-quantum/utils.js
 	/**
 	* Utilities for hex, bytearray and number handling.
 	* @module
@@ -2277,7 +2900,7 @@
 		const hashed = abytes(hash(msg), outputLen, "hash(msg)");
 		return concatBytes(new Uint8Array([1, ctx.length]), ctx, oid, hashed);
 	}
-	// ../ogproof-h1-6/node_modules/@noble/post-quantum/ml-dsa.js
+	// node_modules/@noble/post-quantum/ml-dsa.js
 	/**
 	* ML-DSA: Module Lattice-based Digital Signature Algorithm from
 	* [FIPS-204](https://csrc.nist.gov/pubs/fips/204/ipd). A.k.a. CRYSTALS-Dilithium.
@@ -3384,358 +4007,6 @@
 		}
 		throw new SyntaxError("Unterminated JSON string");
 	}
-	// ../ogproof-h1-6/node_modules/@noble/hashes/_u64.js
-	var fromNumH = (n) => n / 2 ** 32 | 0;
-	var fromNumL = (n) => n >>> 0;
-	function setU64FromNum(view, byteOffset, n, isLE) {
-		const h = fromNumH(n);
-		const l = fromNumL(n);
-		view.setUint32(byteOffset, isLE ? l : h, isLE);
-		view.setUint32(byteOffset + 4, isLE ? h : l, isLE);
-	}
-	// ../ogproof-h1-6/node_modules/@noble/hashes/_md.js
-	/**
-	* Internal Merkle-Damgard hash utils.
-	* @module
-	*/
-	/**
-	* Merkle-Damgard hash construction base class.
-	* Could be used to create MD5, RIPEMD, SHA1, SHA2.
-	* Accepts only byte-aligned `Uint8Array` input, even when the underlying spec describes bit
-	* strings with partial-byte tails.
-	* @param blockLen - internal block size in bytes
-	* @param outputLen - digest size in bytes
-	* @param padOffset - trailing length field size in bytes
-	* @param isLE - whether length and state words are encoded in little-endian
-	* @example
-	* Use a concrete subclass to get the shared Merkle-Damgard update/digest flow.
-	* ```ts
-	* import { _SHA1 } from '@noble/hashes/legacy.js';
-	* const hash = new _SHA1();
-	* hash.update(new Uint8Array([97, 98, 99]));
-	* hash.digest();
-	* ```
-	*/
-	var HashMD = class {
-		blockLen;
-		outputLen;
-		canXOF = false;
-		padOffset;
-		isLE;
-		buffer;
-		view;
-		finished = false;
-		length = 0;
-		pos = 0;
-		destroyed = false;
-		constructor(blockLen, outputLen, padOffset, isLE) {
-			anumber(blockLen, "blockLen");
-			anumber(outputLen, "outputLen");
-			anumber(padOffset, "padOffset");
-			abool(isLE, "isLE");
-			this.blockLen = blockLen;
-			this.outputLen = outputLen;
-			this.padOffset = padOffset;
-			this.isLE = isLE;
-			this.buffer = new Uint8Array(blockLen);
-			this.view = createView(this.buffer);
-		}
-		update(data) {
-			aexists(this);
-			abytes(data);
-			const { view, buffer, blockLen } = this;
-			const len = data.length;
-			let processed = false;
-			for (let pos = 0; pos < len;) {
-				const take = Math.min(blockLen - this.pos, len - pos);
-				if (take === blockLen) {
-					if (len - pos < 2 * blockLen && data.byteLength - pos >= blockLen) {
-						buffer.set(len === blockLen ? data : data.subarray(pos, pos + blockLen));
-						this.process(view, 0);
-						buffer.fill(0);
-						pos += blockLen;
-						processed = true;
-						continue;
-					}
-					const dataView = createView(data);
-					for (; blockLen <= len - pos; pos += blockLen) this.process(dataView, pos);
-					processed = true;
-					continue;
-				}
-				buffer.set(pos === 0 && take === len ? data : data.subarray(pos, pos + take), this.pos);
-				this.pos += take;
-				pos += take;
-				if (this.pos === blockLen) {
-					this.process(view, 0);
-					this.pos = 0;
-					processed = true;
-				}
-			}
-			this.length += data.length;
-			if (processed) this.roundClean();
-			return this;
-		}
-		digestInto(out) {
-			aexists(this);
-			aoutput(out, this);
-			this.finished = true;
-			const { buffer, view, blockLen, isLE } = this;
-			let { pos } = this;
-			buffer[pos++] = 128;
-			buffer.fill(0, pos);
-			if (this.padOffset > blockLen - pos) {
-				this.process(view, 0);
-				buffer.fill(0);
-			}
-			setU64FromNum(view, blockLen - 8, this.length * 8, isLE);
-			this.process(view, 0);
-			this.roundClean();
-			const len = this.outputLen;
-			const outLen = len / 4;
-			const state = this.get();
-			if (len % 4 || outLen > state.length) throw new Error("invalid outputLen");
-			for (let i = 0, p = 0; i < outLen; i++, p += 4) {
-				const w = state[i];
-				if (isLE) {
-					out[p] = w;
-					out[p + 1] = w >>> 8;
-					out[p + 2] = w >>> 16;
-					out[p + 3] = w >>> 24;
-				} else {
-					out[p] = w >>> 24;
-					out[p + 1] = w >>> 16;
-					out[p + 2] = w >>> 8;
-					out[p + 3] = w;
-				}
-			}
-		}
-		digest() {
-			const { buffer, outputLen } = this;
-			this.digestInto(buffer);
-			const res = buffer.slice(0, outputLen);
-			this.destroy();
-			return res;
-		}
-		_cloneIntoMeta(to) {
-			const { buffer, length, finished, destroyed, pos } = this;
-			to.destroyed = destroyed;
-			to.finished = finished;
-			to.length = length;
-			to.pos = pos;
-			if (pos) to.buffer.set(buffer);
-			return to;
-		}
-		clone() {
-			return this._cloneInto();
-		}
-	};
-	/**
-	* Initial SHA-2 state: fractional parts of square roots of first 16 primes 2..53.
-	* Check out `test/misc/sha2-gen-iv.js` for recomputation guide.
-	*/
-	/**
-	* Derives the first 32 fractional bits of `fn(p)` for the first `out.length` primes `p`, verified
-	* against a 32-bit rolling checksum (`31 * h + w`) so a broken root implementation fails fast.
-	* @param out - destination typed array to fill
-	* @param fn - root function (`Math.sqrt` or `Math.cbrt`)
-	* @param check - expected 32-bit signed polynomial checksum over the derived words
-	* @returns The filled `out` array.
-	* @throws If the derived words fail the integrity checksum. {@link Error}
-	* @example
-	* ```ts
-	* import { _primeRoots } from '@noble/hashes/_md.js';
-	* const iv = _primeRoots(new Uint32Array(8), Math.sqrt, -1516613119);
-	* ```
-	* @internal
-	*/
-	function _primeRoots(out, fn, check) {
-		let h = 0;
-		for (let p = 2, i = 0; i < out.length; p++) {
-			let d = 2;
-			while (p % d) d++;
-			if (d === p) {
-				const w = fn(p) % 1 * 2 ** 32 | 0;
-				out[i++] = w;
-				h = (h << 5) - h + w | 0;
-			}
-		}
-		if (h !== check) throw new Error("invalid SHA2 constants");
-		return out;
-	}
-	/** Initial SHA256 state from RFC 6234 §6.1: the first 32 bits of the fractional parts of the
-	* square roots of the first eight prime numbers. Exported as a shared table; callers must treat
-	* it as read-only because constructors copy words from it by index. */
-	var SHA256_IV = /* @__PURE__ */ _primeRoots(/* @__PURE__ */ new Uint32Array(8), Math.sqrt, -0x5a65adff);
-	// ../ogproof-h1-6/node_modules/@noble/hashes/sha2.js
-	/**
-	* SHA2 hash function. A.k.a. sha256, sha384, sha512, sha512_224, sha512_256.
-	* SHA256 is the fastest hash implementable in JS, even faster than Blake3.
-	* Check out {@link https://www.rfc-editor.org/rfc/rfc4634 | RFC 4634} and
-	* {@link https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf | FIPS 180-4}.
-	* @module
-	*/
-	/**
-	* SHA-224 / SHA-256 round constants from RFC 6234 §5.1: the first 32 bits
-	* of the cube roots of the first 64 primes (2..311).
-	* Derived at import time with a 32-bit integrity checksum (~6,483-ULP margin to nearest boundary).
-	*/
-	var SHA256_K = /* @__PURE__ */ _primeRoots(/* @__PURE__ */ new Int32Array(64), Math.cbrt, -366505483);
-	/**
-	* Reusable 16-word rolling SHA-224 / SHA-256 message schedule (off-heap Int32Array avoids
-	* V8 on-heap pointer arithmetic and JSC bit-31 deopts). Shared with the short one-shot path.
-	*/
-	var SHA256_W = /* @__PURE__ */ new Int32Array(/* @__PURE__ */ new ArrayBuffer(64));
-	var sha256OneShotBusy = false;
-	function setBig32(out, pos, word) {
-		out[pos] = word >>> 24;
-		out[pos + 1] = word >>> 16;
-		out[pos + 2] = word >>> 8;
-		out[pos + 3] = word;
-	}
-	/** Reusable SHA-224 / SHA-256 chaining state for short one-shot calls. */
-	var SHA256_S = /* @__PURE__ */ new Int32Array(8);
-	function sha256Compress(S, W) {
-		let A = S[0], B = S[1], C = S[2], D = S[3], E = S[4], F = S[5], G = S[6], H = S[7];
-		let T1 = 0, T2 = 0;
-		for (let i = 0; i < 64; i += 2) {
-			const j = i & 15;
-			let w0 = W[j];
-			if (i >= 16) {
-				const W15 = W[j + 1 & 15], W2 = W[j + 14 & 15];
-				w0 = (w0 + ((W15 >>> 7 | W15 << 25) ^ (W15 >>> 18 | W15 << 14) ^ W15 >>> 3) | 0) + (W[j + 9 & 15] + ((W2 >>> 17 | W2 << 15) ^ (W2 >>> 19 | W2 << 13) ^ W2 >>> 10) | 0) | 0;
-				W[j] = w0;
-			}
-			T1 = ((H + SHA256_K[i] | 0) + w0 | 0) + (G ^ E & (F ^ G)) | 0;
-			T1 = T1 + ((E >>> 6 | E << 26) ^ (E >>> 11 | E << 21) ^ (E >>> 25 | E << 7)) | 0;
-			T2 = ((A >>> 2 | A << 30) ^ (A >>> 13 | A << 19) ^ (A >>> 22 | A << 10)) + (A & B ^ C & (A ^ B)) | 0;
-			H = G;
-			G = F;
-			F = E;
-			E = D + T1 | 0;
-			D = C;
-			C = B;
-			B = A;
-			A = T1 + T2 | 0;
-			const j1 = i + 1 & 15;
-			let w1 = W[j1];
-			if (i >= 16) {
-				const W15 = W[j1 + 1 & 15], W2 = W[j1 + 14 & 15];
-				w1 = (w1 + ((W15 >>> 7 | W15 << 25) ^ (W15 >>> 18 | W15 << 14) ^ W15 >>> 3) | 0) + (W[j1 + 9 & 15] + ((W2 >>> 17 | W2 << 15) ^ (W2 >>> 19 | W2 << 13) ^ W2 >>> 10) | 0) | 0;
-				W[j1] = w1;
-			}
-			T1 = ((H + SHA256_K[i + 1] | 0) + w1 | 0) + (G ^ E & (F ^ G)) | 0;
-			T1 = T1 + ((E >>> 6 | E << 26) ^ (E >>> 11 | E << 21) ^ (E >>> 25 | E << 7)) | 0;
-			T2 = ((A >>> 2 | A << 30) ^ (A >>> 13 | A << 19) ^ (A >>> 22 | A << 10)) + (A & B ^ C & (A ^ B)) | 0;
-			H = G;
-			G = F;
-			F = E;
-			E = D + T1 | 0;
-			D = C;
-			C = B;
-			B = A;
-			A = T1 + T2 | 0;
-		}
-		S[0] = A + S[0] | 0;
-		S[1] = B + S[1] | 0;
-		S[2] = C + S[2] | 0;
-		S[3] = D + S[3] | 0;
-		S[4] = E + S[4] | 0;
-		S[5] = F + S[5] | 0;
-		S[6] = G + S[6] | 0;
-		S[7] = H + S[7] | 0;
-	}
-	function sha256OneShotCore(input, len, IV, outputLen, W, S) {
-		S.set(IV);
-		for (let start = 0;; start += 64) {
-			const blockLen = Math.min(64, Math.max(0, len - start));
-			let pos = 0;
-			for (; pos + 4 <= blockLen; pos += 4) {
-				const offset = start + pos;
-				W[pos >>> 2] = input[offset] << 24 | input[offset + 1] << 16 | input[offset + 2] << 8 | input[offset + 3];
-			}
-			for (let i = pos >>> 2; i < 16; i++) W[i] = 0;
-			let word = 0;
-			let shift = 24;
-			for (; pos < blockLen; pos++, shift -= 8) word |= input[start + pos] << shift;
-			if (len >= start && blockLen < 64) W[pos >>> 2] = word | 128 << shift;
-			const last = len - start < 56;
-			if (last) W[15] = len * 8;
-			sha256Compress(S, W);
-			if (last) break;
-		}
-		const out = new Uint8Array(outputLen);
-		for (let pos = 0; pos < outputLen; pos += 4) setBig32(out, pos, S[pos >>> 2]);
-		return out;
-	}
-	function sha256HashOneShot(input, len, IV, outputLen) {
-		const shared = !sha256OneShotBusy;
-		const W = shared ? SHA256_W : /* @__PURE__ */ new Int32Array(16);
-		const S = shared ? SHA256_S : /* @__PURE__ */ new Int32Array(8);
-		if (shared) sha256OneShotBusy = true;
-		try {
-			return sha256OneShotCore(input, len, IV, outputLen, W, S);
-		} finally {
-			for (let i = 0; i < 16; i++) W[i] = 0;
-			for (let i = 0; i < 8; i++) S[i] = 0;
-			if (shared) sha256OneShotBusy = false;
-		}
-	}
-	function sha256Wrap(stateful, IV) {
-		const outputLen = stateful.outputLen;
-		return _wrapShortHash(stateful, 119, (input, len) => sha256HashOneShot(input, len, IV, outputLen));
-	}
-	/** Internal SHA-224 / SHA-256 compression engine from RFC 6234 §6.2. */
-	var SHA2_32B = class extends HashMD {
-		S;
-		constructor(outputLen, IV) {
-			super(64, outputLen, 8, false);
-			const S = /* @__PURE__ */ new Int32Array(8);
-			S.set(IV);
-			this.S = S;
-		}
-		get() {
-			return this.S;
-		}
-		_cloneInto(to) {
-			(to ||= new this.constructor()).S.set(this.S);
-			return this._cloneIntoMeta(to);
-		}
-		process(view, offset) {
-			for (let i = 0; i < 16; i++, offset += 4) SHA256_W[i] = view.getInt32(offset, false);
-			sha256Compress(this.S, SHA256_W);
-		}
-		roundClean() {
-			for (let i = 0; i < 16; i++) SHA256_W[i] = 0;
-		}
-		destroy() {
-			this.destroyed = true;
-			this.buffer.fill(0);
-			for (let i = 0; i < 8; i++) this.S[i] = 0;
-		}
-	};
-	/** Internal SHA-256 hash class grounded in RFC 6234 §6.2. */
-	var _SHA256 = class extends SHA2_32B {
-		constructor() {
-			super(32, SHA256_IV);
-		}
-	};
-	/**
-	* SHA2-256 hash function from RFC 4634. In JS it's the fastest: even faster than Blake3. Some info:
-	*
-	* - Trying 2^128 hashes would get 50% chance of collision, using birthday attack.
-	* - BTC network is doing 2^70 hashes/sec (2^95 hashes/year) as per 2025.
-	* - Each sha256 hash is executing 2^18 bit operations.
-	* - Good 2024 ASICs can do 200Th/sec with 3500 watts of power, corresponding to 2^36 hashes/joule.
-	* @param msg - message bytes to hash
-	* @param opts - Reserved hash options.
-	* @returns Digest bytes.
-	* @example
-	* Hash a message with SHA2-256.
-	* ```ts
-	* sha256(new Uint8Array([97, 98, 99]));
-	* ```
-	*/
-	var sha256 = /* @__PURE__ */ sha256Wrap(/* @__PURE__ */ _createHasher(() => new _SHA256(), /* @__PURE__ */ oidNist(1)), SHA256_IV);
 	// src/registry/merkle.ts
 	var LEAF_PREFIX = Uint8Array.of(0);
 	var NODE_PREFIX = Uint8Array.of(1);
@@ -4133,7 +4404,1668 @@
 			}
 		};
 	}
-	concatBytes(Uint8Array.of(0), new TextEncoder().encode("OpenTimestamps"), Uint8Array.of(0, 0), new TextEncoder().encode("Proof"), Uint8Array.of(0, 191, 137, 226, 232, 132, 232, 146, 148));
+	// node_modules/@noble/hashes/legacy.js
+	/**
+	
+	SHA1 (RFC 3174), MD5 (RFC 1321), and RIPEMD160 legacy, weak hash functions.
+	RFC 2286 only covers HMAC-RIPEMD160 wrapper material and test vectors,
+	not the base RIPEMD-160 compression spec.
+	Don't use them in a new protocol. What "weak" means:
+	
+	- Collisions can be made with 2^18 effort in MD5, 2^60 in SHA1, 2^80 in RIPEMD160.
+	- No practical pre-image attacks (only theoretical, 2^123.4)
+	- HMAC seems kinda ok: https://www.rfc-editor.org/rfc/rfc6151
+	* @module
+	*/
+	/** Initial SHA-1 state from RFC 3174 §6.1. */
+	var SHA1_IV = /* @__PURE__ */ Uint32Array.from([
+		0x67452301,
+		0xefcdab89,
+		0x98badcfe,
+		271733878,
+		0xc3d2e1f0
+	]);
+	var SHA1_W = /* @__PURE__ */ new Int32Array(/* @__PURE__ */ new ArrayBuffer(64));
+	/** Internal SHA1 legacy hash class. */
+	var _SHA1 = class extends HashMD {
+		A = SHA1_IV[0] | 0;
+		B = SHA1_IV[1] | 0;
+		C = SHA1_IV[2] | 0;
+		D = SHA1_IV[3] | 0;
+		E = SHA1_IV[4] | 0;
+		constructor() {
+			super(64, 20, 8, false);
+		}
+		get() {
+			const { A, B, C, D, E } = this;
+			return [
+				A,
+				B,
+				C,
+				D,
+				E
+			];
+		}
+		set(A, B, C, D, E) {
+			this.A = A | 0;
+			this.B = B | 0;
+			this.C = C | 0;
+			this.D = D | 0;
+			this.E = E | 0;
+		}
+		_cloneInto(to) {
+			(to ||= new this.constructor()).set(...this.get());
+			return this._cloneIntoMeta(to);
+		}
+		process(view, offset) {
+			for (let i = 0; i < 16; i++, offset += 4) SHA1_W[i] = view.getInt32(offset, false);
+			let { A, B, C, D, E } = this;
+			let x, W;
+			for (let i = 0; i < 15; i += 5) {
+				E = (((E + 0x5a827999 | 0) + SHA1_W[i] | 0) + (D ^ B & (C ^ D)) | 0) + (A << 5 | A >>> 27) | 0;
+				B = B << 30 | B >>> 2;
+				D = (((D + 0x5a827999 | 0) + SHA1_W[i + 1] | 0) + (C ^ A & (B ^ C)) | 0) + (E << 5 | E >>> 27) | 0;
+				A = A << 30 | A >>> 2;
+				C = (((C + 0x5a827999 | 0) + SHA1_W[i + 2] | 0) + (B ^ E & (A ^ B)) | 0) + (D << 5 | D >>> 27) | 0;
+				E = E << 30 | E >>> 2;
+				B = (((B + 0x5a827999 | 0) + SHA1_W[i + 3] | 0) + (A ^ D & (E ^ A)) | 0) + (C << 5 | C >>> 27) | 0;
+				D = D << 30 | D >>> 2;
+				A = (((A + 0x5a827999 | 0) + SHA1_W[i + 4] | 0) + (E ^ C & (D ^ E)) | 0) + (B << 5 | B >>> 27) | 0;
+				C = C << 30 | C >>> 2;
+			}
+			E = (((E + 0x5a827999 | 0) + SHA1_W[15] | 0) + (D ^ B & (C ^ D)) | 0) + (A << 5 | A >>> 27) | 0;
+			B = B << 30 | B >>> 2;
+			x = SHA1_W[13] ^ SHA1_W[8] ^ SHA1_W[2] ^ SHA1_W[0];
+			W = SHA1_W[0] = x << 1 | x >>> 31;
+			D = (((D + 0x5a827999 | 0) + W | 0) + (C ^ A & (B ^ C)) | 0) + (E << 5 | E >>> 27) | 0;
+			A = A << 30 | A >>> 2;
+			x = SHA1_W[14] ^ SHA1_W[9] ^ SHA1_W[3] ^ SHA1_W[1];
+			W = SHA1_W[1] = x << 1 | x >>> 31;
+			C = (((C + 0x5a827999 | 0) + W | 0) + (B ^ E & (A ^ B)) | 0) + (D << 5 | D >>> 27) | 0;
+			E = E << 30 | E >>> 2;
+			x = SHA1_W[15] ^ SHA1_W[10] ^ SHA1_W[4] ^ SHA1_W[2];
+			W = SHA1_W[2] = x << 1 | x >>> 31;
+			B = (((B + 0x5a827999 | 0) + W | 0) + (A ^ D & (E ^ A)) | 0) + (C << 5 | C >>> 27) | 0;
+			D = D << 30 | D >>> 2;
+			x = SHA1_W[0] ^ SHA1_W[11] ^ SHA1_W[5] ^ SHA1_W[3];
+			W = SHA1_W[3] = x << 1 | x >>> 31;
+			A = (((A + 0x5a827999 | 0) + W | 0) + (E ^ C & (D ^ E)) | 0) + (B << 5 | B >>> 27) | 0;
+			C = C << 30 | C >>> 2;
+			for (let i = 20; i < 40; i += 5) {
+				x = SHA1_W[i + 13 & 15] ^ SHA1_W[i + 8 & 15] ^ SHA1_W[i + 2 & 15] ^ SHA1_W[i & 15];
+				W = SHA1_W[i & 15] = x << 1 | x >>> 31;
+				E = (((E + 0x6ed9eba1 | 0) + W | 0) + (B ^ (C ^ D)) | 0) + (A << 5 | A >>> 27) | 0;
+				B = B << 30 | B >>> 2;
+				x = SHA1_W[i + 14 & 15] ^ SHA1_W[i + 9 & 15] ^ SHA1_W[i + 3 & 15] ^ SHA1_W[i + 1 & 15];
+				W = SHA1_W[i + 1 & 15] = x << 1 | x >>> 31;
+				D = (((D + 0x6ed9eba1 | 0) + W | 0) + (A ^ (B ^ C)) | 0) + (E << 5 | E >>> 27) | 0;
+				A = A << 30 | A >>> 2;
+				x = SHA1_W[i + 15 & 15] ^ SHA1_W[i + 10 & 15] ^ SHA1_W[i + 4 & 15] ^ SHA1_W[i + 2 & 15];
+				W = SHA1_W[i + 2 & 15] = x << 1 | x >>> 31;
+				C = (((C + 0x6ed9eba1 | 0) + W | 0) + (E ^ (A ^ B)) | 0) + (D << 5 | D >>> 27) | 0;
+				E = E << 30 | E >>> 2;
+				x = SHA1_W[i & 15] ^ SHA1_W[i + 11 & 15] ^ SHA1_W[i + 5 & 15] ^ SHA1_W[i + 3 & 15];
+				W = SHA1_W[i + 3 & 15] = x << 1 | x >>> 31;
+				B = (((B + 0x6ed9eba1 | 0) + W | 0) + (D ^ (E ^ A)) | 0) + (C << 5 | C >>> 27) | 0;
+				D = D << 30 | D >>> 2;
+				x = SHA1_W[i + 1 & 15] ^ SHA1_W[i + 12 & 15] ^ SHA1_W[i + 6 & 15] ^ SHA1_W[i + 4 & 15];
+				W = SHA1_W[i + 4 & 15] = x << 1 | x >>> 31;
+				A = (((A + 0x6ed9eba1 | 0) + W | 0) + (C ^ (D ^ E)) | 0) + (B << 5 | B >>> 27) | 0;
+				C = C << 30 | C >>> 2;
+			}
+			for (let i = 40; i < 60; i += 5) {
+				x = SHA1_W[i + 13 & 15] ^ SHA1_W[i + 8 & 15] ^ SHA1_W[i + 2 & 15] ^ SHA1_W[i & 15];
+				W = SHA1_W[i & 15] = x << 1 | x >>> 31;
+				E = (((E + -0x70e44324 | 0) + W | 0) + (B & C | D & (B | C)) | 0) + (A << 5 | A >>> 27) | 0;
+				B = B << 30 | B >>> 2;
+				x = SHA1_W[i + 14 & 15] ^ SHA1_W[i + 9 & 15] ^ SHA1_W[i + 3 & 15] ^ SHA1_W[i + 1 & 15];
+				W = SHA1_W[i + 1 & 15] = x << 1 | x >>> 31;
+				D = (((D + -0x70e44324 | 0) + W | 0) + (A & B | C & (A | B)) | 0) + (E << 5 | E >>> 27) | 0;
+				A = A << 30 | A >>> 2;
+				x = SHA1_W[i + 15 & 15] ^ SHA1_W[i + 10 & 15] ^ SHA1_W[i + 4 & 15] ^ SHA1_W[i + 2 & 15];
+				W = SHA1_W[i + 2 & 15] = x << 1 | x >>> 31;
+				C = (((C + -0x70e44324 | 0) + W | 0) + (E & A | B & (E | A)) | 0) + (D << 5 | D >>> 27) | 0;
+				E = E << 30 | E >>> 2;
+				x = SHA1_W[i & 15] ^ SHA1_W[i + 11 & 15] ^ SHA1_W[i + 5 & 15] ^ SHA1_W[i + 3 & 15];
+				W = SHA1_W[i + 3 & 15] = x << 1 | x >>> 31;
+				B = (((B + -0x70e44324 | 0) + W | 0) + (D & E | A & (D | E)) | 0) + (C << 5 | C >>> 27) | 0;
+				D = D << 30 | D >>> 2;
+				x = SHA1_W[i + 1 & 15] ^ SHA1_W[i + 12 & 15] ^ SHA1_W[i + 6 & 15] ^ SHA1_W[i + 4 & 15];
+				W = SHA1_W[i + 4 & 15] = x << 1 | x >>> 31;
+				A = (((A + -0x70e44324 | 0) + W | 0) + (C & D | E & (C | D)) | 0) + (B << 5 | B >>> 27) | 0;
+				C = C << 30 | C >>> 2;
+			}
+			for (let i = 60; i < 80; i += 5) {
+				x = SHA1_W[i + 13 & 15] ^ SHA1_W[i + 8 & 15] ^ SHA1_W[i + 2 & 15] ^ SHA1_W[i & 15];
+				W = SHA1_W[i & 15] = x << 1 | x >>> 31;
+				E = (((E + -899497514 | 0) + W | 0) + (B ^ (C ^ D)) | 0) + (A << 5 | A >>> 27) | 0;
+				B = B << 30 | B >>> 2;
+				x = SHA1_W[i + 14 & 15] ^ SHA1_W[i + 9 & 15] ^ SHA1_W[i + 3 & 15] ^ SHA1_W[i + 1 & 15];
+				W = SHA1_W[i + 1 & 15] = x << 1 | x >>> 31;
+				D = (((D + -899497514 | 0) + W | 0) + (A ^ (B ^ C)) | 0) + (E << 5 | E >>> 27) | 0;
+				A = A << 30 | A >>> 2;
+				x = SHA1_W[i + 15 & 15] ^ SHA1_W[i + 10 & 15] ^ SHA1_W[i + 4 & 15] ^ SHA1_W[i + 2 & 15];
+				W = SHA1_W[i + 2 & 15] = x << 1 | x >>> 31;
+				C = (((C + -899497514 | 0) + W | 0) + (E ^ (A ^ B)) | 0) + (D << 5 | D >>> 27) | 0;
+				E = E << 30 | E >>> 2;
+				x = SHA1_W[i & 15] ^ SHA1_W[i + 11 & 15] ^ SHA1_W[i + 5 & 15] ^ SHA1_W[i + 3 & 15];
+				W = SHA1_W[i + 3 & 15] = x << 1 | x >>> 31;
+				B = (((B + -899497514 | 0) + W | 0) + (D ^ (E ^ A)) | 0) + (C << 5 | C >>> 27) | 0;
+				D = D << 30 | D >>> 2;
+				x = SHA1_W[i + 1 & 15] ^ SHA1_W[i + 12 & 15] ^ SHA1_W[i + 6 & 15] ^ SHA1_W[i + 4 & 15];
+				W = SHA1_W[i + 4 & 15] = x << 1 | x >>> 31;
+				A = (((A + -899497514 | 0) + W | 0) + (C ^ (D ^ E)) | 0) + (B << 5 | B >>> 27) | 0;
+				C = C << 30 | C >>> 2;
+			}
+			this.set(A + this.A | 0, B + this.B | 0, C + this.C | 0, D + this.D | 0, E + this.E | 0);
+		}
+		roundClean() {
+			for (let i = 0; i < 16; i++) SHA1_W[i] = 0;
+		}
+		destroy() {
+			this.destroyed = true;
+			this.set(0, 0, 0, 0, 0);
+			this.buffer.fill(0);
+		}
+	};
+	/**
+	* SHA1 (RFC 3174) legacy hash function. It was cryptographically broken.
+	* @param msg - message bytes to hash
+	* @param opts - Reserved hash options.
+	* @returns Digest bytes.
+	* @example
+	* Hash a message with SHA1.
+	* ```ts
+	* sha1(new Uint8Array([97, 98, 99]));
+	* ```
+	*/
+	var sha1 = /* @__PURE__ */ _createHasher(() => new _SHA1());
+	var BUF_160 = /* @__PURE__ */ new Int32Array(/* @__PURE__ */ new ArrayBuffer(64));
+	var RIPEMD160_ONE_SHOT_W = /* @__PURE__ */ new Int32Array(32);
+	var RIPEMD160_ONE_SHOT_S = /* @__PURE__ */ new Int32Array(/* @__PURE__ */ new ArrayBuffer(20));
+	var RIPEMD160_IV = /* @__PURE__ */ Int32Array.from([
+		0x67452301,
+		0xefcdab89,
+		0x98badcfe,
+		271733878,
+		0xc3d2e1f0
+	]);
+	function setLittle32(out, pos, word) {
+		out[pos] = word;
+		out[pos + 1] = word >>> 8;
+		out[pos + 2] = word >>> 16;
+		out[pos + 3] = word >>> 24;
+	}
+	function ripemd160Compress(S, W) {
+		let al = S[0], ar = al, bl = S[1], br = bl, cl = S[2], cr = cl, dl = S[3], dr = dl, el = S[4], er = el, x, t;
+		x = (al + W[0] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 11 | x >>> 21) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[5] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 8 | x >>> 24) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = (al + W[1] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 14 | x >>> 18) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[14] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 9 | x >>> 23) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = (al + W[2] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 15 | x >>> 17) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[7] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 9 | x >>> 23) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = (al + W[3] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 12 | x >>> 20) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[0] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 11 | x >>> 21) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = (al + W[4] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 5 | x >>> 27) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[9] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 13 | x >>> 19) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = (al + W[5] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 8 | x >>> 24) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[2] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 15 | x >>> 17) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = (al + W[6] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 7 | x >>> 25) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[11] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 15 | x >>> 17) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = (al + W[7] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 9 | x >>> 23) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[4] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 5 | x >>> 27) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = (al + W[8] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 11 | x >>> 21) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[13] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 7 | x >>> 25) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = (al + W[9] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 13 | x >>> 19) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[6] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 7 | x >>> 25) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = (al + W[10] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 14 | x >>> 18) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[15] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 8 | x >>> 24) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = (al + W[11] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 15 | x >>> 17) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[8] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 11 | x >>> 21) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = (al + W[12] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 6 | x >>> 26) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[1] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 14 | x >>> 18) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = (al + W[13] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 7 | x >>> 25) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[10] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 14 | x >>> 18) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = (al + W[14] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 9 | x >>> 23) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[3] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 12 | x >>> 20) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = (al + W[15] | 0) + (bl ^ (cl ^ dl)) | 0;
+		t = (x << 8 | x >>> 24) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x50a28be6 | 0) + W[12] | 0) + (br ^ (cr | ~dr)) | 0;
+		t = (x << 6 | x >>> 26) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[7] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 7 | x >>> 25) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[6] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 9 | x >>> 23) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[4] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 6 | x >>> 26) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[11] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 13 | x >>> 19) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[13] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 8 | x >>> 24) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[3] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 15 | x >>> 17) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[1] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 13 | x >>> 19) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[7] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 7 | x >>> 25) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[10] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 11 | x >>> 21) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[0] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 12 | x >>> 20) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[6] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 9 | x >>> 23) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[13] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 8 | x >>> 24) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[15] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 7 | x >>> 25) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[5] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 9 | x >>> 23) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[3] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 15 | x >>> 17) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[10] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 11 | x >>> 21) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[12] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 7 | x >>> 25) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[14] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 7 | x >>> 25) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[0] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 12 | x >>> 20) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[15] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 7 | x >>> 25) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[9] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 15 | x >>> 17) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[8] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 12 | x >>> 20) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[5] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 9 | x >>> 23) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[12] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 7 | x >>> 25) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[2] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 11 | x >>> 21) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[4] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 6 | x >>> 26) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[14] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 7 | x >>> 25) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[9] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 15 | x >>> 17) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[11] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 13 | x >>> 19) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[1] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 13 | x >>> 19) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x5a827999 | 0) + W[8] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+		t = (x << 12 | x >>> 20) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x5c4dd124 | 0) + W[2] | 0) + (br & dr | cr & ~dr) | 0;
+		t = (x << 11 | x >>> 21) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[3] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 11 | x >>> 21) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[15] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 9 | x >>> 23) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[10] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 13 | x >>> 19) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[5] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 7 | x >>> 25) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[14] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 6 | x >>> 26) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[1] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 15 | x >>> 17) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[4] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 7 | x >>> 25) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[3] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 11 | x >>> 21) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[9] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 14 | x >>> 18) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[7] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 8 | x >>> 24) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[15] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 9 | x >>> 23) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[14] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 6 | x >>> 26) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[8] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 13 | x >>> 19) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[6] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 6 | x >>> 26) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[1] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 15 | x >>> 17) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[9] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 14 | x >>> 18) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[2] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 14 | x >>> 18) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[11] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 12 | x >>> 20) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[7] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 8 | x >>> 24) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[8] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 13 | x >>> 19) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[0] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 13 | x >>> 19) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[12] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 5 | x >>> 27) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[6] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 6 | x >>> 26) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[2] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 14 | x >>> 18) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[13] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 5 | x >>> 27) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[10] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 13 | x >>> 19) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[11] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 12 | x >>> 20) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[0] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 13 | x >>> 19) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[5] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 7 | x >>> 25) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[4] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 7 | x >>> 25) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + 0x6ed9eba1 | 0) + W[12] | 0) + ((bl | ~cl) ^ dl) | 0;
+		t = (x << 5 | x >>> 27) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x6d703ef3 | 0) + W[13] | 0) + ((br | ~cr) ^ dr) | 0;
+		t = (x << 5 | x >>> 27) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[1] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 11 | x >>> 21) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[8] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 15 | x >>> 17) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[9] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 12 | x >>> 20) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[6] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 5 | x >>> 27) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[11] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 14 | x >>> 18) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[4] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 8 | x >>> 24) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[10] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 15 | x >>> 17) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[1] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 11 | x >>> 21) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[0] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 14 | x >>> 18) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[3] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 14 | x >>> 18) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[8] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 15 | x >>> 17) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[11] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 14 | x >>> 18) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[12] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 9 | x >>> 23) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[15] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 6 | x >>> 26) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[4] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 8 | x >>> 24) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[0] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 14 | x >>> 18) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[13] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 9 | x >>> 23) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[5] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 6 | x >>> 26) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[3] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 14 | x >>> 18) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[12] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 9 | x >>> 23) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[7] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 5 | x >>> 27) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[2] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 12 | x >>> 20) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[15] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 6 | x >>> 26) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[13] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 9 | x >>> 23) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[14] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 8 | x >>> 24) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[9] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 12 | x >>> 20) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[5] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 6 | x >>> 26) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[7] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 5 | x >>> 27) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[6] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 5 | x >>> 27) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[10] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 15 | x >>> 17) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x70e44324 | 0) + W[2] | 0) + (bl & dl | cl & ~dl) | 0;
+		t = (x << 12 | x >>> 20) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = ((ar + 0x7a6d76e9 | 0) + W[14] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+		t = (x << 8 | x >>> 24) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[4] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 9 | x >>> 23) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[12] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 8 | x >>> 24) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[0] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 15 | x >>> 17) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[15] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 5 | x >>> 27) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[5] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 5 | x >>> 27) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[10] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 12 | x >>> 20) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[9] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 11 | x >>> 21) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[4] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 9 | x >>> 23) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[7] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 6 | x >>> 26) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[1] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 12 | x >>> 20) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[12] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 8 | x >>> 24) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[5] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 5 | x >>> 27) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[2] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 13 | x >>> 19) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[8] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 14 | x >>> 18) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[10] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 12 | x >>> 20) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[7] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 6 | x >>> 26) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[14] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 5 | x >>> 27) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[6] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 8 | x >>> 24) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[1] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 12 | x >>> 20) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[2] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 13 | x >>> 19) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[3] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 13 | x >>> 19) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[13] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 6 | x >>> 26) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[8] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 14 | x >>> 18) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[14] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 5 | x >>> 27) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[11] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 11 | x >>> 21) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[0] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 15 | x >>> 17) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[6] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 8 | x >>> 24) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[3] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 13 | x >>> 19) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[15] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 5 | x >>> 27) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[9] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 11 | x >>> 21) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		x = ((al + -0x56ac02b2 | 0) + W[13] | 0) + (bl ^ (cl | ~dl)) | 0;
+		t = (x << 6 | x >>> 26) + el | 0;
+		al = el;
+		el = dl;
+		dl = cl << 10 | cl >>> 22;
+		cl = bl;
+		bl = t;
+		x = (ar + W[11] | 0) + (br ^ (cr ^ dr)) | 0;
+		t = (x << 11 | x >>> 21) + er | 0;
+		ar = er;
+		er = dr;
+		dr = cr << 10 | cr >>> 22;
+		cr = br;
+		br = t;
+		t = (S[1] + cl | 0) + dr | 0;
+		S[1] = (S[2] + dl | 0) + er | 0;
+		S[2] = (S[3] + el | 0) + ar | 0;
+		S[3] = (S[4] + al | 0) + br | 0;
+		S[4] = (S[0] + bl | 0) + cr | 0;
+		S[0] = t;
+	}
+	function ripemd160OneShotCore(input, len, W, S) {
+		let pos = 0;
+		for (; pos + 4 <= len; pos += 4) W[pos >>> 2] = input[pos] | input[pos + 1] << 8 | input[pos + 2] << 16 | input[pos + 3] << 24;
+		let word = 0, shift = 0;
+		for (; pos < len; pos++, shift += 8) word |= input[pos] << shift;
+		W[pos >>> 2] = word | 128 << shift;
+		const two = len > 55;
+		W[two ? 30 : 14] = len * 8;
+		S.set(RIPEMD160_IV);
+		ripemd160Compress(S, W);
+		if (two) {
+			for (let i = 0; i < 16; i++) W[i] = W[i + 16];
+			ripemd160Compress(S, W);
+		}
+		const out = /* @__PURE__ */ new Uint8Array(20);
+		for (let i = 0; i < 5; i++) setLittle32(out, 4 * i, S[i]);
+		return out;
+	}
+	function ripemd160HashOneShot(input, len) {
+		try {
+			return ripemd160OneShotCore(input, len, RIPEMD160_ONE_SHOT_W, RIPEMD160_ONE_SHOT_S);
+		} finally {
+			const used = len > 55 ? 32 : 16;
+			for (let i = 0; i < used; i++) RIPEMD160_ONE_SHOT_W[i] = 0;
+			for (let i = 0; i < 5; i++) RIPEMD160_ONE_SHOT_S[i] = 0;
+		}
+	}
+	/**
+	* Internal RIPEMD-160 legacy hash class.
+	* RFC 2286 only adds HMAC-RIPEMD160 material, not the core hash specification.
+	*/
+	var _RIPEMD160 = class extends HashMD {
+		S = RIPEMD160_IV.slice();
+		constructor() {
+			super(64, 20, 8, true);
+		}
+		get() {
+			return this.S;
+		}
+		_cloneInto(to) {
+			(to ||= new this.constructor()).S.set(this.S);
+			return this._cloneIntoMeta(to);
+		}
+		process(view, offset) {
+			for (let i = 0; i < 16; i++, offset += 4) BUF_160[i] = view.getInt32(offset, true);
+			ripemd160Compress(this.S, BUF_160);
+		}
+		roundClean() {
+			for (let i = 0; i < 16; i++) BUF_160[i] = 0;
+		}
+		destroy() {
+			this.destroyed = true;
+			this.buffer.fill(0);
+			for (let i = 0; i < 5; i++) this.S[i] = 0;
+		}
+	};
+	var ripemd160Stateful = /* @__PURE__ */ _createHasher(() => new _RIPEMD160());
+	function ripemd160Wrap(stateful) {
+		return _wrapShortHash(stateful, 119, ripemd160HashOneShot);
+	}
+	/**
+	* RIPEMD-160 - a legacy hash function from 1990s.
+	* RFC 2286 only covers HMAC-RIPEMD160 test material; the links below point
+	* at the base RIPEMD-160 references.
+	* * {@link https://homes.esat.kuleuven.be/~bosselae/ripemd160.html}
+	* * {@link https://homes.esat.kuleuven.be/~bosselae/ripemd160/pdf/AB-9601/AB-9601.pdf}
+	* @param msg - message bytes to hash
+	* @param opts - Reserved hash options.
+	* @returns Digest bytes.
+	* @example
+	* Hash a message with RIPEMD-160.
+	* ```ts
+	* ripemd160(new Uint8Array([97, 98, 99]));
+	* ```
+	*/
+	var ripemd160 = /* @__PURE__ */ ripemd160Wrap(ripemd160Stateful);
+	// src/registry/opentimestamps.ts
+	var HEADER = concatBytes(Uint8Array.of(0), new TextEncoder().encode("OpenTimestamps"), Uint8Array.of(0, 0), new TextEncoder().encode("Proof"), Uint8Array.of(0, 191, 137, 226, 232, 132, 232, 146, 148));
+	var MAJOR_VERSION = 1;
+	var DIGEST_LENGTH = 32;
+	var MAX_MSG_LENGTH = 4096;
+	var MAX_PAYLOAD_LENGTH = 8192;
+	var MAX_URI_LENGTH = 1e3;
+	var MAX_DEPTH = 256;
+	var URI_PATTERN = /^[A-Za-z0-9._/:-]+$/;
+	var TAG_ATTESTATION = 0;
+	var TAG_FORK = 255;
+	var OP_TAGS = {
+		sha1: 2,
+		ripemd160: 3,
+		sha256: 8,
+		keccak256: 103,
+		append: 240,
+		prepend: 241
+	};
+	var PENDING_TAG = "83dfe30d2ef90c8e";
+	var BITCOIN_TAG = "0588960d73d71901";
+	var OtsError = class extends Error {
+		name = "OtsError";
+	};
+	var Reader = class {
+		#bytes;
+		#pos = 0;
+		constructor(bytes) {
+			this.#bytes = bytes;
+		}
+		byte() {
+			const value = this.#bytes[this.#pos];
+			if (value === void 0) throw new OtsError("Unexpected end of proof");
+			this.#pos += 1;
+			return value;
+		}
+		bytes(length) {
+			if (this.#pos + length > this.#bytes.length) throw new OtsError("Unexpected end of proof");
+			const value = this.#bytes.slice(this.#pos, this.#pos + length);
+			this.#pos += length;
+			return value;
+		}
+		varuint() {
+			let value = 0;
+			for (let shift = 0;; shift += 7) {
+				if (shift > 49) throw new OtsError("Varuint too large");
+				const byte = this.byte();
+				value += (byte & 127) * 2 ** shift;
+				if ((byte & 128) === 0) return value;
+			}
+		}
+		varbytes(maxLength) {
+			const length = this.varuint();
+			if (length > maxLength) throw new OtsError(`Field longer than ${maxLength} bytes`);
+			return this.bytes(length);
+		}
+		assertEnd() {
+			if (this.#pos !== this.#bytes.length) throw new OtsError("Trailing bytes after proof");
+		}
+	};
+	function bytesEqual(a, b) {
+		return a.length === b.length && a.every((value, index) => value === b[index]);
+	}
+	function emptyTimestamp(msg) {
+		return {
+			msg,
+			attestations: [],
+			branches: []
+		};
+	}
+	function applyOperation(op, msg) {
+		let result;
+		switch (op.kind) {
+			case "sha1":
+				result = sha1(msg);
+				break;
+			case "ripemd160":
+				result = ripemd160(msg);
+				break;
+			case "sha256":
+				result = sha256(msg);
+				break;
+			case "keccak256":
+				result = keccak_256(msg);
+				break;
+			case "append":
+				result = concatBytes(msg, op.arg);
+				break;
+			case "prepend": result = concatBytes(op.arg, msg);
+		}
+		if (result.length > MAX_MSG_LENGTH) throw new OtsError("Operation result too long");
+		return result;
+	}
+	function readOperation(reader, tag) {
+		switch (tag) {
+			case OP_TAGS.sha1: return { kind: "sha1" };
+			case OP_TAGS.ripemd160: return { kind: "ripemd160" };
+			case OP_TAGS.sha256: return { kind: "sha256" };
+			case OP_TAGS.keccak256: return { kind: "keccak256" };
+			case OP_TAGS.append:
+			case OP_TAGS.prepend: {
+				const arg = reader.varbytes(MAX_MSG_LENGTH);
+				if (arg.length === 0) throw new OtsError("Empty operation argument");
+				return {
+					kind: tag === OP_TAGS.append ? "append" : "prepend",
+					arg
+				};
+			}
+			default: throw new OtsError(`Unsupported operation tag 0x${tag.toString(16).padStart(2, "0")}`);
+		}
+	}
+	function readAttestation(reader) {
+		const tag = reader.bytes(8);
+		const payload = reader.varbytes(MAX_PAYLOAD_LENGTH);
+		const payloadReader = new Reader(payload);
+		switch (bytesToHex(tag)) {
+			case PENDING_TAG: {
+				const uri = new TextDecoder().decode(payloadReader.varbytes(MAX_URI_LENGTH));
+				payloadReader.assertEnd();
+				if (!URI_PATTERN.test(uri)) throw new OtsError("Invalid calendar URI in attestation");
+				return {
+					kind: "pending",
+					uri
+				};
+			}
+			case BITCOIN_TAG: {
+				const height = payloadReader.varuint();
+				payloadReader.assertEnd();
+				return {
+					kind: "bitcoin",
+					height
+				};
+			}
+			default: return {
+				kind: "unknown",
+				tag,
+				payload
+			};
+		}
+	}
+	function readTimestamp(reader, msg, depth) {
+		if (depth > MAX_DEPTH) throw new OtsError("Proof nested too deeply");
+		const node = emptyTimestamp(msg);
+		const readItem = (tag) => {
+			if (tag === TAG_ATTESTATION) {
+				node.attestations.push(readAttestation(reader));
+				return;
+			}
+			const op = readOperation(reader, tag);
+			node.branches.push({
+				op,
+				child: readTimestamp(reader, applyOperation(op, msg), depth + 1)
+			});
+		};
+		let tag = reader.byte();
+		while (tag === TAG_FORK) {
+			readItem(reader.byte());
+			tag = reader.byte();
+		}
+		readItem(tag);
+		return node;
+	}
+	function parseOtsProof(bytes) {
+		const reader = new Reader(bytes);
+		if (!bytesEqual(reader.bytes(HEADER.length), HEADER)) throw new OtsError("Not an OpenTimestamps proof");
+		const version = reader.varuint();
+		if (version !== MAJOR_VERSION) throw new OtsError(`Unsupported proof version ${version}`);
+		if (reader.byte() !== OP_TAGS.sha256) throw new OtsError("Only SHA-256 file digests are supported");
+		const digest = reader.bytes(DIGEST_LENGTH);
+		const timestamp = readTimestamp(reader, digest, 0);
+		reader.assertEnd();
+		return {
+			digest,
+			timestamp
+		};
+	}
+	function collectStatus(node, pending, bitcoin) {
+		for (const attestation of node.attestations) {
+			if (attestation.kind === "pending") pending.add(attestation.uri);
+			if (attestation.kind === "bitcoin") {
+				if (node.msg.length !== DIGEST_LENGTH) throw new OtsError("Bitcoin attestation on a non-32-byte message");
+				bitcoin.push({
+					height: attestation.height,
+					merkleRoot: bytesToHex(node.msg.slice().reverse())
+				});
+			}
+		}
+		for (const { child } of node.branches) collectStatus(child, pending, bitcoin);
+	}
+	/** Reads the attestations in a proof. Confirmed here means claimed, not checked against the chain. */
+	function inspectOtsProof(bytes, expectedDigest) {
+		try {
+			const proof = parseOtsProof(bytes);
+			if (expectedDigest && !bytesEqual(proof.digest, expectedDigest)) return {
+				status: "error",
+				message: "Proof digest does not match the expected digest"
+			};
+			const pending = /* @__PURE__ */ new Set();
+			const bitcoin = [];
+			collectStatus(proof.timestamp, pending, bitcoin);
+			if (bitcoin.length > 0) return {
+				status: "confirmed",
+				bitcoin: bitcoin.sort((a, b) => a.height - b.height)
+			};
+			if (pending.size > 0) return {
+				status: "pending",
+				calendars: [...pending]
+			};
+			return {
+				status: "error",
+				message: "Proof has no supported attestations"
+			};
+		} catch (error) {
+			if (error instanceof OtsError) return {
+				status: "error",
+				message: error.message
+			};
+			throw error;
+		}
+	}
+	/** Builds the contract's verifyTimestamp: each claimed block is checked against a header source. */
+	function createTimestampVerifier(lookup) {
+		return async ({ evidence, expectedDigest }) => {
+			let status;
+			try {
+				const proof = decodeBase64Url(evidence.proof);
+				if (proof === null) return {
+					status: "error",
+					message: "Timestamp proof is not canonical base64url"
+				};
+				status = inspectOtsProof(proof, hexToBytes(expectedDigest));
+			} catch (error) {
+				return {
+					status: "error",
+					message: error instanceof Error ? error.message : String(error)
+				};
+			}
+			if (status.status === "pending") return { status: "pending" };
+			if (status.status === "error") return status;
+			const [earliest] = status.bitcoin;
+			if (!earliest) return {
+				status: "error",
+				message: "Proof has no Bitcoin attestation"
+			};
+			let header;
+			try {
+				header = await lookup(earliest.height);
+			} catch {
+				return {
+					status: "not_checked",
+					reason: "verification_unavailable"
+				};
+			}
+			if (header.merkleRoot.toLowerCase() !== earliest.merkleRoot) return {
+				status: "error",
+				message: `Merkle root mismatch at block ${earliest.height}`
+			};
+			return {
+				status: "confirmed",
+				blockHeight: earliest.height,
+				blockHash: header.hash.toLowerCase(),
+				blockTime: (/* @__PURE__ */ new Date(header.time * 1e3)).toISOString()
+			};
+		};
+	}
 	// src/web/app-config.ts
 	var APP_PROFILE = supportedProfile(8);
 	/** Experimental and uncalibrated: the starting thresholds of the H1.5 comparison demo. */
@@ -4151,6 +6083,216 @@
 		supportedProfile: APP_PROFILE,
 		supportedPolicy: APP_POLICY
 	};
+	// src/web/index-client.ts
+	var MAX_RESPONSE_BYTES = 2097152;
+	/** Longer than the 10 seconds the server may spend asking calendars to stamp. */
+	var REQUEST_TIMEOUT_MS = 2e4;
+	var MAX_MESSAGE_LENGTH = 300;
+	var UTC_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+	var ERROR_CODES = {
+		invalid_image: true,
+		unsupported_image_format: true,
+		invalid_fingerprint: true,
+		unsupported_format: true,
+		unsupported_profile: true,
+		unsupported_policy: true,
+		invalid_manifest: true,
+		merkle_mismatch: true,
+		invalid_signature: true,
+		id_mismatch: true,
+		signing_failed: true,
+		network_error: true,
+		registration_rejected: true,
+		invalid_response: true
+	};
+	function createIndexClient({ fetch, baseUrl = "/api", timeoutMs = REQUEST_TIMEOUT_MS }) {
+		/** Sends one request and unwraps the `Result` envelope. */
+		async function exchange(path, init) {
+			const controller = new AbortController();
+			const timer = setTimeout(() => controller.abort(), timeoutMs);
+			let status;
+			let bytes;
+			try {
+				const response = await fetch(`${baseUrl}${path}`, {
+					...init,
+					signal: controller.signal,
+					cache: "no-store",
+					credentials: "omit",
+					redirect: "error"
+				});
+				status = response.status;
+				bytes = await readCapped(response);
+			} catch {
+				return failure$1("network_error", controller.signal.aborted ? "The index server did not answer in time." : "The index server could not be reached.");
+			} finally {
+				clearTimeout(timer);
+			}
+			if (bytes === null) return unusable("The answer from the index server is too large.");
+			const problem = `The index server gave an unusable answer (HTTP ${status}). Check that it is running.`;
+			let body;
+			try {
+				body = parseJsonStrict(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+			} catch {
+				return unusable(problem);
+			}
+			if (hasKeys(body, ["ok", "value"]) && body["ok"] === true && status >= 200 && status < 300) return {
+				ok: true,
+				value: {
+					status,
+					value: body["value"]
+				}
+			};
+			if (hasKeys(body, ["ok", "error"]) && body["ok"] === false && status >= 400) {
+				const error = readError(body["error"]);
+				if (error) return {
+					ok: false,
+					error
+				};
+			}
+			return unusable(problem);
+		}
+		return {
+			async register(manifest) {
+				const answer = await exchange("/manifests", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(manifest)
+				});
+				return answer.ok ? readReceipt(answer.value, manifest.registrationId) : answer;
+			},
+			async search(query) {
+				const answer = await exchange(`/search?${new URLSearchParams({
+					globalHash: query.globalHash,
+					profileId: query.profileId,
+					profileVersion: String(query.profileVersion),
+					gridSize: String(query.gridSize),
+					maxDistance: String(query.maxDistance),
+					limit: String(query.limit)
+				})}`, { method: "GET" });
+				if (!answer.ok) return answer;
+				const { status, value } = answer.value;
+				if (status !== 200 || !hasKeys(value, ["candidates", "truncated"]) || !Array.isArray(value["candidates"]) || value["candidates"].length > query.limit || typeof value["truncated"] !== "boolean") return unusable("The index server sent a malformed search result.");
+				return {
+					ok: true,
+					value: {
+						candidates: value["candidates"],
+						truncated: value["truncated"]
+					}
+				};
+			}
+		};
+	}
+	function readReceipt({ status, value }, registrationId) {
+		const malformed = () => unusable("The index server sent a malformed acknowledgment.");
+		if (!hasKeys(value, [
+			"status",
+			"registrationId",
+			"disposition",
+			"receivedAt",
+			"reportedTimestamp"
+		])) return malformed();
+		if (value["registrationId"] !== registrationId) return unusable("The acknowledgment names a different registration ID.");
+		const disposition = status === 201 ? "created" : status === 200 ? "already_exists" : null;
+		const receivedAt = value["receivedAt"];
+		const reportedTimestamp = readReportedTimestamp(value["reportedTimestamp"]);
+		if (value["status"] !== "registered" || disposition === null || value["disposition"] !== disposition || !isUtcTimestamp(receivedAt) || reportedTimestamp === null) return malformed();
+		return {
+			ok: true,
+			value: {
+				status: "registered",
+				registrationId,
+				disposition,
+				receivedAt,
+				reportedTimestamp
+			}
+		};
+	}
+	function readReportedTimestamp(value) {
+		if (hasKeys(value, ["status"])) {
+			const status = value["status"];
+			return status === "pending" || status === "confirmed" ? { status } : null;
+		}
+		return hasKeys(value, ["status", "message"]) && value["status"] === "error" && typeof value["message"] === "string" ? {
+			status: "error",
+			message: value["message"].slice(0, MAX_MESSAGE_LENGTH)
+		} : null;
+	}
+	function readError(value) {
+		if (!hasKeys(value, ["code", "message"])) return null;
+		const { code, message } = value;
+		return typeof code === "string" && Object.hasOwn(ERROR_CODES, code) && typeof message === "string" ? {
+			code,
+			message: message.slice(0, MAX_MESSAGE_LENGTH)
+		} : null;
+	}
+	/** Null when the body is over the cap, so no larger body is ever held. */
+	async function readCapped(response, maxBytes = MAX_RESPONSE_BYTES) {
+		if (!response.body) return /* @__PURE__ */ new Uint8Array();
+		const reader = response.body.getReader();
+		const chunks = [];
+		let size = 0;
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			size += value.length;
+			if (size > maxBytes) {
+				reader.cancel().catch(() => {});
+				return null;
+			}
+			chunks.push(value);
+		}
+		const bytes = new Uint8Array(size);
+		let offset = 0;
+		for (const chunk of chunks) {
+			bytes.set(chunk, offset);
+			offset += chunk.length;
+		}
+		return bytes;
+	}
+	function hasKeys(value, keys) {
+		return typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+	}
+	function isUtcTimestamp(value) {
+		if (typeof value !== "string" || !UTC_PATTERN.test(value)) return false;
+		const time = new Date(value);
+		return !Number.isNaN(time.getTime()) && time.toISOString() === value;
+	}
+	function failure$1(code, message) {
+		return {
+			ok: false,
+			error: {
+				code,
+				message
+			}
+		};
+	}
+	var unusable = (message) => failure$1("invalid_response", message);
+	// src/web/block-source.ts
+	var BLOCK_SOURCE_ORIGIN = "https://mempool.space";
+	var BLOCK_SOURCE_TIMEOUT_MS = 1e4;
+	var MAX_REPLY_BYTES = 200;
+	/**
+	* Every failure throws, which the timestamp verifier reports as not checked. Nothing is
+	* cached: the block at a height can change in a reorganization.
+	*/
+	function createBlockHeaderLookup({ fetch, baseUrl = `${BLOCK_SOURCE_ORIGIN}/api`, timeoutMs = BLOCK_SOURCE_TIMEOUT_MS }) {
+		async function text(path) {
+			const response = await fetch(`${baseUrl}${path}`, {
+				cache: "no-store",
+				signal: AbortSignal.timeout(timeoutMs)
+			});
+			if (!response.ok) throw new Error(`Block source answered ${response.status} for ${path}`);
+			const bytes = await readCapped(response, MAX_REPLY_BYTES);
+			if (bytes === null) throw new Error(`Block source reply too long for ${path}`);
+			return new TextDecoder("utf-8", { fatal: true }).decode(bytes).trim();
+		}
+		return async (height) => {
+			if (!Number.isSafeInteger(height) || height < 0) throw new Error(`Invalid block height ${height}`);
+			const hash = await text(`/block-height/${height}`);
+			if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error(`Block source returned no hash for height ${height}`);
+			return verifyBlockHeader(await text(`/block/${hash}/header`), hash);
+		};
+	}
 	// src/web/hold-button.ts
 	var HOLD_KEYS = [" ", "Enter"];
 	function bindHold(control, page, hold, release) {
@@ -4180,7 +6322,7 @@
 		control.addEventListener("contextmenu", (event) => event.preventDefault());
 		page.addEventListener("blur", release);
 	}
-	// ../ogproof-h1-6/node_modules/exifr/dist/full.esm.mjs
+	// node_modules/exifr/dist/full.esm.mjs
 	var e = "undefined" != typeof self ? self : global;
 	var t = "undefined" != typeof navigator;
 	var i = t && "undefined" == typeof HTMLImageElement;
@@ -7260,21 +9402,21 @@
 				profile: profile.value
 			});
 		} catch {
-			return failure$1("invalid_image", "The image could not be processed. It may be too large for this device.");
+			return failure("invalid_image", "The image could not be processed. It may be too large for this device.");
 		}
 	};
 	/** Decodes to upright sRGB RGBA. The media type hint is ignored in favor of the bytes. */
 	async function decodeImage(source) {
 		const bytes = source?.bytes;
-		if (!(bytes instanceof Uint8Array) || bytes.length === 0) return failure$1("invalid_image", "Image bytes are missing or empty.");
+		if (!(bytes instanceof Uint8Array) || bytes.length === 0) return failure("invalid_image", "Image bytes are missing or empty.");
 		const format = FORMATS.find(({ signature }) => signature.every(([offset, part]) => part.every((byte, i) => bytes[offset + i] === byte)));
-		if (!format) return failure$1("unsupported_image_format", "Unsupported format. Choose a JPEG, PNG or WebP file.");
+		if (!format) return failure("unsupported_image_format", "Unsupported format. Choose a JPEG, PNG or WebP file.");
 		const isWebp = format.mediaType === "image/webp";
 		if (isWebp) {
 			const container = checkWebp(bytes);
 			if (!container.ok) return container;
 		}
-		if (typeof createImageBitmap !== "function") return failure$1("unsupported_image_format", "This browser does not support createImageBitmap. Try a current browser.");
+		if (typeof createImageBitmap !== "function") return failure("unsupported_image_format", "This browser does not support createImageBitmap. Try a current browser.");
 		let bitmap;
 		try {
 			const blob = new Blob([new Uint8Array(bytes)], { type: format.mediaType });
@@ -7285,10 +9427,10 @@
 			try {
 				bitmap = await createImageBitmap(blob, { imageOrientation: "from-image" });
 			} catch (error) {
-				return error instanceof TypeError ? failure$1("unsupported_image_format", "This browser cannot apply image orientation while decoding. Try a current browser.") : failure$1("invalid_image", "The browser could not decode this image. It may be corrupt, unsupported or too large.");
+				return error instanceof TypeError ? failure("unsupported_image_format", "This browser cannot apply image orientation while decoding. Try a current browser.") : failure("invalid_image", "The browser could not decode this image. It may be corrupt, unsupported or too large.");
 			}
 			const { width, height } = bitmap;
-			if (width > 16384 || height > 16384 || width * height > MAX_PIXELS) return failure$1("invalid_image", `Image is ${width} x ${height}. The limit is ${MAX_DIMENSION} pixels per side and ${MAX_PIXELS} pixels in total.`);
+			if (width > 16384 || height > 16384 || width * height > MAX_PIXELS) return failure("invalid_image", `Image is ${width} x ${height}. The limit is ${MAX_DIMENSION} pixels per side and ${MAX_PIXELS} pixels in total.`);
 			const data = readPixels(bitmap);
 			if (!data.ok) return data;
 			return {
@@ -7305,12 +9447,12 @@
 				}
 			};
 		} catch {
-			return failure$1("invalid_image", "The browser could not read the image pixels. It may be too large for this device.");
+			return failure("invalid_image", "The browser could not read the image pixels. It may be too large for this device.");
 		} finally {
 			bitmap?.close();
 		}
 	}
-	function failure$1(code, message) {
+	function failure(code, message) {
 		return {
 			ok: false,
 			error: {
@@ -7324,7 +9466,7 @@
 	* animations, which would otherwise be reduced to one frame without notice.
 	*/
 	function checkWebp(bytes) {
-		const corrupt = () => failure$1("invalid_image", "This WebP file is truncated or corrupt.");
+		const corrupt = () => failure("invalid_image", "This WebP file is truncated or corrupt.");
 		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 		if (bytes.length < 12) return corrupt();
 		const end = 8 + view.getUint32(4, true);
@@ -7346,7 +9488,7 @@
 			hasImage ||= type === "VP8 " || type === "VP8L";
 			offset = data + size + size % 2;
 		}
-		if (animated) return failure$1("unsupported_image_format", "Animated WebP is not supported. Choose a still image.");
+		if (animated) return failure("unsupported_image_format", "Animated WebP is not supported. Choose a still image.");
 		return hasImage ? {
 			ok: true,
 			value: null
@@ -7385,9 +9527,9 @@
 				colorSpace: "srgb",
 				willReadFrequently: true
 			});
-			if (!context) return failure$1("invalid_image", "This browser could not create a canvas of the image size.");
+			if (!context) return failure("invalid_image", "This browser could not create a canvas of the image size.");
 			context.fillRect(width - 1, height - 1, 1, 1);
-			if (context.getImageData(width - 1, height - 1, 1, 1).data[3] !== 255) return failure$1("invalid_image", "This image is larger than this browser's canvas supports.");
+			if (context.getImageData(width - 1, height - 1, 1, 1).data[3] !== 255) return failure("invalid_image", "This image is larger than this browser's canvas supports.");
 			context.clearRect(width - 1, height - 1, 1, 1);
 			context.drawImage(bitmap, 0, 0);
 			return {
@@ -7399,188 +9541,6 @@
 			canvas.height = 0;
 		}
 	}
-	/** Longer than the 10 seconds the server may spend asking calendars to stamp. */
-	var REQUEST_TIMEOUT_MS = 2e4;
-	var MAX_MESSAGE_LENGTH = 300;
-	var UTC_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
-	var ERROR_CODES = {
-		invalid_image: true,
-		unsupported_image_format: true,
-		invalid_fingerprint: true,
-		unsupported_format: true,
-		unsupported_profile: true,
-		unsupported_policy: true,
-		invalid_manifest: true,
-		merkle_mismatch: true,
-		invalid_signature: true,
-		id_mismatch: true,
-		signing_failed: true,
-		network_error: true,
-		registration_rejected: true,
-		invalid_response: true
-	};
-	function createIndexClient({ fetch, baseUrl = "/api", timeoutMs = REQUEST_TIMEOUT_MS }) {
-		/** Sends one request and unwraps the `Result` envelope. */
-		async function exchange(path, init) {
-			const controller = new AbortController();
-			const timer = setTimeout(() => controller.abort(), timeoutMs);
-			let status;
-			let bytes;
-			try {
-				const response = await fetch(`${baseUrl}${path}`, {
-					...init,
-					signal: controller.signal,
-					cache: "no-store",
-					credentials: "omit",
-					redirect: "error"
-				});
-				status = response.status;
-				bytes = await readCapped(response);
-			} catch {
-				return failure("network_error", controller.signal.aborted ? "The index server did not answer in time." : "The index server could not be reached.");
-			} finally {
-				clearTimeout(timer);
-			}
-			if (bytes === null) return unusable("The answer from the index server is too large.");
-			const problem = `The index server gave an unusable answer (HTTP ${status}). Check that it is running.`;
-			let body;
-			try {
-				body = parseJsonStrict(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-			} catch {
-				return unusable(problem);
-			}
-			if (hasKeys(body, ["ok", "value"]) && body["ok"] === true && status >= 200 && status < 300) return {
-				ok: true,
-				value: {
-					status,
-					value: body["value"]
-				}
-			};
-			if (hasKeys(body, ["ok", "error"]) && body["ok"] === false && status >= 400) {
-				const error = readError(body["error"]);
-				if (error) return {
-					ok: false,
-					error
-				};
-			}
-			return unusable(problem);
-		}
-		return {
-			async register(manifest) {
-				const answer = await exchange("/manifests", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(manifest)
-				});
-				return answer.ok ? readReceipt(answer.value, manifest.registrationId) : answer;
-			},
-			async search(query) {
-				const answer = await exchange(`/search?${new URLSearchParams({
-					globalHash: query.globalHash,
-					profileId: query.profileId,
-					profileVersion: String(query.profileVersion),
-					gridSize: String(query.gridSize),
-					maxDistance: String(query.maxDistance),
-					limit: String(query.limit)
-				})}`, { method: "GET" });
-				if (!answer.ok) return answer;
-				const { status, value } = answer.value;
-				if (status !== 200 || !hasKeys(value, ["candidates", "truncated"]) || !Array.isArray(value["candidates"]) || value["candidates"].length > query.limit || typeof value["truncated"] !== "boolean") return unusable("The index server sent a malformed search result.");
-				return {
-					ok: true,
-					value: {
-						candidates: value["candidates"],
-						truncated: value["truncated"]
-					}
-				};
-			}
-		};
-	}
-	function readReceipt({ status, value }, registrationId) {
-		const malformed = () => unusable("The index server sent a malformed acknowledgment.");
-		if (!hasKeys(value, [
-			"status",
-			"registrationId",
-			"disposition",
-			"receivedAt",
-			"reportedTimestamp"
-		])) return malformed();
-		if (value["registrationId"] !== registrationId) return unusable("The acknowledgment names a different registration ID.");
-		const disposition = status === 201 ? "created" : status === 200 ? "already_exists" : null;
-		const receivedAt = value["receivedAt"];
-		const reportedTimestamp = readReportedTimestamp(value["reportedTimestamp"]);
-		if (value["status"] !== "registered" || disposition === null || value["disposition"] !== disposition || !isUtcTimestamp(receivedAt) || reportedTimestamp === null) return malformed();
-		return {
-			ok: true,
-			value: {
-				status: "registered",
-				registrationId,
-				disposition,
-				receivedAt,
-				reportedTimestamp
-			}
-		};
-	}
-	function readReportedTimestamp(value) {
-		if (hasKeys(value, ["status"])) {
-			const status = value["status"];
-			return status === "pending" || status === "confirmed" ? { status } : null;
-		}
-		return hasKeys(value, ["status", "message"]) && value["status"] === "error" && typeof value["message"] === "string" ? {
-			status: "error",
-			message: value["message"].slice(0, MAX_MESSAGE_LENGTH)
-		} : null;
-	}
-	function readError(value) {
-		if (!hasKeys(value, ["code", "message"])) return null;
-		const { code, message } = value;
-		return typeof code === "string" && Object.hasOwn(ERROR_CODES, code) && typeof message === "string" ? {
-			code,
-			message: message.slice(0, MAX_MESSAGE_LENGTH)
-		} : null;
-	}
-	/** Null when the body is over the cap, so no larger body is ever held. */
-	async function readCapped(response) {
-		if (!response.body) return /* @__PURE__ */ new Uint8Array();
-		const reader = response.body.getReader();
-		const chunks = [];
-		let size = 0;
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			size += value.length;
-			if (size > 2097152) {
-				reader.cancel().catch(() => {});
-				return null;
-			}
-			chunks.push(value);
-		}
-		const bytes = new Uint8Array(size);
-		let offset = 0;
-		for (const chunk of chunks) {
-			bytes.set(chunk, offset);
-			offset += chunk.length;
-		}
-		return bytes;
-	}
-	function hasKeys(value, keys) {
-		return typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
-	}
-	function isUtcTimestamp(value) {
-		if (typeof value !== "string" || !UTC_PATTERN.test(value)) return false;
-		const time = new Date(value);
-		return !Number.isNaN(time.getTime()) && time.toISOString() === value;
-	}
-	function failure(code, message) {
-		return {
-			ok: false,
-			error: {
-				code,
-				message
-			}
-		};
-	}
-	var unusable = (message) => failure("invalid_response", message);
 	// src/web/index-view.ts
 	var OFFLINE_NOTE = "Run the web app with the index server to publish/search. This standalone file has no network access.";
 	function describePublication({ publishing, receipt, error }, available) {
@@ -7617,17 +9577,52 @@
 		};
 	}
 	function receiptRows({ disposition, receivedAt, reportedTimestamp }) {
-		const timestamp = reportedTimestamp.status === "pending" ? "Server reports: pending. Not checked by this page." : reportedTimestamp.status === "confirmed" ? "Server reports: confirmed. This page has no Bitcoin chain verifier, so it is not a verified date." : `Server reports an error: ${reportedTimestamp.message}. The registration stands without a timestamp. Publishing again after a minute asks for the current state.`;
+		const timestamp = reportedTimestamp.status === "pending" ? "Server reports: pending. The proof is checked on this device when the record is found by search." : reportedTimestamp.status === "confirmed" ? "Server reports: confirmed. That is the server's claim, not a verified date; searching the index for this record checks it against Bitcoin on this device." : `Server reports an error: ${reportedTimestamp.message}. The registration stands without a timestamp. Publishing again after a minute asks for the current state.`;
 		return [
 			["Index record", disposition === "created" ? "Created by this request" : "Already in the index"],
 			["Received by the server (its own clock, not a trusted timestamp)", receivedAt],
 			["Timestamp (server-reported)", timestamp]
 		];
 	}
-	/** The local state of a verified bundle's timestamp. Nothing here confirms a date. */
-	function describeTimestamp({ timestamp, hasTimestampProof }) {
-		if (timestamp.status === "error") return `Error: ${timestamp.message}`;
-		return hasTimestampProof ? "Not checked. A proof is included, but this page has no Bitcoin chain verifier." : "Not checked. The bundle includes no timestamp proof.";
+	var TIMESTAMP_MEANING = "It shows that this signed manifest existed before that block. It does not show who registered it, when the photo was taken, or that the photo was unedited before registration.";
+	/** The record detail's timestamp, from a check run on this device or none at all. */
+	function describeRecordTimestamp(checked, { hasTimestampProof, standalone }) {
+		if (checked === "checking") return {
+			state: "checking",
+			label: "Checking against Bitcoin...",
+			note: "Fetching the block header named by the proof."
+		};
+		switch (checked.status) {
+			case "confirmed": return {
+				state: "confirmed",
+				label: `Confirmed in Bitcoin block ${checked.blockHeight}, ${formatBlockTime(checked.blockTime)}`,
+				note: `Checked on this device: the proof commits to this block's header, which hashes to the block and carries its proof of work. Which block is at that height comes from mempool.space. ${TIMESTAMP_MEANING}`
+			};
+			case "pending": return {
+				state: "pending",
+				label: "Pending: this proof has no Bitcoin attestation",
+				note: "The proof only points to calendar servers, so it gives no date. Proofs are usually upgraded within a few hours; searching the index again may return a newer one."
+			};
+			case "error": return {
+				state: "error",
+				label: "Timestamp proof rejected",
+				note: checked.message
+			};
+			case "not_checked":
+				if (!hasTimestampProof) return {
+					state: "unchecked",
+					label: "No timestamp proof",
+					note: "The index server stamps a registration when it is published. Searching the index for this record returns the proof."
+				};
+				return {
+					state: "unchecked",
+					label: "Not checked",
+					note: standalone ? "A proof is included, but this standalone file has no network access to fetch Bitcoin block headers." : "A proof is included, but no Bitcoin block header could be fetched. Selecting or importing the record again retries."
+				};
+		}
+	}
+	function formatBlockTime(iso) {
+		return `${iso.slice(0, 16).replace("T", " ")} UTC`;
 	}
 	function describeSearch({ candidates, rejected, truncated }, cutoff) {
 		const count = candidates.length;
@@ -7727,6 +9722,16 @@
 			transaction.onabort = () => reject(/* @__PURE__ */ new Error("The signing key could not be read or saved. Nothing was replaced."));
 		});
 	}
+	/** Keeps a proof that passed the format checks of verifyManifest, for a later chain check. */
+	function toVerifiedBundle(verification, evidence) {
+		const hasTimestampProof = evidence !== void 0;
+		const checkable = hasTimestampProof && verification.timestamp.status === "not_checked";
+		return {
+			...verification,
+			hasTimestampProof,
+			...checkable ? { timestampEvidence: evidence } : {}
+		};
+	}
 	function serializeBundle(bundle) {
 		return `${JSON.stringify(bundle)}\n`;
 	}
@@ -7756,10 +9761,7 @@
 		if (!verified.ok) return verified;
 		return {
 			ok: true,
-			value: {
-				...verified.value,
-				hasTimestampProof: parsed.value.timestampEvidence !== void 0
-			}
+			value: toVerifiedBundle(verified.value, parsed.value.timestampEvidence)
 		};
 	}
 	function invalid(message) {
@@ -8180,10 +10182,7 @@
 		});
 		if (bundleText.length > 262144) return "The record is too large for a bundle.";
 		return {
-			bundle: {
-				...verified.value,
-				hasTimestampProof
-			},
+			bundle: toVerifiedBundle(verified.value, timestampEvidence),
 			bundleText,
 			globalDistance
 		};
@@ -8200,16 +10199,25 @@
 	}
 	// src/web/verify-flow.ts
 	function createVerifyFlow(ports) {
-		const { readPhoto, showBundle, showQuery, search, showSource, showSearch } = ports;
+		const { readPhoto, showBundle, showQuery, search, showSource, showSearch, showRecord } = ports;
 		let latestBundle = 0;
 		let latestQuery = 0;
 		let source = "bundle";
-		let reference = null;
+		let imported = null;
 		let found = null;
+		let shownRecord = null;
+		/** Choosing the same candidate again shows it again, which retries its timestamp check. */
+		function updateRecord(force = false) {
+			const record = source === "bundle" ? imported : (found && find(found.results, found.results.selected)?.bundle) ?? null;
+			if (record === shownRecord && !force) return;
+			shownRecord = record;
+			showRecord(record);
+		}
 		/** Invalidates any request in progress and everything found by an earlier one. */
 		function discardSearch() {
 			found = null;
 			showSearch(null);
+			updateRecord();
 			return ++latestQuery;
 		}
 		function setSource(next) {
@@ -8217,13 +10225,15 @@
 			source = next;
 			discardSearch();
 			showSource(source);
-			showQuery({ status: source === "search" ? "search-ready" : reference ? "ready" : "locked" });
+			updateRecord();
+			showQuery({ status: source === "search" ? "search-ready" : imported ? "ready" : "locked" });
 		}
 		async function selectBundle(file) {
 			if (source !== "bundle") return;
 			const selection = ++latestBundle;
 			discardSearch();
-			reference = null;
+			imported = null;
+			updateRecord();
 			showQuery({ status: "locked" });
 			showBundle({ status: "working" });
 			try {
@@ -8234,11 +10244,12 @@
 					status: "error",
 					message: verified.error.message
 				});
-				reference = verified.value.reference;
+				imported = verified.value;
 				showBundle({
 					status: "verified",
 					bundle: verified.value
 				});
+				updateRecord();
 				if (source === "bundle") showQuery({ status: "ready" });
 			} catch (error) {
 				if (selection === latestBundle) showBundle({
@@ -8249,7 +10260,7 @@
 		}
 		async function selectPhoto(file) {
 			if (source === "search") return searchPhoto(file);
-			const verified = reference;
+			const verified = imported?.reference;
 			if (!verified) return;
 			const selection = ++latestQuery;
 			showQuery({ status: "working" });
@@ -8322,6 +10333,7 @@
 				}
 			};
 			showSearch(found.results);
+			updateRecord(true);
 			compare(found.photo, candidate.bundle.reference);
 		}
 		/** Loads the chosen candidate as if its downloaded bundle had been imported. */
@@ -8329,6 +10341,7 @@
 			const selected = found && find(found.results, found.results.selected);
 			if (!selected) return;
 			const bytes = new TextEncoder().encode(selected.bundleText);
+			imported = null;
 			setSource("bundle");
 			await selectBundle({
 				name: "candidate.json",
@@ -8382,17 +10395,21 @@
 	var hatchToggle = element("show-unassessable", HTMLInputElement);
 	var viewOptions = element("view-options", HTMLDetailsElement);
 	var setup = element("setup", HTMLDetailsElement);
-	/** The imported reference has a timestamp problem, to be named even with setup closed. */
-	var referenceTimestampError = false;
+	/** The timestamp state on screen, named on the closed setup when it is an error. */
+	var recordTimestampState = null;
 	var regionView = createRegionView(showRegions);
 	/** One button per region of the inspection on screen, in row-major order. */
 	var cells = [];
 	/** What was last drawn, so overlay controls do not redraw or re-announce the regions. */
 	var drawn = null;
 	var loadKey = createKeyLoader(browserStorage());
-	var index = document.querySelector("meta[name=\"ogproof-build\"][content=\"standalone\"]") !== null ? null : createIndexClient({ fetch: (url, init) => fetch(url, init) });
+	var standalone = document.querySelector("meta[name=\"ogproof-build\"][content=\"standalone\"]") !== null;
+	var index = standalone ? null : createIndexClient({ fetch: (url, init) => fetch(url, init) });
+	var verifyTimestamp = standalone ? null : createTimestampVerifier(createBlockHeaderLookup({ fetch: (url, init) => fetch(url, init) }));
 	/** The search on screen, for the actions on its selected candidate. */
 	var shownSearch = null;
+	/** Only the latest timestamp check may paint the record detail. */
+	var latestRecordCheck = 0;
 	var register = createRegisterFlow({
 		fingerprint: async (bytes) => {
 			await paintStatus();
@@ -8430,7 +10447,8 @@
 		showQuery,
 		search: index ? index.search : null,
 		showSource,
-		showSearch
+		showSearch,
+		showRecord
 	});
 	for (const screen of SCREENS) byId(`tab-${screen}`).addEventListener("click", () => {
 		for (const other of SCREENS) {
@@ -8596,16 +10614,59 @@
 			["Global distance (computed here)", `${globalDistance} of 64 bits`],
 			["Manifest integrity", "Verified on this device"],
 			["Public key fingerprint (SHA-256)", keyFingerprint(payload.publicKey)],
-			["Device-declared time (signed, not a trusted timestamp)", payload.claimedAt ?? "Not declared"],
-			["Timestamp", describeTimestamp(bundle)]
+			["Device-declared time (signed, not a trusted timestamp)", payload.claimedAt ?? "Not declared"]
 		]));
 		details.append(toggle, terms);
 		item.append(summary, button, details);
 		return item;
 	}
+	/** Each showing checks the timestamp again, so a failed or pending check can be retried. */
+	function showRecord(record) {
+		const check = ++latestRecordCheck;
+		byId("record").hidden = !record;
+		if (!record) {
+			recordTimestampState = null;
+			return;
+		}
+		const { registrationId, payload } = record.reference.manifest;
+		byId("record-id").textContent = registrationId;
+		byId("record-signature").textContent = "Valid. The ML-DSA-44 signature, Merkle root and registration ID were checked on this device.";
+		byId("record-key").textContent = keyFingerprint(payload.publicKey);
+		byId("record-time").textContent = payload.claimedAt ?? "Not declared";
+		showRecordTimestamp(record, check);
+	}
+	async function showRecordTimestamp(record, check) {
+		const options = {
+			hasTimestampProof: record.hasTimestampProof,
+			standalone
+		};
+		const evidence = record.timestampEvidence;
+		if (!evidence || !verifyTimestamp) return paintTimestamp(describeRecordTimestamp(record.timestamp, options));
+		paintTimestamp(describeRecordTimestamp("checking", options));
+		let checked;
+		try {
+			checked = await verifyTimestamp({
+				evidence,
+				expectedDigest: record.reference.manifest.registrationId
+			});
+		} catch (error) {
+			checked = {
+				status: "error",
+				message: error instanceof Error ? error.message : "Timestamp check failed."
+			};
+		}
+		if (check === latestRecordCheck) paintTimestamp(describeRecordTimestamp(checked, options));
+	}
+	function paintTimestamp({ state, label, note }) {
+		const badge = byId("record-timestamp");
+		badge.dataset["state"] = state;
+		badge.textContent = label;
+		byId("record-timestamp-note").textContent = note;
+		recordTimestampState = state;
+		if (!setup.open) labelClosedSetup();
+	}
 	function showBundle(state) {
 		byId("reference").hidden = state.status !== "verified";
-		referenceTimestampError = state.status === "verified" && state.bundle.timestamp.status === "error";
 		if (state.status === "error") openSetup();
 		if (state.status === "working") return setStatus("bundle-status", "working", "Verifying the bundle...");
 		if (state.status === "error") return setStatus("bundle-status", "error", `Bundle rejected. ${state.message}`);
@@ -8613,7 +10674,6 @@
 		byId("reference-id").textContent = registrationId;
 		byId("reference-key").textContent = keyFingerprint(payload.publicKey);
 		byId("reference-time").textContent = payload.claimedAt ?? "Not declared";
-		byId("reference-timestamp").textContent = describeTimestamp(state.bundle);
 		element("reference-details", HTMLDetailsElement).open = state.bundle.timestamp.status === "error";
 		setStatus("bundle-status", "done", "Manifest integrity verified on this device.");
 	}
@@ -8648,14 +10708,16 @@
 	}
 	/** Makes room for the photo. Problems hidden inside are named on the closed section. */
 	function closeSetup() {
-		const selected = shownSearch?.candidates.find(({ bundle }) => bundle.reference.manifest.registrationId === shownSearch?.selected);
-		const alerts = [];
-		if (shownSearch ? selected?.bundle.timestamp.status === "error" : referenceTimestampError) alerts.push("Reference timestamp error");
-		if (shownSearch?.rejected.length) alerts.push(`Records rejected by local checks: ${shownSearch.rejected.length}`);
-		labelSetup(shownSearch ? "Change photo or candidate" : "Change photo or reference", alerts);
+		labelClosedSetup();
 		const hadFocus = setup.contains(document.activeElement);
 		setup.open = false;
 		if (hadFocus) byId("setup-summary").focus({ preventScroll: true });
+	}
+	function labelClosedSetup() {
+		const alerts = [];
+		if (recordTimestampState === "error") alerts.push("Reference timestamp error");
+		if (shownSearch?.rejected.length) alerts.push(`Records rejected by local checks: ${shownSearch.rejected.length}`);
+		labelSetup(shownSearch ? "Change photo or candidate" : "Change photo or reference", alerts);
 	}
 	function labelSetup(label, alerts) {
 		byId("setup-summary").textContent = [label, ...alerts].join(". ");

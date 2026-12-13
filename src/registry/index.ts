@@ -1,3 +1,4 @@
+export { BlockHeaderError, DEFAULT_MINIMUM_DIFFICULTY, verifyBlockHeader } from "./block-header.ts";
 export { decodeBase64Url, encodeBase64Url } from "./encoding.ts";
 export { canonicalBytes, canonicalize } from "./jcs.ts";
 export { createLocalSigner, generateSigningSeed, SIGNING_SEED_LENGTH } from "./keys.ts";

@@ -6,12 +6,13 @@ import type { DecodedImage } from "#engine";
 import { createManifest } from "#registry";
 import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
 import { createIndexClient } from "./index-client.ts";
-import { describePublication, describeSearch, describeTimestamp, OFFLINE_NOTE } from "./index-view.ts";
+import { describePublication, describeSearch, OFFLINE_NOTE } from "./index-view.ts";
 import { loadDeviceKey } from "./key-store.ts";
 import { createRegisterFlow, NOT_PUBLISHED } from "./register-flow.ts";
 import type { PickedFile, Publication } from "./register-flow.ts";
 import { createVerifyFlow } from "./verify-flow.ts";
 import type { BundleState, QueryState, SearchState, VerifySource } from "./verify-flow.ts";
+import type { VerifiedBundle } from "./bundle.ts";
 
 const image: DecodedImage = {
   data: new Uint8Array(4),
@@ -240,6 +241,7 @@ function searcher(...handlers: (() => Response | Promise<Response>)[]) {
   const queries: QueryState[] = [];
   const searches: (SearchState | null)[] = [];
   const sources: VerifySource[] = [];
+  const records: (VerifiedBundle | null)[] = [];
   let reads = 0;
   const flow = createVerifyFlow({
     readPhoto: async (bytes) => {
@@ -251,12 +253,13 @@ function searcher(...handlers: (() => Response | Promise<Response>)[]) {
     search: client.search,
     showSource: (source) => sources.push(source),
     showSearch: (state) => searches.push(state),
+    showRecord: (record) => records.push(record),
   });
   flow.setSource("search");
   const query = () => queries.at(-1)!;
   const results = () => searches.at(-1) ?? null;
   const ids = () => results()?.candidates.map(({ bundle }) => bundle.reference.manifest.registrationId);
-  return { flow, urls, bundles, queries, sources, query, results, ids, reads: () => reads };
+  return { flow, urls, bundles, queries, sources, records, query, results, ids, reads: () => reads };
 }
 
 test("lists only candidates that pass local checks, with distances computed here", async () => {
@@ -325,16 +328,20 @@ test("the chosen candidate is compared with the photo already read", async () =>
 test("the selected candidate keeps its proof for offline use, still not checked", async () => {
   const manifest = await manifestFor(fingerprints(1));
   const evidence = { format: "opentimestamps", proof: "AAAA" };
-  const { flow, bundles, query, results, sources } = searcher(
+  const { flow, bundles, query, results, sources, records } = searcher(
     found([record(manifest, 1, { timestampEvidence: evidence })]),
   );
   await flow.selectPhoto(photo(0));
   const [candidate] = results()!.candidates;
   assert.deepEqual(JSON.parse(candidate!.bundleText), { manifest, timestampEvidence: evidence });
   assert.equal(candidate!.bundle.timestamp.status, "not_checked");
-  assert.match(describeTimestamp(candidate!.bundle), /Not checked\. A proof is included/);
+  assert.deepEqual(candidate!.bundle.timestampEvidence, evidence);
+  assert.ok(records.every((shown) => shown === null), "no record before a candidate is chosen");
 
   flow.selectCandidate(manifest.registrationId);
+  assert.equal(records.at(-1), candidate!.bundle);
+  flow.selectCandidate(manifest.registrationId);
+  assert.equal(records.filter((shown) => shown === candidate!.bundle).length, 2, "choosing again retries");
   await flow.importCandidate();
   assert.equal(sources.at(-1), "bundle");
   assert.equal(results(), null);
@@ -343,6 +350,7 @@ test("the selected candidate keeps its proof for offline use, still not checked"
   assert.ok(imported?.status === "verified");
   assert.equal(imported.bundle.reference.manifest.registrationId, manifest.registrationId);
   assert.equal(imported.bundle.hasTimestampProof, true);
+  assert.equal(records.at(-1), imported.bundle);
 });
 
 test("an empty result is worded as no match, and a failure is not an empty result", async () => {
@@ -422,6 +430,24 @@ test("switching source drops candidates but keeps the verified bundle", async ()
   assert.deepEqual(query(), { status: "ready" });
 });
 
+test("importing a candidate never shows the previously imported bundle again", async () => {
+  const older = await manifestFor(fingerprints(2));
+  const manifest = await manifestFor(fingerprints(1));
+  const bytes = new TextEncoder().encode(JSON.stringify({ manifest: older }));
+  const { flow, records } = searcher(found([record(manifest)]));
+  flow.setSource("bundle");
+  await flow.selectBundle({ name: "old.json", size: bytes.length, arrayBuffer: async () => bytes.buffer });
+  const previous = records.at(-1);
+  assert.equal(previous?.reference.manifest.registrationId, older.registrationId);
+
+  flow.setSource("search");
+  await flow.selectPhoto(photo(0));
+  flow.selectCandidate(manifest.registrationId);
+  await flow.importCandidate();
+  assert.equal(records.filter((shown) => shown === previous).length, 1);
+  assert.equal(records.at(-1)?.reference.manifest.registrationId, manifest.registrationId);
+});
+
 test("publication and timestamp states are worded separately", () => {
   const receipt = {
     status: "registered",
@@ -469,6 +495,7 @@ test("without a server, search cannot be turned on", () => {
     search: null,
     showSource: (source) => sources.push(source),
     showSearch: () => {},
+    showRecord: () => {},
   });
   flow.setSource("search");
   assert.deepEqual(sources, []);

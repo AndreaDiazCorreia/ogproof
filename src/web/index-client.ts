@@ -189,7 +189,7 @@ function readError(value: unknown): ContractError | null {
 }
 
 /** Null when the body is over the cap, so no larger body is ever held. */
-async function readCapped(response: Response): Promise<Uint8Array | null> {
+export async function readCapped(response: Response, maxBytes = MAX_RESPONSE_BYTES): Promise<Uint8Array | null> {
   if (!response.body) return new Uint8Array();
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -198,7 +198,7 @@ async function readCapped(response: Response): Promise<Uint8Array | null> {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > MAX_RESPONSE_BYTES) {
+    if (size > maxBytes) {
       void reader.cancel().catch(() => {});
       return null;
     }
