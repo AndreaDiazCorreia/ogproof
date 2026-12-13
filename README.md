@@ -195,3 +195,8 @@ Working conventions:
 ## License
 
 [MIT](LICENSE)
+
+A [standalone example report](demos/h1-6-evaluation-report.html) is committed for
+reviewers. It is actual output from the synthetic smoke run, not a real-photo
+benchmark or a calibrated policy. Run `npm run eval:smoke` to generate a fresh
+report with your machine's timings; use `npm run eval` for your own dataset.
