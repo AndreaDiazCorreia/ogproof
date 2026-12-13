@@ -102,6 +102,188 @@
 
     <script>
 (function() {
+	// src/engine/area-average.ts
+	/** Longest accepted side, in pixels, of a source or destination raster. */
+	var MAX_DIMENSION = 16384;
+	/** Largest accepted pixel count (about 67 MP) of a source or destination raster. */
+	var MAX_PIXELS = 2 ** 26;
+	function isValidSize(width, height) {
+		return isSide(width) && isSide(height) && width * height <= MAX_PIXELS;
+	}
+	function isSide(value) {
+		return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 16384;
+	}
+	function isByteArray(value) {
+		if (!ArrayBuffer.isView(value)) return false;
+		const tag = Object.prototype.toString.call(value);
+		return tag === "[object Uint8Array]" || tag === "[object Uint8ClampedArray]";
+	}
+	/**
+	* Unvalidated core of areaAverage, reading one source row at a time.
+	*
+	* Coordinates are scaled so that all overlaps are integers: horizontally a source
+	* pixel spans `width` units and a destination pixel spans `sourceWidth` units
+	* (likewise vertically). Within MAX_PIXELS, the integer sums stay exact.
+	*
+	* Each needed source row is reduced horizontally once, then accumulated into the
+	* destination rows it overlaps. Work can approach sourceHeight * width when one
+	* axis shrinks and the other grows. Besides the output (and whatever readRow
+	* holds), memory is two buffers of width * channels sums.
+	*/
+	function resampleRows(readRow, sourceWidth, sourceHeight, channels, width, height) {
+		const rowLength = width * channels;
+		const output = new Uint8Array(rowLength * height);
+		const rowSums = new Float64Array(rowLength);
+		const sums = new Float64Array(rowLength);
+		const totalWeight = sourceWidth * sourceHeight;
+		let summedRow = -1;
+		const sumRow = (sourceY) => {
+			const row = readRow(sourceY);
+			rowSums.fill(0);
+			for (let x = 0; x < width; x++) {
+				const start = x * sourceWidth;
+				const end = start + sourceWidth;
+				for (let i = Math.floor(start / width); i * width < end; i++) {
+					const weight = Math.min(end, (i + 1) * width) - Math.max(start, i * width);
+					for (let c = 0; c < channels; c++) {
+						const target = x * channels + c;
+						rowSums[target] = rowSums[target] + row[i * channels + c] * weight;
+					}
+				}
+			}
+		};
+		for (let y = 0; y < height; y++) {
+			const start = y * sourceHeight;
+			const end = start + sourceHeight;
+			sums.fill(0);
+			for (let j = Math.floor(start / height); j * height < end; j++) {
+				if (j !== summedRow) {
+					sumRow(j);
+					summedRow = j;
+				}
+				const weight = Math.min(end, (j + 1) * height) - Math.max(start, j * height);
+				for (let k = 0; k < rowLength; k++) sums[k] = sums[k] + rowSums[k] * weight;
+			}
+			for (let k = 0; k < rowLength; k++) output[y * rowLength + k] = Math.floor((2 * sums[k] + totalWeight) / (2 * totalWeight));
+		}
+		return output;
+	}
+	// src/engine/profile.ts
+	/** The only supported `ogproof-image` version 1 configuration for a grid size. */
+	function createProfile(gridSize) {
+		if (gridSize !== 4 && gridSize !== 8 && gridSize !== 16) return unsupportedProfile();
+		return {
+			ok: true,
+			value: {
+				id: "ogproof-image",
+				version: 1,
+				orientation: "exif-applied",
+				colorSpace: "srgb-u8",
+				alphaBackground: [
+					255,
+					255,
+					255
+				],
+				resize: {
+					algorithm: "area-average-v1",
+					width: 512,
+					height: 512,
+					fit: "stretch"
+				},
+				luminance: "rec601-integer-v1",
+				grid: {
+					size: gridSize,
+					order: "row-major"
+				},
+				globalHashAlgorithm: "dhash64-v1",
+				regionalHashAlgorithm: "dhash64-v1",
+				colorDescriptor: "rgb-mean-population-std-u8-v1"
+			}
+		};
+	}
+	/** Accepts only the exact `ogproof-image` version 1 configurations. */
+	function validateProfile(profile) {
+		const supported = createProfile(profile?.grid?.size);
+		if (supported.ok && isExactly(profile, supported.value)) return supported;
+		return unsupportedProfile();
+	}
+	function unsupportedProfile() {
+		return {
+			ok: false,
+			error: {
+				code: "unsupported_profile",
+				message: "Processing profile is not a supported ogproof-image v1 profile."
+			}
+		};
+	}
+	/** Structural equality that also rejects missing and unexpected fields. */
+	function isExactly(actual, expected) {
+		if (typeof expected !== "object" || expected === null) return actual === expected;
+		if (typeof actual !== "object" || actual === null || Array.isArray(actual) !== Array.isArray(expected) || Array.isArray(actual) && actual.length !== expected.length) return false;
+		const keys = Object.keys(expected);
+		return Object.keys(actual).length === keys.length && keys.every((key) => Object.hasOwn(actual, key) && isExactly(actual[key], expected[key]));
+	}
+	// src/engine/normalize.ts
+	var SIZE = 512;
+	/** Orients, composites onto white, resizes, and derives luminance. */
+	function normalizeImage(input) {
+		const profile = validateProfile(input?.profile);
+		if (!profile.ok) return profile;
+		const image = input.image;
+		if (typeof image !== "object" || image === null) return invalidImage("A decoded image is required.");
+		const { data, width, height, orientation, orientationApplied } = image;
+		if (!isValidSize(width, height)) return invalidImage("Image dimensions are malformed or exceed the limits.");
+		if (!isByteArray(data) || data.length !== width * height * 4) return invalidImage("Pixel data must hold width * height * 4 RGBA bytes.");
+		if (!Number.isInteger(orientation) || orientation < 1 || orientation > 8) return invalidImage("EXIF orientation must be an integer from 1 to 8.");
+		if (typeof orientationApplied !== "boolean") return invalidImage("orientationApplied must be a boolean.");
+		const row = new Uint8Array(width * 3);
+		const compositeRow = (y) => {
+			let source = y * width * 4;
+			for (let target = 0; target < row.length; target += 3, source += 4) {
+				const alpha = data[source + 3];
+				const white = 255 * (255 - alpha);
+				for (let c = 0; c < 3; c++) row[target + c] = Math.floor((2 * (data[source + c] * alpha + white) + 255) / 510);
+			}
+			return row;
+		};
+		const rgb = orient(resampleRows(compositeRow, width, height, 3, SIZE, SIZE), orientationApplied ? 1 : orientation);
+		const luminance = new Uint8Array(SIZE * SIZE);
+		for (let i = 0; i < luminance.length; i++) luminance[i] = 77 * rgb[i * 3] + 150 * rgb[i * 3 + 1] + 29 * rgb[i * 3 + 2] + 128 >> 8;
+		return {
+			ok: true,
+			value: {
+				width: SIZE,
+				height: SIZE,
+				rgb,
+				luminance
+			}
+		};
+	}
+	function invalidImage(message) {
+		return {
+			ok: false,
+			error: {
+				code: "invalid_image",
+				message
+			}
+		};
+	}
+	function orient(stored, orientation) {
+		if (orientation === 1) return stored;
+		const last = 511;
+		const upright = new Uint8Array(stored.length);
+		for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+			let sx = orientation >= 5 ? y : x;
+			let sy = orientation >= 5 ? x : y;
+			if (orientation === 2 || orientation === 3) sx = last - sx;
+			if (orientation === 3 || orientation === 4) sy = last - sy;
+			if (orientation === 6 || orientation === 7) sy = last - sy;
+			if (orientation === 7 || orientation === 8) sx = last - sx;
+			const source = (sy * SIZE + sx) * 3;
+			upright.set(stored.subarray(source, source + 3), (y * SIZE + x) * 3);
+		}
+		return upright;
+	}
 	// node_modules/exifr/dist/full.esm.mjs
 	var e = "undefined" != typeof self ? self : global;
 	var t = "undefined" != typeof navigator;
@@ -3131,223 +3313,123 @@
 			S: "Square"
 		}]
 	]);
-	// src/engine/area-average.ts
-	/** Longest accepted side, in pixels, of a source or destination raster. */
-	var MAX_DIMENSION = 16384;
-	/** Largest accepted pixel count (about 67 MP) of a source or destination raster. */
-	var MAX_PIXELS = 2 ** 26;
-	function isValidSize(width, height) {
-		return isSide(width) && isSide(height) && width * height <= MAX_PIXELS;
-	}
-	function isSide(value) {
-		return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 16384;
-	}
-	function isByteArray(value) {
-		if (!ArrayBuffer.isView(value)) return false;
-		const tag = Object.prototype.toString.call(value);
-		return tag === "[object Uint8Array]" || tag === "[object Uint8ClampedArray]";
-	}
-	/**
-	* Unvalidated core of areaAverage, reading one source row at a time.
-	*
-	* Coordinates are scaled so that all overlaps are integers: horizontally a source
-	* pixel spans `width` units and a destination pixel spans `sourceWidth` units
-	* (likewise vertically). Within MAX_PIXELS, the integer sums stay exact.
-	*
-	* Each needed source row is reduced horizontally once, then accumulated into the
-	* destination rows it overlaps. Work can approach sourceHeight * width when one
-	* axis shrinks and the other grows. Besides the output (and whatever readRow
-	* holds), memory is two buffers of width * channels sums.
-	*/
-	function resampleRows(readRow, sourceWidth, sourceHeight, channels, width, height) {
-		const rowLength = width * channels;
-		const output = new Uint8Array(rowLength * height);
-		const rowSums = new Float64Array(rowLength);
-		const sums = new Float64Array(rowLength);
-		const totalWeight = sourceWidth * sourceHeight;
-		let summedRow = -1;
-		const sumRow = (sourceY) => {
-			const row = readRow(sourceY);
-			rowSums.fill(0);
-			for (let x = 0; x < width; x++) {
-				const start = x * sourceWidth;
-				const end = start + sourceWidth;
-				for (let i = Math.floor(start / width); i * width < end; i++) {
-					const weight = Math.min(end, (i + 1) * width) - Math.max(start, i * width);
-					for (let c = 0; c < channels; c++) {
-						const target = x * channels + c;
-						rowSums[target] = rowSums[target] + row[i * channels + c] * weight;
-					}
-				}
+	// src/web/image-decoder.ts
+	var FORMATS = [{
+		mediaType: "image/jpeg",
+		signature: [
+			255,
+			216,
+			255
+		]
+	}, {
+		mediaType: "image/png",
+		signature: [
+			137,
+			80,
+			78,
+			71,
+			13,
+			10,
+			26,
+			10
+		]
+	}];
+	/** Decodes to upright sRGB RGBA. The media type hint is ignored in favor of the bytes. */
+	async function decodeImage(source) {
+		const bytes = source?.bytes;
+		if (!(bytes instanceof Uint8Array) || bytes.length === 0) return failure("invalid_image", "Image bytes are missing or empty.");
+		const format = FORMATS.find(({ signature }) => signature.every((byte, i) => bytes[i] === byte));
+		if (!format) return failure("unsupported_image_format", "Unsupported format. Choose a JPEG or PNG file.");
+		if (typeof createImageBitmap !== "function") return failure("unsupported_image_format", "This browser does not support createImageBitmap. Try a current browser.");
+		let bitmap;
+		try {
+			const blob = new Blob([new Uint8Array(bytes)], { type: format.mediaType });
+			const tag = await readOrientation(blob);
+			try {
+				bitmap = await createImageBitmap(blob, { imageOrientation: "from-image" });
+			} catch (error) {
+				return error instanceof TypeError ? failure("unsupported_image_format", "This browser cannot apply image orientation while decoding. Try a current browser.") : failure("invalid_image", "The browser could not decode this image. It may be corrupt, unsupported or too large.");
 			}
-		};
-		for (let y = 0; y < height; y++) {
-			const start = y * sourceHeight;
-			const end = start + sourceHeight;
-			sums.fill(0);
-			for (let j = Math.floor(start / height); j * height < end; j++) {
-				if (j !== summedRow) {
-					sumRow(j);
-					summedRow = j;
-				}
-				const weight = Math.min(end, (j + 1) * height) - Math.max(start, j * height);
-				for (let k = 0; k < rowLength; k++) sums[k] = sums[k] + rowSums[k] * weight;
-			}
-			for (let k = 0; k < rowLength; k++) output[y * rowLength + k] = Math.floor((2 * sums[k] + totalWeight) / (2 * totalWeight));
-		}
-		return output;
-	}
-	// src/engine/profile.ts
-	/** Accepts only the exact `ogproof-image` version 1 configurations. */
-	function validateProfile(profile) {
-		const size = profile?.grid?.size;
-		if (size === 4 || size === 8 || size === 16) {
-			const supported = {
-				id: "ogproof-image",
-				version: 1,
-				orientation: "exif-applied",
-				colorSpace: "srgb-u8",
-				alphaBackground: [
-					255,
-					255,
-					255
-				],
-				resize: {
-					algorithm: "area-average-v1",
-					width: 512,
-					height: 512,
-					fit: "stretch"
-				},
-				luminance: "rec601-integer-v1",
-				grid: {
-					size,
-					order: "row-major"
-				},
-				globalHashAlgorithm: "dhash64-v1",
-				regionalHashAlgorithm: "dhash64-v1",
-				colorDescriptor: "rgb-mean-population-std-u8-v1"
-			};
-			if (isExactly(profile, supported)) return {
+			const { width, height } = bitmap;
+			if (width > 16384 || height > 16384 || width * height > MAX_PIXELS) return failure("invalid_image", `Image is ${width} x ${height}. The limit is ${MAX_DIMENSION} pixels per side and ${MAX_PIXELS} pixels in total.`);
+			const data = readPixels(bitmap);
+			if (!data.ok) return data;
+			return {
 				ok: true,
-				value: supported
+				value: {
+					image: {
+						data: data.value,
+						width,
+						height,
+						orientation: tag.value,
+						orientationApplied: true
+					},
+					orientationTag: tag.label
+				}
 			};
+		} catch {
+			return failure("invalid_image", "The browser could not read the image pixels. It may be too large for this device.");
+		} finally {
+			bitmap?.close();
 		}
+	}
+	function failure(code, message) {
 		return {
 			ok: false,
 			error: {
-				code: "unsupported_profile",
-				message: "Processing profile is not a supported ogproof-image v1 profile."
-			}
-		};
-	}
-	/** Structural equality that also rejects missing and unexpected fields. */
-	function isExactly(actual, expected) {
-		if (typeof expected !== "object" || expected === null) return actual === expected;
-		if (typeof actual !== "object" || actual === null || Array.isArray(actual) !== Array.isArray(expected) || Array.isArray(actual) && actual.length !== expected.length) return false;
-		const keys = Object.keys(expected);
-		return Object.keys(actual).length === keys.length && keys.every((key) => Object.hasOwn(actual, key) && isExactly(actual[key], expected[key]));
-	}
-	// src/engine/normalize.ts
-	var SIZE = 512;
-	/** Orients, composites onto white, resizes, and derives luminance. */
-	function normalizeImage(input) {
-		const profile = validateProfile(input?.profile);
-		if (!profile.ok) return profile;
-		const image = input.image;
-		if (typeof image !== "object" || image === null) return invalidImage("A decoded image is required.");
-		const { data, width, height, orientation, orientationApplied } = image;
-		if (!isValidSize(width, height)) return invalidImage("Image dimensions are malformed or exceed the limits.");
-		if (!isByteArray(data) || data.length !== width * height * 4) return invalidImage("Pixel data must hold width * height * 4 RGBA bytes.");
-		if (!Number.isInteger(orientation) || orientation < 1 || orientation > 8) return invalidImage("EXIF orientation must be an integer from 1 to 8.");
-		if (typeof orientationApplied !== "boolean") return invalidImage("orientationApplied must be a boolean.");
-		const row = new Uint8Array(width * 3);
-		const compositeRow = (y) => {
-			let source = y * width * 4;
-			for (let target = 0; target < row.length; target += 3, source += 4) {
-				const alpha = data[source + 3];
-				const white = 255 * (255 - alpha);
-				for (let c = 0; c < 3; c++) row[target + c] = Math.floor((2 * (data[source + c] * alpha + white) + 255) / 510);
-			}
-			return row;
-		};
-		const rgb = orient(resampleRows(compositeRow, width, height, 3, SIZE, SIZE), orientationApplied ? 1 : orientation);
-		const luminance = new Uint8Array(SIZE * SIZE);
-		for (let i = 0; i < luminance.length; i++) luminance[i] = 77 * rgb[i * 3] + 150 * rgb[i * 3 + 1] + 29 * rgb[i * 3 + 2] + 128 >> 8;
-		return {
-			ok: true,
-			value: {
-				width: SIZE,
-				height: SIZE,
-				rgb,
-				luminance
-			}
-		};
-	}
-	function invalidImage(message) {
-		return {
-			ok: false,
-			error: {
-				code: "invalid_image",
+				code,
 				message
 			}
 		};
 	}
-	function orient(stored, orientation) {
-		if (orientation === 1) return stored;
-		const last = 511;
-		const upright = new Uint8Array(stored.length);
-		for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
-			let sx = orientation >= 5 ? y : x;
-			let sy = orientation >= 5 ? x : y;
-			if (orientation === 2 || orientation === 3) sx = last - sx;
-			if (orientation === 3 || orientation === 4) sy = last - sy;
-			if (orientation === 6 || orientation === 7) sy = last - sy;
-			if (orientation === 7 || orientation === 8) sx = last - sx;
-			const source = (sy * SIZE + sx) * 3;
-			upright.set(stored.subarray(source, source + 3), (y * SIZE + x) * 3);
+	/** For information only; the browser decoder is what applies the orientation. */
+	async function readOrientation(blob) {
+		try {
+			const tag = await tt.orientation(blob);
+			if (tag === void 0) return {
+				value: 1,
+				label: "None found"
+			};
+			if (Number.isInteger(tag) && tag >= 1 && tag <= 8) return {
+				value: tag,
+				label: `${tag} (left to the browser decoder)`
+			};
+			return {
+				value: 1,
+				label: "Invalid value in file"
+			};
+		} catch {
+			return {
+				value: 1,
+				label: "Could not be read"
+			};
 		}
-		return upright;
+	}
+	function readPixels(bitmap) {
+		const { width, height } = bitmap;
+		const canvas = document.createElement("canvas");
+		canvas.width = width;
+		canvas.height = height;
+		try {
+			const context = canvas.getContext("2d", {
+				colorSpace: "srgb",
+				willReadFrequently: true
+			});
+			if (!context) return failure("invalid_image", "This browser could not create a canvas of the image size.");
+			context.fillRect(width - 1, height - 1, 1, 1);
+			if (context.getImageData(width - 1, height - 1, 1, 1).data[3] !== 255) return failure("invalid_image", "This image is larger than this browser's canvas supports.");
+			context.clearRect(width - 1, height - 1, 1, 1);
+			context.drawImage(bitmap, 0, 0);
+			return {
+				ok: true,
+				value: context.getImageData(0, 0, width, height, { colorSpace: "srgb" }).data
+			};
+		} finally {
+			canvas.width = 0;
+			canvas.height = 0;
+		}
 	}
 	// src/web/normalization-demo.ts
-	var PROFILE = {
-		id: "ogproof-image",
-		version: 1,
-		orientation: "exif-applied",
-		colorSpace: "srgb-u8",
-		alphaBackground: [
-			255,
-			255,
-			255
-		],
-		resize: {
-			algorithm: "area-average-v1",
-			width: 512,
-			height: 512,
-			fit: "stretch"
-		},
-		luminance: "rec601-integer-v1",
-		grid: {
-			size: 8,
-			order: "row-major"
-		},
-		globalHashAlgorithm: "dhash64-v1",
-		regionalHashAlgorithm: "dhash64-v1",
-		colorDescriptor: "rgb-mean-population-std-u8-v1"
-	};
-	var SIGNATURES = [[
-		255,
-		216,
-		255
-	], [
-		137,
-		80,
-		78,
-		71,
-		13,
-		10,
-		26,
-		10
-	]];
 	var DemoError = class extends Error {};
 	function element(id, type) {
 		const found = document.getElementById(id);
@@ -3388,106 +3470,36 @@
 		}
 	}
 	async function processFile(file, isStale) {
-		if (typeof createImageBitmap !== "function") throw new DemoError("This browser does not support createImageBitmap. Try a current browser.");
-		await checkSignature(file);
-		await new Promise((resolve) => setTimeout(resolve, 50));
-		const tag = await readOrientation(file);
-		if (isStale()) return null;
-		const decodeStart = performance.now();
-		const bitmap = await decode(file);
+		let bytes;
 		try {
-			if (isStale()) return null;
-			const { width, height } = bitmap;
-			if (width > 16384 || height > 16384 || width * height > MAX_PIXELS) throw new DemoError(`Image is ${width} x ${height}. The limit is ${MAX_DIMENSION} pixels per side and ${MAX_PIXELS} pixels in total.`);
-			const data = readPixels(bitmap);
-			const normalizeStart = performance.now();
-			const result = normalizeImage({
-				image: {
-					data,
-					width,
-					height,
-					orientation: tag.value,
-					orientationApplied: true
-				},
-				profile: PROFILE
-			});
-			const end = performance.now();
-			if (!result.ok) throw new DemoError(result.error.message);
-			return {
-				image: result.value,
-				width,
-				height,
-				orientationTag: tag.label,
-				decodeMs: normalizeStart - decodeStart,
-				normalizeMs: end - normalizeStart
-			};
-		} finally {
-			bitmap.close();
-		}
-	}
-	async function checkSignature(file) {
-		let header;
-		try {
-			header = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+			bytes = new Uint8Array(await file.arrayBuffer());
 		} catch {
 			throw new DemoError("The file could not be read.");
 		}
-		if (!SIGNATURES.some((signature) => signature.every((byte, i) => header[i] === byte))) throw new DemoError("Unsupported format. Choose a JPEG or PNG file.");
-	}
-	/** For display only; the browser decoder is what applies the orientation. */
-	async function readOrientation(file) {
-		try {
-			const tag = await tt.orientation(file);
-			if (tag === void 0) return {
-				value: 1,
-				label: "None found"
-			};
-			if (Number.isInteger(tag) && tag >= 1 && tag <= 8) return {
-				value: tag,
-				label: `${tag} (left to the browser decoder)`
-			};
-			return {
-				value: 1,
-				label: "Invalid value in file"
-			};
-		} catch {
-			return {
-				value: 1,
-				label: "Could not be read"
-			};
-		}
-	}
-	async function decode(file) {
-		try {
-			return await createImageBitmap(file, { imageOrientation: "from-image" });
-		} catch (error) {
-			if (error instanceof TypeError) throw new DemoError("This browser cannot apply image orientation while decoding. Try a current browser.");
-			throw new DemoError("The browser could not decode this image. It may be corrupt, unsupported or too large.");
-		}
-	}
-	function readPixels(bitmap) {
-		const { width, height } = bitmap;
-		const canvas = document.createElement("canvas");
-		canvas.width = width;
-		canvas.height = height;
-		try {
-			const context = canvas.getContext("2d", {
-				colorSpace: "srgb",
-				willReadFrequently: true
-			});
-			if (!context) throw new DemoError("This browser could not create a canvas of the image size.");
-			context.fillRect(width - 1, height - 1, 1, 1);
-			if (context.getImageData(width - 1, height - 1, 1, 1).data[3] !== 255) throw new DemoError("This image is larger than this browser's canvas supports.");
-			context.clearRect(width - 1, height - 1, 1, 1);
-			context.drawImage(bitmap, 0, 0);
-			return context.getImageData(0, 0, width, height, { colorSpace: "srgb" }).data;
-		} catch (error) {
-			if (error instanceof DemoError) throw error;
-			throw new DemoError("The browser could not read the image pixels. It may be too large for this device.");
-		} finally {
-			canvas.width = 0;
-			canvas.height = 0;
-		}
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		if (isStale()) return null;
+		const decodeStart = performance.now();
+		const decoded = await decodeImage({ bytes });
+		if (!decoded.ok) throw new DemoError(decoded.error.message);
+		if (isStale()) return null;
+		const { image, orientationTag } = decoded.value;
+		const profile = createProfile(8);
+		if (!profile.ok) throw new DemoError(profile.error.message);
+		const normalizeStart = performance.now();
+		const result = normalizeImage({
+			image,
+			profile: profile.value
+		});
+		const end = performance.now();
+		if (!result.ok) throw new DemoError(result.error.message);
+		return {
+			image: result.value,
+			width: image.width,
+			height: image.height,
+			orientationTag,
+			decodeMs: normalizeStart - decodeStart,
+			normalizeMs: end - normalizeStart
+		};
 	}
 	function render({ image, width, height, orientationTag, decodeMs, normalizeMs }) {
 		const { rgb, luminance } = image;

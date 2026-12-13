@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ogproof - fingerprint demo (H1.4)</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --line: color-mix(in srgb, currentColor 22%, transparent);
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+      body { max-width: 68rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+      h1 { margin: 0 0 0.25rem; font-size: 1.6rem; }
+      h2 { margin: 0 0 0.5rem; font-size: 1.05rem; }
+      .panel { border: 1px solid var(--line); border-radius: 0.75rem; padding: 1rem; margin-top: 1rem; }
+      label { font-weight: 600; margin-right: 0.5rem; }
+      input, select, button { font: inherit; max-width: 100%; }
+      #status { margin: 0.75rem 0 0; }
+      #status[data-state="working"] { font-style: italic; }
+      #status[data-state="error"] { border-left: 0.3rem solid #d33; padding-left: 0.75rem; font-weight: 600; }
+      .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; margin-top: 1rem; }
+      .frame { position: relative; max-width: 512px; aspect-ratio: 1; outline: 1px solid var(--line); cursor: crosshair; }
+      .frame canvas { display: block; width: 100%; height: 100%; }
+      .grid, #highlight { position: absolute; pointer-events: none; }
+      .grid {
+        inset: 0;
+        border: solid #f0a;
+        border-width: 0 1px 1px 0;
+        background-image:
+          linear-gradient(to right, #f0a 1px, transparent 1px),
+          linear-gradient(to bottom, #f0a 1px, transparent 1px);
+        background-size: calc(100% / var(--cells, 8)) calc(100% / var(--cells, 8));
+      }
+      #highlight { box-sizing: border-box; border: 3px solid #0cf; box-shadow: 0 0 0 1px #000; }
+      #tile-preview { width: 128px; height: 128px; image-rendering: pixelated; outline: 1px solid var(--line); }
+      dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 1rem 0; }
+      dt { font-weight: 600; }
+      dd { margin: 0; overflow-wrap: anywhere; }
+      code, td { font-family: ui-monospace, monospace; }
+      .table { max-height: 24rem; overflow: auto; margin-top: 1rem; }
+      table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+      th, td { text-align: left; padding: 0.2rem 0.6rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+      thead th { position: sticky; top: 0; background: Canvas; }
+      tr[aria-selected="true"] { background: color-mix(in srgb, #0cf 30%, transparent); }
+      [hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <h1>ogproof: fingerprints (H1.4)</h1>
+    <p>
+      Computes real fingerprints of a photo of yours. The file stays in this
+      browser; nothing is uploaded. There is no comparison, signature or timestamp
+      here.
+    </p>
+    <p>
+      <strong>Hashes alone do not prove ownership.</strong> Anyone holding a copy of
+      the image can compute the same values, and they say nothing about who made
+      the photo or when. Values may also differ between browsers. A fingerprint
+      can leak information about the photo, so share the JSON with that in mind.
+    </p>
+
+    <main>
+      <div class="panel">
+        <label for="picker">Image (JPEG or PNG)</label>
+        <input id="picker" type="file" accept="image/jpeg,image/png" />
+        <label for="grid">Grid</label>
+        <select id="grid">
+          <option value="4">4 x 4</option>
+          <option value="8" selected>8 x 8</option>
+          <option value="16">16 x 16</option>
+        </select>
+        <p id="status" role="status" data-state="idle">Choose a JPEG or PNG file to start.</p>
+      </div>
+
+      <section id="results" class="panel" aria-label="Fingerprint results" hidden>
+        <dl>
+          <dt>Global hash</dt>
+          <dd><code id="global-hash"></code></dd>
+          <dt>Tiles</dt>
+          <dd id="tile-count"></dd>
+          <dt>Decoded size (upright)</dt>
+          <dd id="source-size"></dd>
+        </dl>
+        <button id="download" type="button">Download fingerprint JSON</button>
+
+        <div class="columns">
+          <div>
+            <h2>Normalized preview</h2>
+            <div class="frame">
+              <canvas id="preview" width="512" height="512" role="img" aria-label="Normalized 512 x 512 image"></canvas>
+              <div id="overlay" class="grid"></div>
+              <div id="highlight"></div>
+            </div>
+            <small>Click a region, or choose a tile in the table below.</small>
+          </div>
+          <div aria-live="polite">
+            <h2 id="tile-title"></h2>
+            <canvas id="tile-preview" role="img" aria-label="Selected tile"></canvas>
+            <dl>
+              <dt>Pixels</dt>
+              <dd id="tile-region"></dd>
+              <dt>Structure hash</dt>
+              <dd><code id="tile-hash"></code></dd>
+              <dt>Mean RGB</dt>
+              <dd id="tile-mean"></dd>
+              <dt>Std RGB</dt>
+              <dd id="tile-std"></dd>
+              <dt>Luma variance</dt>
+              <dd id="tile-variance"></dd>
+            </dl>
+          </div>
+        </div>
+
+        <div class="table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Tile</th>
+                <th scope="col">Row, column</th>
+                <th scope="col">Structure hash</th>
+                <th scope="col">Mean RGB</th>
+                <th scope="col">Std RGB</th>
+                <th scope="col">Luma variance</th>
+              </tr>
+            </thead>
+            <tbody id="tiles"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="./fingerprint-demo.ts"></script>
+  </body>
+</html>

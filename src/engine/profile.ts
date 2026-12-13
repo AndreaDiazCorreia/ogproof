@@ -1,10 +1,13 @@
 import type { ProcessingProfile, Result } from "#contract";
 
-/** Accepts only the exact `ogproof-image` version 1 configurations. */
-export function validateProfile(profile: unknown): Result<ProcessingProfile> {
-  const size = (profile as ProcessingProfile | null | undefined)?.grid?.size;
-  if (size === 4 || size === 8 || size === 16) {
-    const supported: ProcessingProfile = {
+/** The only supported `ogproof-image` version 1 configuration for a grid size. */
+export function createProfile(gridSize: unknown): Result<ProcessingProfile> {
+  if (gridSize !== 4 && gridSize !== 8 && gridSize !== 16) {
+    return unsupportedProfile();
+  }
+  return {
+    ok: true,
+    value: {
       id: "ogproof-image",
       version: 1,
       orientation: "exif-applied",
@@ -17,15 +20,25 @@ export function validateProfile(profile: unknown): Result<ProcessingProfile> {
         fit: "stretch",
       },
       luminance: "rec601-integer-v1",
-      grid: { size, order: "row-major" },
+      grid: { size: gridSize, order: "row-major" },
       globalHashAlgorithm: "dhash64-v1",
       regionalHashAlgorithm: "dhash64-v1",
       colorDescriptor: "rgb-mean-population-std-u8-v1",
-    };
-    if (isExactly(profile, supported)) {
-      return { ok: true, value: supported };
-    }
+    },
+  };
+}
+
+/** Accepts only the exact `ogproof-image` version 1 configurations. */
+export function validateProfile(profile: unknown): Result<ProcessingProfile> {
+  const size = (profile as ProcessingProfile | null | undefined)?.grid?.size;
+  const supported = createProfile(size);
+  if (supported.ok && isExactly(profile, supported.value)) {
+    return supported;
   }
+  return unsupportedProfile();
+}
+
+function unsupportedProfile(): Result<never> {
   return {
     ok: false,
     error: {
