@@ -1,30 +1,39 @@
 // Compares the fingerprints the website computes in Chromium with the ones the CLI
-// computes in Node, for the same files, and reports how far apart they are under
-// a policy: the app policy, or --policy file.json. Needs a local Chromium;
-// CHROMIUM=/path/to/chromium overrides the binary.
+// computes in Node, for the same files. Each side is signed as a reference and the
+// other is compared against it the way the Verify screen does, under the app policy
+// or --policy file.json. --export dir writes the files, to repeat the check from
+// another device. Needs a local Chromium; CHROMIUM=/path/to/chromium overrides it.
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import type { ChildProcess } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import jpeg from "jpeg-js";
 import pngjs from "pngjs";
 import { createServer } from "vite";
-import type { ComparisonPolicy, FingerprintSet } from "#contract";
-import { compareVisualOnly, fingerprintImage } from "#engine";
+import type { ComparisonPolicy, FingerprintSet, VerifiedReference } from "#contract";
+import { fingerprintImage, inspectRegions, validatePolicy } from "#engine";
+import type { RegionalInspection } from "#engine";
+import { createManifest, verifyManifest } from "#registry";
 import { decodeImageBytes } from "../src/cli/decode.ts";
 import { APP_POLICY, APP_PROFILE } from "../src/web/app-config.ts";
+import { loadDeviceKey } from "../src/web/key-store.ts";
 
-const { values: options } = parseArgs({ options: { policy: { type: "string" } } });
-const POLICY: ComparisonPolicy = options.policy
-  ? (JSON.parse(await readFile(options.policy, "utf8")) as ComparisonPolicy)
-  : APP_POLICY;
+const STARTUP_MS = 20_000;
+const CALL_MS = 60_000;
 const PHOTOS = join(import.meta.dirname, "..", "demos", "photos");
-const DEBUG_PORT = 9341;
 
 interface Sample {
   readonly name: string;
   readonly bytes: Uint8Array;
+}
+
+async function readPolicy(path: string | undefined): Promise<ComparisonPolicy> {
+  if (!path) return APP_POLICY;
+  const checked = validatePolicy(JSON.parse(await readFile(path, "utf8")));
+  if (!checked.ok) throw new Error(`${path}: ${checked.error.message}`);
+  return checked.value;
 }
 
 async function samples(): Promise<Sample[]> {
@@ -61,10 +70,10 @@ function rotated(source: Uint8Array): Sample {
   const header = Buffer.from([0xff, 0xe1, 0, 0]);
   header.writeUInt16BE(payload.length + 2, 2);
   const bytes = Buffer.concat([encoded.subarray(0, 2), header, payload, encoded.subarray(2)]);
-  return { name: "original1-exif6.jpg (generated)", bytes: new Uint8Array(bytes) };
+  return { name: "original1-exif6.jpg", bytes: new Uint8Array(bytes) };
 }
 
-/** The PNG with an alpha ramp over the left half and a fully transparent band. */
+/** The PNG with an alpha ramp over the left half and a fully transparent top band. */
 function transparent(source: Uint8Array): Sample {
   const png = pngjs.PNG.sync.read(Buffer.from(source));
   for (let y = 0; y < png.height; y++) {
@@ -73,7 +82,7 @@ function transparent(source: Uint8Array): Sample {
       png.data[(y * png.width + x) * 4 + 3] = alpha;
     }
   }
-  return { name: "ia1-alpha.png (generated)", bytes: new Uint8Array(pngjs.PNG.sync.write(png)) };
+  return { name: "ia1-alpha.png", bytes: new Uint8Array(pngjs.PNG.sync.write(png)) };
 }
 
 async function inNode(bytes: Uint8Array): Promise<FingerprintSet> {
@@ -84,117 +93,206 @@ async function inNode(bytes: Uint8Array): Promise<FingerprintSet> {
   return result.value;
 }
 
-async function inChromium(list: readonly Sample[]): Promise<FingerprintSet[]> {
-  const vite = await createServer({ configFile: join(import.meta.dirname, "..", "vite.config.ts"), server: { host: "127.0.0.1", port: 0 }, logLevel: "error" });
-  await vite.listen();
-  const address = vite.httpServer!.address();
-  if (!address || typeof address === "string") throw new Error("Vite did not report a port.");
-  const profile = await mkdtemp(join(tmpdir(), "ogproof-parity-"));
-  const chromium = spawn(
+function deadline<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} took more than ${ms / 1000} s.`)), ms);
+  });
+  return Promise.race([promise, expired]).finally(() => clearTimeout(timer));
+}
+
+/** Chromium on a port it picks itself, read back from its own profile, so no other instance is reached. */
+async function launchChromium(profile: string): Promise<{ process: ChildProcess; port: number; exited: Promise<never> }> {
+  const child = spawn(
     process.env.CHROMIUM ?? "chromium",
-    ["--headless=new", "--disable-gpu", `--user-data-dir=${profile}`, `--remote-debugging-port=${DEBUG_PORT}`, "about:blank"],
+    ["--headless=new", "--disable-gpu", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"],
     { stdio: "ignore" },
   );
+  const exited = new Promise<never>((_, reject) => {
+    child.once("error", reject);
+    child.once("exit", (code) => reject(new Error(`Chromium exited early with code ${code}.`)));
+  });
+  exited.catch(() => {});
   try {
-    const page = await connect();
-    await page.call("Page.enable");
-    await page.call("Page.navigate", { url: `http://127.0.0.1:${address.port}/` });
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    const results: FingerprintSet[] = [];
-    for (const { name, bytes } of list) {
-      const expression = `(async () => {
-        const { computeFingerprint } = await import("/image-decoder.ts");
-        const { APP_PROFILE } = await import("/app-config.ts");
-        const bytes = Uint8Array.from(atob(${JSON.stringify(Buffer.from(bytes).toString("base64"))}), (c) => c.charCodeAt(0));
-        return JSON.stringify(await computeFingerprint({ image: { bytes }, profile: APP_PROFILE }));
-      })()`;
-      const reply = await page.call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-      const value = (reply as { result?: { value?: string } }).result?.value;
-      if (typeof value !== "string") throw new Error(`Chromium returned no fingerprint for ${name}: ${JSON.stringify(reply)}`);
-      const result = JSON.parse(value) as { ok: true; value: FingerprintSet } | { ok: false; error: { message: string } };
-      if (!result.ok) throw new Error(`${name}: ${result.error.message}`);
-      results.push(result.value);
+    const port = await deadline(
+      Promise.race([exited, pollPort(join(profile, "DevToolsActivePort"))]),
+      STARTUP_MS,
+      "Starting Chromium",
+    );
+    return { process: child, port, exited };
+  } catch (error) {
+    child.kill();
+    throw error;
+  }
+}
+
+async function pollPort(file: string): Promise<number> {
+  for (;;) {
+    const text = await readFile(file, "utf8").catch(() => "");
+    const port = Number(text.split("\n")[0]);
+    if (Number.isInteger(port) && port > 0) return port;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+async function connect(port: number, exited: Promise<never>) {
+  const targets = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()) as {
+    type: string;
+    webSocketDebuggerUrl: string;
+  }[];
+  const url = targets.find((target) => target.type === "page")?.webSocketDebuggerUrl;
+  if (!url) throw new Error("Chromium has no page to drive.");
+  const socket = new WebSocket(url);
+  await deadline(
+    Promise.race([
+      exited,
+      new Promise((resolve, reject) => {
+        socket.addEventListener("open", resolve);
+        socket.addEventListener("error", () => reject(new Error("Could not connect to Chromium.")));
+      }),
+    ]),
+    STARTUP_MS,
+    "Connecting to Chromium",
+  );
+  let next = 0;
+  const waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+  socket.addEventListener("message", ({ data }) => {
+    const message = JSON.parse(String(data)) as { id?: number; result?: unknown; error?: { message: string } };
+    const pending = message.id === undefined ? undefined : waiting.get(message.id);
+    if (!pending) return;
+    if (message.error) pending.reject(new Error(message.error.message));
+    else pending.resolve(message.result);
+  });
+  socket.addEventListener("close", () => {
+    for (const pending of waiting.values()) pending.reject(new Error("Chromium closed the connection."));
+  });
+  const call = (method: string, params: object = {}) => {
+    const id = ++next;
+    const reply = new Promise<unknown>((resolve, reject) => waiting.set(id, { resolve, reject }));
+    socket.send(JSON.stringify({ id, method, params }));
+    return deadline(Promise.race([reply, exited]), CALL_MS, method).finally(() => waiting.delete(id));
+  };
+  const evaluate = async (expression: string): Promise<unknown> => {
+    const reply = (await call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })) as {
+      result?: { value?: unknown };
+      exceptionDetails?: { exception?: { description?: string }; text?: string };
+    };
+    if (reply.exceptionDetails) {
+      throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text ?? "Evaluation failed.");
     }
-    page.close();
-    return results;
+    return reply.result?.value;
+  };
+  return { evaluate, call, close: () => socket.close() };
+}
+
+async function inChromium(list: readonly Sample[]): Promise<FingerprintSet[]> {
+  const vite = await createServer({
+    configFile: join(import.meta.dirname, "..", "vite.config.ts"),
+    server: { host: "127.0.0.1", port: 0 },
+    logLevel: "error",
+  });
+  const profile = await mkdtemp(join(tmpdir(), "ogproof-parity-"));
+  let chromium: ChildProcess | undefined;
+  try {
+    await vite.listen();
+    const address = vite.httpServer?.address();
+    if (!address || typeof address === "string") throw new Error("Vite did not report a port.");
+    const launched = await launchChromium(profile);
+    chromium = launched.process;
+    const page = await connect(launched.port, launched.exited);
+    try {
+      await page.call("Page.navigate", { url: `http://127.0.0.1:${address.port}/` });
+      await deadline(
+        (async () => {
+          while ((await page.evaluate("document.readyState")) !== "complete") {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+        })(),
+        STARTUP_MS,
+        "Loading the website",
+      );
+      const results: FingerprintSet[] = [];
+      for (const { name, bytes } of list) {
+        const value = await page.evaluate(`(async () => {
+          const { computeFingerprint } = await import("/image-decoder.ts");
+          const { APP_PROFILE } = await import("/app-config.ts");
+          const bytes = Uint8Array.from(atob(${JSON.stringify(Buffer.from(bytes).toString("base64"))}), (c) => c.charCodeAt(0));
+          return JSON.stringify(await computeFingerprint({ image: { bytes }, profile: APP_PROFILE }));
+        })()`);
+        if (typeof value !== "string") throw new Error(`Chromium returned no fingerprint for ${name}.`);
+        const result = JSON.parse(value) as { ok: true; value: FingerprintSet } | { ok: false; error: { message: string } };
+        if (!result.ok) throw new Error(`${name}: ${result.error.message}`);
+        results.push(result.value);
+      }
+      return results;
+    } finally {
+      page.close();
+    }
   } finally {
-    const exited = new Promise((resolve) => chromium.once("exit", resolve));
-    chromium.kill();
-    await exited;
+    if (chromium && chromium.exitCode === null) {
+      const gone = new Promise((resolve) => chromium!.once("exit", resolve));
+      chromium.kill();
+      await gone;
+    }
     await vite.close();
     // Chromium's helper processes can still be writing the profile after the browser exits.
     await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
 
-async function connect() {
-  let url: string | undefined;
-  for (let attempt = 0; attempt < 50 && !url; attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    try {
-      const targets = (await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`)).json()) as { type: string; webSocketDebuggerUrl: string }[];
-      url = targets.find((target) => target.type === "page")?.webSocketDebuggerUrl;
-    } catch {
-      // Chromium is still starting.
-    }
-  }
-  if (!url) throw new Error("Chromium did not open a debugging target.");
-  const socket = new WebSocket(url);
-  await new Promise((resolve, reject) => {
-    socket.addEventListener("open", resolve);
-    socket.addEventListener("error", reject);
+/** Signs and verifies the fingerprints as a reference, as if registered on that side. */
+async function asReference(fingerprints: FingerprintSet, policy: ComparisonPolicy): Promise<VerifiedReference> {
+  const key = await loadDeviceKey(undefined);
+  const manifest = await createManifest({ fingerprints, policy, signer: key.signer });
+  if (!manifest.ok) throw new Error(manifest.error.message);
+  const verified = await verifyManifest({
+    manifest: manifest.value,
+    context: { supportedProfile: APP_PROFILE, supportedPolicy: policy },
   });
-  let next = 0;
-  const waiting = new Map<number, (value: unknown) => void>();
-  socket.addEventListener("message", ({ data }) => {
-    const message = JSON.parse(String(data)) as { id?: number; result?: unknown; error?: unknown };
-    if (message.id !== undefined) waiting.get(message.id)?.(message.result ?? message.error);
-  });
-  return {
-    call: (method: string, params: object = {}) =>
-      new Promise<unknown>((resolve) => {
-        const id = ++next;
-        waiting.set(id, resolve);
-        socket.send(JSON.stringify({ id, method, params }));
-      }),
-    close: () => socket.close(),
-  };
+  if (!verified.ok) throw new Error(verified.error.message);
+  return verified.value.reference;
 }
 
-function hamming(a: string, b: string): number {
-  let value = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
-  let count = 0;
-  for (; value > 0n; value >>= 1n) count += Number(value & 1n);
-  return count;
-}
-
-function flagged(query: FingerprintSet, reference: FingerprintSet): string {
-  const result = compareVisualOnly({ query, reference, policy: POLICY });
+async function inspect(query: FingerprintSet, reference: FingerprintSet, policy: ComparisonPolicy): Promise<RegionalInspection> {
+  const result = inspectRegions({ query, reference: await asReference(reference, policy), policy });
   if (!result.ok) throw new Error(result.error.message);
-  if (!result.value.visual) return `outside search (${result.value.globalDistance})`;
-  const count = (status: string) => result.value.visual!.regions.filter((region) => region.status === status).length;
+  return result.value;
+}
+
+function counts({ regions }: RegionalInspection): string {
+  const count = (status: string) => regions.filter((region) => region.status === status).length;
   return `${count("difference_detected")} / ${count("inconclusive")}`;
 }
 
+const { values: options } = parseArgs({ options: { policy: { type: "string" }, export: { type: "string" } } });
+const policy = await readPolicy(options.policy);
 const list = await samples();
+if (options.export) {
+  await mkdir(options.export, { recursive: true });
+  for (const { name, bytes } of list) await writeFile(join(options.export, name), bytes);
+  console.log(`Wrote ${list.length} files to ${options.export}.\n`);
+}
 const browser = await inChromium(list);
-console.log("| File | Identical | Global bits | Max region bits | Max mean / std delta | Flagged / inconclusive (web vs CLI reference) | (CLI vs web reference) |");
-console.log("|---|---|---:|---:|---:|---:|---:|");
+console.log(
+  "| File | Identical | Global bits | Max region bits | Max reliable region bits | Max mean / std delta | Web vs CLI reference | CLI vs web reference |",
+);
+console.log("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |");
 for (const [index, sample] of list.entries()) {
   const node = await inNode(sample.bytes);
   const web = browser[index]!;
-  let structure = 0;
-  let mean = 0;
-  let std = 0;
-  for (const [tile, ours] of node.tiles.entries()) {
-    const theirs = web.tiles[tile]!;
-    structure = Math.max(structure, hamming(ours.structureHash, theirs.structureHash));
-    mean = Math.max(mean, ...ours.meanRgb.map((value, channel) => Math.abs(value - theirs.meanRgb[channel]!)));
-    std = Math.max(std, ...ours.stdRgb.map((value, channel) => Math.abs(value - theirs.stdRgb[channel]!)));
-  }
-  const identical = JSON.stringify(node) === JSON.stringify(web) ? "yes" : "no";
+  const webQuery = await inspect(web, node, policy);
+  const nodeQuery = await inspect(node, web, policy);
+  type Region = RegionalInspection["regions"][number];
+  const max = (pick: (region: Region) => number, regions: readonly Region[] = webQuery.regions) =>
+    Math.max(0, ...regions.map(pick));
+  const reliable = webQuery.regions.filter((region) => region.structureReliable);
   console.log(
-    `| ${sample.name} | ${identical} | ${hamming(node.globalHash, web.globalHash)} | ${structure} | ${mean} / ${std} | ${flagged(web, node)} | ${flagged(node, web)} |`,
+    `| ${sample.name} | ${webQuery.fingerprintsEqual ? "yes" : "no"} | ${webQuery.globalDistance} | ` +
+      `${max((region) => region.structureDistance)} | ${max((region) => region.structureDistance, reliable)} | ` +
+      `${max((region) => region.meanColorDistance)} / ${max((region) => region.stdColorDistance)} | ` +
+      `${counts(webQuery)} | ${counts(nodeQuery)} |`,
   );
 }
-console.log(`\nPolicy ${POLICY.id} v${POLICY.version}, grid ${APP_PROFILE.grid.size}x${APP_PROFILE.grid.size}.`);
+console.log(
+  `\nRegions: difference detected / inconclusive, of ${APP_PROFILE.grid.size ** 2}. Policy ${policy.id} v${policy.version}.`,
+);
