@@ -15,6 +15,8 @@ export interface PendingItem extends PendingEntry {
   readonly outdated: boolean;
   /** Why the last attempt brought no acknowledgment; null before any attempt. */
   readonly error: ContractError | null;
+  /** The server acknowledged it, but removing it from storage failed: only the removal is retried. */
+  readonly acknowledged: boolean;
 }
 
 export interface QueueState {
@@ -66,7 +68,8 @@ export function createPublishQueue({ store, submit, now, show, acknowledged }: Q
     if (!checked?.ok || checked.value.registrationId !== entry.registrationId) return null;
     const { profile, policy } = checked.value.payload;
     const outdated = JSON.stringify(profile) !== JSON.stringify(APP_PROFILE) || JSON.stringify(policy) !== JSON.stringify(APP_POLICY);
-    return { ...entry, manifest: checked.value, outdated, error: items.get(entry.registrationId)?.error ?? null };
+    const known = items.get(entry.registrationId);
+    return { ...entry, manifest: checked.value, outdated, error: known?.error ?? null, acknowledged: known?.acknowledged ?? false };
   }
 
   /** Makes the list match storage. Null when storage cannot be read. */
@@ -111,7 +114,10 @@ export function createPublishQueue({ store, submit, now, show, acknowledged }: Q
       }
       if (result.ok && result.value.registrationId === item.registrationId) {
         acknowledged(result.value);
-        await forget(item.registrationId);
+        if (!(await forget(item.registrationId))) {
+          const current = items.get(item.registrationId);
+          if (current) items.set(item.registrationId, { ...current, acknowledged: true, error: null });
+        }
       } else {
         const current = items.get(item.registrationId);
         const error = result.ok
@@ -148,18 +154,27 @@ export function createPublishQueue({ store, submit, now, show, acknowledged }: Q
     bundleText: string,
     label: string,
   ): Promise<Result<RegistrationReceipt>> {
-    let item = items.get(manifest.registrationId);
-    if (!item) {
-      const entry = { registrationId: manifest.registrationId, bundleText, label, queuedAt: now().toISOString() };
-      try {
-        await store.put(entry);
-      } catch (error) {
-        report(error);
-        unsaved.add(entry.registrationId);
-      }
-      item = { ...entry, manifest, outdated: false, error: null };
-      items.set(item.registrationId, item);
+    const known = items.get(manifest.registrationId);
+    const item: PendingItem = known ?? {
+      registrationId: manifest.registrationId,
+      bundleText,
+      label,
+      queuedAt: now().toISOString(),
+      manifest,
+      outdated: false,
+      error: null,
+      acknowledged: false,
+    };
+    // Saved on every publish: another tab may have removed the entry this tab still lists.
+    const { registrationId, queuedAt } = item;
+    try {
+      await store.put({ registrationId, bundleText: item.bundleText, label: item.label, queuedAt });
+      unsaved.delete(registrationId);
+    } catch (error) {
+      report(error);
+      unsaved.add(registrationId);
     }
+    items.set(registrationId, item);
     return attempt(item);
   }
 
@@ -176,16 +191,30 @@ export function createPublishQueue({ store, submit, now, show, acknowledged }: Q
     if ((await sync()) === null) return render();
     render();
     for (const id of [...items.keys()]) {
-      // Removed meanwhile, here or in another tab: never sent.
-      const stored = await sync();
       const item = items.get(id);
-      if (stored === null) return render();
-      if (item && (stored.has(id) || unsaved.has(id))) await attempt(item);
+      if (!item) continue;
+      if (item.acknowledged) {
+        await forget(id);
+        render();
+        continue;
+      }
+      let stored: boolean;
+      try {
+        stored = unsaved.has(id) || (await store.has(id));
+      } catch (error) {
+        report(error);
+        return render();
+      }
+      // Removed meanwhile, here or in another tab: never sent.
+      if (stored) await attempt(item);
+      else {
+        items.delete(id);
+        render();
+      }
     }
   }
 
   async function discard(registrationId: Sha256Hex): Promise<void> {
-    if (!items.has(registrationId)) return;
     await forget(registrationId);
     render();
   }

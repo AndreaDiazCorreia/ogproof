@@ -18,6 +18,7 @@ export interface PendingStore {
   /** "session": held in memory only, lost when the page closes or reloads. */
   readonly mode: "persistent" | "session";
   readonly list: () => Promise<PendingEntry[]>;
+  readonly has: (registrationId: Sha256Hex) => Promise<boolean>;
   readonly put: (entry: PendingEntry) => Promise<void>;
   readonly remove: (registrationId: Sha256Hex) => Promise<void>;
 }
@@ -27,6 +28,7 @@ export function createMemoryPendingStore(): PendingStore {
   return {
     mode: "session",
     list: async () => [...entries.values()],
+    has: async (registrationId) => entries.has(registrationId),
     put: async (entry) => void entries.set(entry.registrationId, entry),
     remove: async (registrationId) => void entries.delete(registrationId),
   };
@@ -50,6 +52,7 @@ export async function openPendingStore(storage: IDBFactory | undefined): Promise
   return {
     mode: "persistent",
     list: async () => (await run("readonly", (store) => store.getAll())) as PendingEntry[],
+    has: async (registrationId) => (await run("readonly", (store) => store.count(registrationId))) > 0,
     put: async (entry) => void (await run("readwrite", (store) => store.put(entry))),
     remove: async (registrationId) => void (await run("readwrite", (store) => store.delete(registrationId))),
   };

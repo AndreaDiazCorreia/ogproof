@@ -9818,6 +9818,7 @@
 		return {
 			mode: "session",
 			list: async () => [...entries.values()],
+			has: async (registrationId) => entries.has(registrationId),
 			put: async (entry) => void entries.set(entry.registrationId, entry),
 			remove: async (registrationId) => void entries.delete(registrationId)
 		};
@@ -9839,6 +9840,7 @@
 		return {
 			mode: "persistent",
 			list: async () => await run("readonly", (store) => store.getAll()),
+			has: async (registrationId) => await run("readonly", (store) => store.count(registrationId)) > 0,
 			put: async (entry) => void await run("readwrite", (store) => store.put(entry)),
 			remove: async (registrationId) => void await run("readwrite", (store) => store.delete(registrationId))
 		};
@@ -9884,11 +9886,13 @@
 			if (!checked?.ok || checked.value.registrationId !== entry.registrationId) return null;
 			const { profile, policy } = checked.value.payload;
 			const outdated = JSON.stringify(profile) !== JSON.stringify(APP_PROFILE) || JSON.stringify(policy) !== JSON.stringify(APP_POLICY);
+			const known = items.get(entry.registrationId);
 			return {
 				...entry,
 				manifest: checked.value,
 				outdated,
-				error: items.get(entry.registrationId)?.error ?? null
+				error: known?.error ?? null,
+				acknowledged: known?.acknowledged ?? false
 			};
 		}
 		/** Makes the list match storage. Null when storage cannot be read. */
@@ -9936,7 +9940,14 @@
 				}
 				if (result.ok && result.value.registrationId === item.registrationId) {
 					acknowledged(result.value);
-					await forget(item.registrationId);
+					if (!await forget(item.registrationId)) {
+						const current = items.get(item.registrationId);
+						if (current) items.set(item.registrationId, {
+							...current,
+							acknowledged: true,
+							error: null
+						});
+					}
 				} else {
 					const current = items.get(item.registrationId);
 					const error = result.ok ? {
@@ -9971,28 +9982,30 @@
 		}
 		/** Saves the registration first, so it survives a failed attempt or a reload. */
 		async function send(manifest, bundleText, label) {
-			let item = items.get(manifest.registrationId);
-			if (!item) {
-				const entry = {
-					registrationId: manifest.registrationId,
-					bundleText,
-					label,
-					queuedAt: now().toISOString()
-				};
-				try {
-					await store.put(entry);
-				} catch (error) {
-					report(error);
-					unsaved.add(entry.registrationId);
-				}
-				item = {
-					...entry,
-					manifest,
-					outdated: false,
-					error: null
-				};
-				items.set(item.registrationId, item);
+			const item = items.get(manifest.registrationId) ?? {
+				registrationId: manifest.registrationId,
+				bundleText,
+				label,
+				queuedAt: now().toISOString(),
+				manifest,
+				outdated: false,
+				error: null,
+				acknowledged: false
+			};
+			const { registrationId, queuedAt } = item;
+			try {
+				await store.put({
+					registrationId,
+					bundleText: item.bundleText,
+					label: item.label,
+					queuedAt
+				});
+				unsaved.delete(registrationId);
+			} catch (error) {
+				report(error);
+				unsaved.add(registrationId);
 			}
+			items.set(registrationId, item);
 			return attempt(item);
 		}
 		/** One run at a time; a request during a run waits for it instead of sending twice. */
@@ -10006,14 +10019,28 @@
 			if (await sync() === null) return render();
 			render();
 			for (const id of [...items.keys()]) {
-				const stored = await sync();
 				const item = items.get(id);
-				if (stored === null) return render();
-				if (item && (stored.has(id) || unsaved.has(id))) await attempt(item);
+				if (!item) continue;
+				if (item.acknowledged) {
+					await forget(id);
+					render();
+					continue;
+				}
+				let stored;
+				try {
+					stored = unsaved.has(id) || await store.has(id);
+				} catch (error) {
+					report(error);
+					return render();
+				}
+				if (stored) await attempt(item);
+				else {
+					items.delete(id);
+					render();
+				}
 			}
 		}
 		async function discard(registrationId) {
-			if (!items.has(registrationId)) return;
 			await forget(registrationId);
 			render();
 		}
@@ -10831,7 +10858,7 @@
 		].filter(Boolean);
 		setStatus("pending-status", problem ? "error" : sending ? "working" : "idle", notes.join(" "));
 	}
-	function createPendingItem({ registrationId, label, queuedAt, outdated, error }) {
+	function createPendingItem({ registrationId, label, queuedAt, outdated, error, acknowledged }) {
 		const item = document.createElement("li");
 		const summary = document.createElement("p");
 		summary.textContent = `${label || "Registration"} · ${registrationId.slice(0, 12)} · saved ${queuedAt.slice(0, 16).replace("T", " ")} UTC`;
@@ -10846,6 +10873,12 @@
 			const note = document.createElement("p");
 			note.className = "error";
 			note.textContent = "Signed with comparison settings this page no longer uses. The index still accepts it, but this page cannot compare against it.";
+			item.append(note);
+		}
+		if (acknowledged) {
+			const note = document.createElement("p");
+			note.className = "error";
+			note.textContent = "Acknowledged by the index. Removing it from this browser failed and is retried; it is not sent again.";
 			item.append(note);
 		}
 		if (error) {

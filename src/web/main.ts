@@ -256,7 +256,7 @@ function showPending({ mode, items, sending, dropped, problem }: QueueState): vo
   setStatus("pending-status", problem ? "error" : sending ? "working" : "idle", notes.join(" "));
 }
 
-function createPendingItem({ registrationId, label, queuedAt, outdated, error }: PendingItem): HTMLLIElement {
+function createPendingItem({ registrationId, label, queuedAt, outdated, error, acknowledged }: PendingItem): HTMLLIElement {
   const item = document.createElement("li");
   const summary = document.createElement("p");
   summary.textContent = `${label || "Registration"} · ${registrationId.slice(0, 12)} · saved ${queuedAt.slice(0, 16).replace("T", " ")} UTC`;
@@ -272,6 +272,12 @@ function createPendingItem({ registrationId, label, queuedAt, outdated, error }:
     note.className = "error";
     note.textContent =
       "Signed with comparison settings this page no longer uses. The index still accepts it, but this page cannot compare against it.";
+    item.append(note);
+  }
+  if (acknowledged) {
+    const note = document.createElement("p");
+    note.className = "error";
+    note.textContent = "Acknowledged by the index. Removing it from this browser failed and is retried; it is not sent again.";
     item.append(note);
   }
   if (error) {

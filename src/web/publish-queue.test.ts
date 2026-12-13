@@ -175,6 +175,7 @@ test("a failing store is reported without losing the attempt", async () => {
   const broken: PendingStore = {
     mode: "persistent",
     list: async () => [],
+    has: async () => false,
     put: async () => {
       throw new Error("Quota exceeded");
     },
@@ -302,4 +303,71 @@ test("an entry that cannot be removed from storage stays on screen", async () =>
   backend.setOnline(true);
   await queue.retryAll();
   assert.equal(state().items.length, 1, "acknowledged but still stored, so still listed");
+  assert.equal(state().items[0]?.acknowledged, true);
+});
+
+test("publishing again after another tab removed the entry saves it again", async () => {
+  const manifest = await signed(19);
+  const store = createMemoryPendingStore();
+  const backend = server();
+  const tab = queueOn(store, backend.submit);
+  await tab.queue.send(manifest, serializeBundle({ manifest }), "a.jpg");
+  await queueOn(store, backend.submit).queue.discard(manifest.registrationId);
+  assert.deepEqual(await store.list(), []);
+
+  await tab.queue.send(manifest, serializeBundle({ manifest }), "a.jpg");
+  assert.deepEqual((await store.list()).map(({ registrationId }) => registrationId), [manifest.registrationId]);
+  const reloaded = queueOn(store, backend.submit);
+  await reloaded.queue.load();
+  assert.equal(reloaded.state().items.length, 1);
+});
+
+test("a retry reads the whole list once, then checks each entry by id", async () => {
+  const memory = createMemoryPendingStore();
+  let lists = 0;
+  let checks = 0;
+  const counted: PendingStore = {
+    ...memory,
+    list: () => (lists++, memory.list()),
+    has: (id) => (checks++, memory.has(id)),
+  };
+  const { queue } = queueOn(counted, server().submit);
+  for (const red of [20, 21, 22, 23, 24]) {
+    const manifest = await signed(red);
+    await queue.send(manifest, serializeBundle({ manifest }), `${red}.jpg`);
+  }
+  lists = 0;
+  checks = 0;
+  await queue.retryAll();
+  assert.equal(lists, 1);
+  assert.equal(checks, 5);
+});
+
+test("an acknowledged entry that storage keeps is not sent again, only removed", async () => {
+  const manifest = await signed(25);
+  const memory = createMemoryPendingStore();
+  let removable = false;
+  const store: PendingStore = {
+    ...memory,
+    remove: async (id) => {
+      if (!removable) throw new Error("Storage is read-only");
+      await memory.remove(id);
+    },
+  };
+  const backend = server();
+  backend.setOnline(true);
+  const { queue, state } = queueOn(store, backend.submit);
+  await queue.send(manifest, serializeBundle({ manifest }), "a.jpg");
+  assert.equal(state().items[0]?.acknowledged, true);
+
+  backend.received.length = 0;
+  await queue.retryAll();
+  assert.deepEqual(backend.received, []);
+  assert.equal(state().items.length, 1);
+
+  removable = true;
+  await queue.retryAll();
+  assert.deepEqual(backend.received, []);
+  assert.deepEqual(state().items, []);
+  assert.deepEqual(await memory.list(), []);
 });
