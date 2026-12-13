@@ -237,5 +237,40 @@ hashes, standard deviations and luminance variances matched. This two-file check
 is not certification across browsers or devices. Real-photo thresholds still need
 validation in the intended demo browser.
 
+### Fingerprint parity between the website and the CLI (H3.5)
+
+`node scripts/fingerprint-parity.ts` fingerprints the same files with the website
+decoder (`createImageBitmap` and canvas in headless Chromium) and with the CLI
+decoder (`jpeg-js`, `pngjs`), then compares each pair in both directions. The files
+are the four reference photos in `demos/photos/`, plus two generated from them: the
+original stored on its side with EXIF orientation 6, and `ia1.png` with an alpha
+ramp over its left half and a fully transparent top band.
+
+Run on 2026-12-13 with Node 26.15.0 and Chromium 159 on Linux, grid 8x8. Region
+counts are "difference detected / inconclusive" out of 64 and were the same in
+both directions.
+
+| File | Identical | Global bits | Max region bits | Max mean / std delta | Policy v1 | Policy v2 (H3.1 draft) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `original1.jpg` | No | 1 | 14 | 1 / 1 | **1** / 12 | 0 / 12 |
+| `original1-compressed.jpg` | No | 1 | 14 | 1 / 1 | 0 / 12 | 0 / 12 |
+| `ia1.png` | Yes | 0 | 0 | 0 / 0 | 0 / 12 | 0 / 12 |
+| `ia1-compressed.jpg` | No | 0 | 9 | 1 / 1 | 0 / 12 | 0 / 12 |
+| `original1-exif6.jpg` (generated) | No | 1 | 11 | 1 / 1 | 0 / 12 | 0 / 12 |
+| `ia1-alpha.png` (generated) | Yes | 0 | 0 | 0 / 0 | 0 / 15 | 0 / 15 |
+
+- PNG input, transparent or not, gives identical fingerprints.
+- JPEG input never does. The decoders round and upsample chroma differently, which
+  moves color means by at most 1 and flips up to 14 of 64 bits in a regional hash.
+  The EXIF-rotated file is oriented the same way by both.
+- Under policy v1 (structure limit 10 bits) the same `original1.jpg` decoded twice
+  gives one false alert. Policy v2 (structure limit 20 bits, color limit 4) has
+  margin for these decoder differences: 0 regions with differences for every file.
+  The inconclusive regions are flat areas and appear for identical fingerprints too.
+- This covers one desktop Chromium against Node. Other browsers, in particular
+  Safari on iOS, use other JPEG decoders and were not measured here; registering a
+  photo on the phone and verifying the same file on the demo computer remains the
+  check for that pair.
+
 The PNG sRGB precedence used by the adapter follows the
 [W3C PNG specification](https://www.w3.org/TR/png/#11sRGB).
