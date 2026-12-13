@@ -62,7 +62,7 @@ async function handleSelection(): Promise<void> {
   fingerprints = null;
   results.hidden = true;
   if (!file) {
-    showStatus("idle", "Choose a JPEG or PNG file to start.");
+    showStatus("idle", "Choose a JPEG, PNG or still WebP file to start.");
     return;
   }
   showStatus("working", "Decoding and fingerprinting...");

@@ -94,8 +94,8 @@
           <div class="card">
             <label class="picker">
               <strong>Choose a photo</strong>
-              <small>JPEG or PNG, processed on this device</small>
-              <input id="register-photo" type="file" accept="image/jpeg,image/png" />
+              <small>JPEG, PNG or still WebP, processed on this device</small>
+              <input id="register-photo" type="file" accept="image/jpeg,image/png,image/webp" />
             </label>
             <p id="register-status" class="status" role="status"></p>
           </div>
@@ -165,8 +165,8 @@
             <h2>2. Copy to check</h2>
             <label class="picker">
               <strong>Choose a copy</strong>
-              <small>JPEG or PNG, same framing as the reference</small>
-              <input id="verify-photo" type="file" accept="image/jpeg,image/png" disabled />
+              <small>JPEG, PNG or still WebP, same framing as the reference</small>
+              <input id="verify-photo" type="file" accept="image/jpeg,image/png,image/webp" disabled />
             </label>
             <p id="query-status" class="status" role="status" data-state="idle">Verify a bundle first.</p>
             <div id="result" hidden>

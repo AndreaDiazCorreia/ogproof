@@ -6,7 +6,7 @@ Built for the SHIP BA hackathon, Buenos Aires, December 13, 2026.
 
 ## Current status
 
-The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG and PNG are implemented. H1.5 comparison of fingerprints is implemented with uncalibrated, caller-supplied thresholds. A [comparison demo](#try-the-comparison-demo), a [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. H1.6 adds an [offline evaluation runner](#run-the-offline-evaluation). The OpenTimestamps client in `src/registry/` stamps and upgrades proofs from the command line. H1.7 manifest creation and verification (RFC 8785 canonical bytes, domain-separated Merkle tree, ML-DSA-44 signature, registration id) is implemented in `src/registry/`; the signing seed is generated on the device and is the caller's to store. H2.3 adds the [web app](#try-the-web-app): a Register screen that signs a manifest in the browser and exports it, and a companion Verify screen that checks an imported bundle and a copy. There is no working server yet, so nothing is published, searched or timestamped from the website. Detection quality has not been measured. The sections below describe the intended product.
+The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG, PNG and still WebP are implemented (see [image formats](#image-formats)). H1.5 comparison of fingerprints is implemented with uncalibrated, caller-supplied thresholds. A [comparison demo](#try-the-comparison-demo), a [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. H1.6 adds an [offline evaluation runner](#run-the-offline-evaluation). The OpenTimestamps client in `src/registry/` stamps and upgrades proofs from the command line. H1.7 manifest creation and verification (RFC 8785 canonical bytes, domain-separated Merkle tree, ML-DSA-44 signature, registration id) is implemented in `src/registry/`; the signing seed is generated on the device and is the caller's to store. H2.3 adds the [web app](#try-the-web-app): a Register screen that signs a manifest in the browser and exports it, and a companion Verify screen that checks an imported bundle and a copy. There is no working server yet, so nothing is published, searched or timestamped from the website. Detection quality has not been measured. The sections below describe the intended product.
 
 - [Shared TypeScript contract](src/contract/index.ts): types for the six operations.
 - [Contract specification](docs/contract.md): processing, comparison, validation, exact signed bytes, timestamp states and transport.
@@ -23,11 +23,20 @@ Deviations from the design documents:
 - The demo photo set lives in [demos/photos/](demos/photos/) instead of only the shared folder, with all metadata removed. `original1.jpg` is the reference: the iPhone HEIC converted to JPEG, stripped and resized to 1536 x 2048. `ia1.png` is an AI-edited copy, and the `-compressed` files are recompressed variants. `original1.jpg.ots` is an OpenTimestamps proof of the reference file submitted on December 13, 2026; the demo record is stamped separately once manifests exist.
 - The grid is configurable (4 x 4, 8 x 8 or 16 x 16, baseline 8 x 8) instead of fixed at 64 regions, following Jota's explicit decision.
 
+## Image formats
+
+| Where | Accepted |
+| --- | --- |
+| Web app and browser demos | JPEG, PNG and still WebP (lossy, lossless, with or without alpha) |
+| Offline evaluation CLI | JPEG and PNG only |
+
+The format is detected from the bytes, not the file name. Animated WebP is rejected rather than reduced to one frame. The browser decodes WebP; its EXIF orientation is left to the browser and has not been verified across browsers, so check rotated WebP photos. Where [docs/fingerprints.md](docs/fingerprints.md) and [docs/normalization.md](docs/normalization.md) say JPEG and PNG, the browser now accepts WebP too.
+
 ## Try the web app
 
 Download [demos/h2-3-register.html](demos/h2-3-register.html) (on GitHub, "Download raw file") and open it in a current browser. It is the website itself in one file: no Node, server or network. To run it from source, use `npm run dev` and open http://localhost:5173/.
 
-1. On **Register**, choose a JPEG or PNG photo. The page fingerprints it (8 x 8, 64 regions), signs a manifest, verifies it and shows the registration ID and public key fingerprint. It is created locally, not published.
+1. On **Register**, choose a JPEG, PNG or still WebP photo. The page fingerprints it (8 x 8, 64 regions), signs a manifest, verifies it and shows the registration ID and public key fingerprint. It is created locally, not published.
 2. Choose **Download bundle**. Downloading again gives the same file and ID; nothing is signed twice.
 3. Reload the page: the key fingerprint stays the same when persistent browser storage is available. Session-only mode is clearly labelled.
 4. On **Verify**, import the bundle, then choose the same photo, a resized or recompressed copy, and a locally edited copy. Red boxes mark differing regions; gray ones are inconclusive.
@@ -77,7 +86,7 @@ It performs no cryptographic verification. See [docs/comparison.md](docs/compari
 
 Download [demos/h1-4-fingerprints.html](demos/h1-4-fingerprints.html) (on GitHub, "Download raw file") and open it in a current browser. It needs no Node or server, and the image never leaves the browser.
 
-1. Choose a JPEG or PNG photo. The normalized preview, global hash and 64 tile descriptors appear.
+1. Choose a JPEG, PNG or still WebP photo. The normalized preview, global hash and 64 tile descriptors appear.
 2. Change the grid to 4 x 4 or 16 x 16. The descriptors are recomputed (16 or 256 tiles) and the global hash stays the same.
 3. Click a region of the preview, or a row of the table, to see that tile's pixels, structure hash, mean, standard deviation and luminance variance.
 4. Download the fingerprint JSON. It is compact JSON containing a `FingerprintSet` with the profile, global hash and tiles. Both fingerprint and comparison demos preserve every numeric value and default to 64 regions (8×8).
