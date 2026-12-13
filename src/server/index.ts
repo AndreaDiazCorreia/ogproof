@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage } from "node:http";
 import { dirname } from "node:path";
 import { createRequestListener, retryMissingTimestamps, upgradePendingTimestamps } from "./app.ts";
 import { ManifestStore } from "./store.ts";
@@ -13,7 +13,13 @@ const databasePath = process.env.OGPROOF_DB ?? "data/ogproof.db";
 
 mkdirSync(dirname(databasePath), { recursive: true });
 const store = new ManifestStore(databasePath);
-const server = createServer(createRequestListener({ store }));
+// fly.io sets FLY_APP_NAME and puts the real client address in Fly-Client-IP; elsewhere that header could be forged.
+const behindFly = process.env.FLY_APP_NAME !== undefined;
+const clientKey = (request: IncomingMessage): string => {
+  const forwarded = behindFly ? request.headers["fly-client-ip"] : undefined;
+  return typeof forwarded === "string" && forwarded.length > 0 ? forwarded : (request.socket.remoteAddress ?? "unknown");
+};
+const server = createServer(createRequestListener({ store, clientKey }));
 
 let running = false;
 const runUpgrade = (): void => {

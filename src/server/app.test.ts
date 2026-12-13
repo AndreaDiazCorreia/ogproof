@@ -25,8 +25,10 @@ import {
   STAMP_IN_PROGRESS,
   STAMP_RETRY_DELAY_MS,
   upgradePendingTimestamps,
+  type ServerOptions,
   type StampFunction,
 } from "./app.ts";
+import { RateLimiter } from "./rate-limit.ts";
 import { ManifestStore } from "./store.ts";
 
 const POLICY: ComparisonPolicy = {
@@ -84,8 +86,9 @@ async function startServer(
   maxBodyBytes?: number,
   now: () => Date = () => new Date("2026-12-13T17:00:00.000Z"),
   store: ManifestStore = new ManifestStore(":memory:"),
+  extra: Partial<ServerOptions> = {},
 ): Promise<Harness> {
-  const server = createServer(createRequestListener({ store, stamp, now, ...(maxBodyBytes ? { maxBodyBytes } : {}) }));
+  const server = createServer(createRequestListener({ store, stamp, now, ...(maxBodyBytes ? { maxBodyBytes } : {}), ...extra }));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const { port } = server.address() as AddressInfo;
@@ -635,6 +638,55 @@ describe("upgrade races", () => {
       );
       assert.deepEqual(await Promise.all([slowPending, fastConfirmed]), [0, 1]);
       assert.deepEqual(harness.store.get(manifest.registrationId)?.timestamp, { status: "confirmed" });
+    } finally {
+      await stop(harness);
+    }
+  });
+});
+
+describe("rate limiting", () => {
+  it("counts requests per client in fixed windows", () => {
+    const limiter = new RateLimiter({ limit: 2, windowMs: 60_000 });
+    assert.deepEqual([limiter.take("a", 0), limiter.take("a", 1_000), limiter.take("a", 2_000)], [0, 0, 58]);
+    assert.equal(limiter.take("b", 2_000), 0);
+    assert.equal(limiter.take("a", 60_000), 0);
+    assert.throws(() => new RateLimiter({ limit: 0, windowMs: 1 }), RangeError);
+  });
+
+  it("answers 429 with Retry-After once a client exceeds the registration limit", async () => {
+    let clock = Date.parse("2026-12-13T17:00:00.000Z");
+    const harness = await startServer(pendingStamp, undefined, () => new Date(clock), undefined, {
+      rateLimits: { register: { limit: 2, windowMs: 60_000 } },
+      clientKey: (request) => String(request.headers["x-test-client"] ?? "default"),
+    });
+    try {
+      const body = JSON.stringify(await manifestWith("00000000000000e0"));
+      const send = (client: string) =>
+        fetch(`${harness.base}/manifests`, { method: "POST", headers: { "x-test-client": client }, body });
+      assert.deepEqual([(await send("a")).status, (await send("a")).status], [201, 200]);
+      const limited = await send("a");
+      assert.equal(limited.status, 429);
+      assert.equal(limited.headers.get("retry-after"), "60");
+      assert.equal(((await limited.json()) as any).error.code, "registration_rejected");
+      assert.equal((await send("b")).status, 200);
+      clock += 60_000;
+      assert.equal((await send("a")).status, 200);
+    } finally {
+      await stop(harness);
+    }
+  });
+
+  it("limits searches separately from registrations", async () => {
+    const harness = await startServer(pendingStamp, undefined, undefined, undefined, {
+      rateLimits: { search: { limit: 1, windowMs: 60_000 } },
+    });
+    try {
+      assert.equal((await get(harness.base, searchPath())).status, 200);
+      const limited = await get(harness.base, searchPath());
+      assert.equal(limited.status, 429);
+      assert.equal(limited.json.ok, false);
+      assert.equal((await post(harness.base, JSON.stringify(await manifestWith("00000000000000e1")))).status, 201);
+      assert.equal((await get(harness.base, "/health")).status, 200);
     } finally {
       await stop(harness);
     }
