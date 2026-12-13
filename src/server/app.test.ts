@@ -22,6 +22,7 @@ import {
 import {
   createRequestListener,
   retryMissingTimestamps,
+  STAMP_IN_PROGRESS,
   STAMP_RETRY_DELAY_MS,
   upgradePendingTimestamps,
   type StampFunction,
@@ -429,6 +430,45 @@ describe("stamping after a failure", () => {
       await stop(harness);
     }
   });
+
+  it("drops a proof without supported attestations so the record is stamped again", async () => {
+    let clock = Date.parse("2026-12-13T17:00:00.000Z");
+    let calls = 0;
+    const unusableThenGood: StampFunction = async (digest) => {
+      calls += 1;
+      const reply = calls === 1 ? attestation("0102030405060708", new Uint8Array()) : pendingAttestation();
+      return (await stampDigest(digest, { calendars: [CALENDAR], fetch: calendarReplying(reply) })).proof;
+    };
+    const harness = await startServer(unusableThenGood, undefined, () => new Date(clock));
+    try {
+      const manifest = await manifestWith("00000000000000d3");
+      const first = await post(harness.base, JSON.stringify(manifest));
+      assert.equal(first.json.value.reportedTimestamp.status, "error");
+      assert.equal(harness.store.get(manifest.registrationId)?.proof, null);
+      clock += STAMP_RETRY_DELAY_MS;
+      const retry = await post(harness.base, JSON.stringify(manifest));
+      assert.equal(calls, 2);
+      assert.deepEqual(retry.json.value.reportedTimestamp, { status: "pending" });
+    } finally {
+      await stop(harness);
+    }
+  });
+
+  it("reports the outcome of the latest retry when it fails again", async () => {
+    let clock = Date.parse("2026-12-13T17:00:00.000Z");
+    let calls = 0;
+    const failing: StampFunction = async () => Promise.reject(new Error(`calendars down (attempt ${++calls})`));
+    const harness = await startServer(failing, undefined, () => new Date(clock));
+    try {
+      const body = JSON.stringify(await manifestWith("00000000000000d7"));
+      await post(harness.base, body);
+      clock += STAMP_RETRY_DELAY_MS;
+      const retry = await post(harness.base, body);
+      assert.deepEqual(retry.json.value.reportedTimestamp, { status: "error", message: "calendars down (attempt 2)" });
+    } finally {
+      await stop(harness);
+    }
+  });
 });
 
 function calendarReplying(bytes: Uint8Array, delayMs = 0): typeof fetch {
@@ -447,7 +487,7 @@ function pendingFor(uri: string): Uint8Array {
   return attestation("83dfe30d2ef90c8e", concatBytes(Uint8Array.of(bytes.length), bytes));
 }
 
-describe("review fixes", () => {
+describe("database migration", () => {
   it("migrates a database created before last_stamp_attempt, keeping records and proofs", async () => {
     const directory = await mkdtemp(join(tmpdir(), "ogproof-"));
     const path = join(directory, "old.db");
@@ -482,7 +522,9 @@ describe("review fixes", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+});
 
+describe("concurrent stamping", () => {
   it("stamps only once when two resubmissions retry at the same time", async () => {
     let clock = Date.parse("2026-12-13T17:00:00.000Z");
     let calls = 0;
@@ -504,6 +546,79 @@ describe("review fixes", () => {
     }
   });
 
+  it("stamps once when the first registration arrives twice at the same time", async () => {
+    let calls = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const gatedStamp: StampFunction = async (digest) => {
+      calls += 1;
+      await gate;
+      return pendingStamp(digest);
+    };
+    const harness = await startServer(gatedStamp);
+    try {
+      const manifest = await manifestWith("00000000000000d4");
+      const body = JSON.stringify(manifest);
+      const first = post(harness.base, body);
+      while (calls === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+      const second = await post(harness.base, body);
+      assert.equal(second.status, 200);
+      assert.deepEqual(second.json.value.reportedTimestamp, STAMP_IN_PROGRESS);
+      release();
+      const created = await first;
+      assert.equal(created.status, 201);
+      assert.deepEqual(created.json.value.reportedTimestamp, { status: "pending" });
+      assert.equal(calls, 1);
+      assert.ok(harness.store.get(manifest.registrationId)?.proof);
+    } finally {
+      await stop(harness);
+    }
+  });
+
+  it("reserves each periodic retry just before stamping it, not the whole batch", async () => {
+    let clock = Date.parse("2026-12-13T17:00:00.000Z");
+    const now = () => new Date(clock);
+    const failing: StampFunction = async () => Promise.reject(new Error("calendars down"));
+    const harness = await startServer(failing, undefined, now);
+    try {
+      const first = await manifestWith("00000000000000d5");
+      const second = await manifestWith("00000000000000d6");
+      await post(harness.base, JSON.stringify(first));
+      await post(harness.base, JSON.stringify(second));
+      clock += STAMP_RETRY_DELAY_MS;
+
+      const stamped = new Map<string, number>();
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let slowStarted = false;
+      const slow: StampFunction = async (digest) => {
+        const id = bytesToHex(digest);
+        stamped.set(id, (stamped.get(id) ?? 0) + 1);
+        slowStarted = true;
+        await gate;
+        return pendingStamp(digest);
+      };
+      const fast: StampFunction = async (digest) => {
+        const id = bytesToHex(digest);
+        stamped.set(id, (stamped.get(id) ?? 0) + 1);
+        return pendingStamp(digest);
+      };
+      const slowRun = retryMissingTimestamps(harness.store, slow, now);
+      while (!slowStarted) await new Promise((resolve) => setTimeout(resolve, 5));
+      clock += 2 * STAMP_RETRY_DELAY_MS;
+      await retryMissingTimestamps(harness.store, fast, now);
+      release();
+      await slowRun;
+
+      const secondInLine = [first.registrationId, second.registrationId].sort()[1] as string;
+      assert.equal(stamped.get(secondInLine), 1);
+    } finally {
+      await stop(harness);
+    }
+  });
+});
+
+describe("upgrade races", () => {
   it("never lets a slower upgrade overwrite a confirmed proof", async () => {
     const harness = await startServer();
     try {
@@ -520,29 +635,6 @@ describe("review fixes", () => {
       );
       assert.deepEqual(await Promise.all([slowPending, fastConfirmed]), [0, 1]);
       assert.deepEqual(harness.store.get(manifest.registrationId)?.timestamp, { status: "confirmed" });
-    } finally {
-      await stop(harness);
-    }
-  });
-
-  it("drops a proof without supported attestations so the record is stamped again", async () => {
-    let clock = Date.parse("2026-12-13T17:00:00.000Z");
-    let calls = 0;
-    const unusableThenGood: StampFunction = async (digest) => {
-      calls += 1;
-      const reply = calls === 1 ? attestation("0102030405060708", new Uint8Array()) : pendingAttestation();
-      return (await stampDigest(digest, { calendars: [CALENDAR], fetch: calendarReplying(reply) })).proof;
-    };
-    const harness = await startServer(unusableThenGood, undefined, () => new Date(clock));
-    try {
-      const manifest = await manifestWith("00000000000000d3");
-      const first = await post(harness.base, JSON.stringify(manifest));
-      assert.equal(first.json.value.reportedTimestamp.status, "error");
-      assert.equal(harness.store.get(manifest.registrationId)?.proof, null);
-      clock += STAMP_RETRY_DELAY_MS;
-      const retry = await post(harness.base, JSON.stringify(manifest));
-      assert.equal(calls, 2);
-      assert.deepEqual(retry.json.value.reportedTimestamp, { status: "pending" });
     } finally {
       await stop(harness);
     }

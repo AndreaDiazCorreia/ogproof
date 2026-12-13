@@ -32,6 +32,8 @@ export interface ServerOptions {
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
 /** Minimum wait before stamping a record without proof again, on resubmission or in the periodic run. */
 export const STAMP_RETRY_DELAY_MS = 60 * 1000;
+/** Stored while the first stamp request runs; the contract has no state for it, and it is not evidence. */
+export const STAMP_IN_PROGRESS: ReportedTimestampState = { status: "error", message: "Timestamp request in progress" };
 const MAX_LIMIT = 20;
 const SEARCH_PARAMS = ["globalHash", "profileId", "profileVersion", "gridSize", "maxDistance", "limit"] as const;
 const HASH64_PATTERN = /^[0-9a-f]{16}$/;
@@ -104,10 +106,12 @@ export async function retryMissingTimestamps(
   now: () => Date = () => new Date(),
   registrationId?: string,
 ): Promise<number> {
-  const current = now();
-  const dueBefore = new Date(current.getTime() - STAMP_RETRY_DELAY_MS).toISOString();
+  const dueBefore = (at: Date): string => new Date(at.getTime() - STAMP_RETRY_DELAY_MS).toISOString();
+  const ids = registrationId === undefined ? store.dueStampRetries(dueBefore(now())) : [registrationId];
   let stamped = 0;
-  for (const id of store.claimStampRetries(current.toISOString(), dueBefore, registrationId)) {
+  for (const id of ids) {
+    const current = now();
+    if (!store.claimStampRetry(id, current.toISOString(), dueBefore(current))) continue;
     const { proof, timestamp } = await timestampFor(id, stamp);
     store.saveStampResult(id, proof, timestamp);
     if (proof !== null) stamped += 1;
@@ -135,15 +139,17 @@ async function register(request: IncomingMessage, response: ServerResponse, opti
   const now = options.now ?? (() => new Date());
   const existing = store.get(manifest.registrationId);
   if (!existing) {
-    const { proof, timestamp } = await timestampFor(manifest.registrationId, stamp);
     const receivedAt = now().toISOString();
-    if (store.insert({ manifest, receivedAt, proof, timestamp, lastStampAttempt: receivedAt })) {
+    const record = { manifest, receivedAt, proof: null, timestamp: STAMP_IN_PROGRESS, lastStampAttempt: receivedAt };
+    if (store.insert(record)) {
+      const { proof, timestamp } = await timestampFor(manifest.registrationId, stamp);
+      store.saveStampResult(manifest.registrationId, proof, timestamp);
       const receipt: RegistrationReceipt = {
         status: "registered",
         registrationId: manifest.registrationId,
         disposition: "created",
         receivedAt,
-        reportedTimestamp: timestamp,
+        reportedTimestamp: store.get(manifest.registrationId)?.timestamp ?? timestamp,
       };
       send(response, 201, { ok: true, value: receipt });
       return;
@@ -151,7 +157,8 @@ async function register(request: IncomingMessage, response: ServerResponse, opti
   }
   let stored = existing ?? store.get(manifest.registrationId);
   if (!stored) throw new Error("Record vanished after a conflicting insert");
-  if (stored.proof === null && (await retryMissingTimestamps(store, stamp, now, manifest.registrationId)) > 0) {
+  if (stored.proof === null) {
+    await retryMissingTimestamps(store, stamp, now, manifest.registrationId);
     stored = store.get(manifest.registrationId) ?? stored;
   }
   const receipt: RegistrationReceipt = {

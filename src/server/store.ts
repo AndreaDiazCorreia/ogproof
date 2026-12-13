@@ -135,23 +135,29 @@ export class ManifestStore {
     return result.changes === 1;
   }
 
-  /**
-   * Reserves stamping retries atomically: marks every record without proof whose last
-   * attempt is at or before dueBefore (or only the given one) and returns the ids it marked.
-   * Concurrent callers never receive the same id within one retry delay.
-   */
-  claimStampRetries(attemptedAt: string, dueBefore: string, registrationId?: Sha256Hex): Sha256Hex[] {
-    const filter = registrationId === undefined ? "" : " AND registration_id = ?";
+  /** Records without proof whose last attempt is at or before dueBefore, oldest attempt first. */
+  dueStampRetries(dueBefore: string): Sha256Hex[] {
     const rows = this.#db
       .prepare(
-        `UPDATE manifests SET last_stamp_attempt = ?
-         WHERE ots_proof IS NULL AND last_stamp_attempt <= ?${filter}
-         RETURNING registration_id`,
+        `SELECT registration_id FROM manifests WHERE ots_proof IS NULL AND last_stamp_attempt <= ?
+         ORDER BY last_stamp_attempt, registration_id`,
       )
-      .all(attemptedAt, dueBefore, ...(registrationId === undefined ? [] : [registrationId])) as {
-      registration_id: string;
-    }[];
+      .all(dueBefore) as { registration_id: string }[];
     return rows.map((row) => row.registration_id);
+  }
+
+  /**
+   * Atomically reserves one stamping retry by moving its last attempt to attemptedAt.
+   * Returns false when the record has a proof or another caller reserved it within the delay.
+   */
+  claimStampRetry(registrationId: Sha256Hex, attemptedAt: string, dueBefore: string): boolean {
+    const result = this.#db
+      .prepare(
+        `UPDATE manifests SET last_stamp_attempt = ?
+         WHERE registration_id = ? AND ots_proof IS NULL AND last_stamp_attempt <= ?`,
+      )
+      .run(attemptedAt, registrationId, dueBefore);
+    return result.changes === 1;
   }
 
   /** Stores the outcome of a claimed retry, never replacing a proof that is already there. */
