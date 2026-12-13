@@ -56,7 +56,7 @@ fly deploy --app ogproof-index --ha=false
 fly logs --app ogproof-index
 ```
 
-`--ha=false` is required on every deploy; without it fly.io creates a second machine with its own empty volume.
+`--ha=false` is required on every deploy; without it fly.io creates a second machine with its own empty volume. CI deploys every push to `main` after the checks pass, using the `FLY_API_TOKEN` repository secret.
 
 ## Not done
 

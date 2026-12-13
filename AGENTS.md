@@ -105,5 +105,5 @@ Hackathon rules, lighter than usual:
 
 ## Documentation
 
-- Keep `README.md` and this file consistent when commands, structure or dependencies change.
+- Keep `README.md`, `CONTRIBUTING.md` and this file consistent when commands, structure or dependencies change.
 - `docs/` holds the design as written for the hackathon. Do not rewrite it to match the code; record deviations in `README.md` instead.
