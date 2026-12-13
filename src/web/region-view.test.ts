@@ -208,10 +208,13 @@ test("global agreement is matching bits, shown with the raw distance and cutoff"
     near.get("Global fingerprint agreement"),
     "98.4% (matching bits, not percentage of image unchanged)",
   );
-  const far = describeGlobal({ ...inspection, globalDistance: 16, exceedsGlobalThreshold: true });
-  assert.match(new Map(far.rows).get("Global fingerprint agreement")!, /^75% /);
-  assert.equal(new Map(far.rows).get("Global distance"), "16 of 64 bits");
-  assert.equal(new Map(far.rows).get("Search cutoff"), "12 bits");
+  // The engine flag follows the signed policy (12); the screen follows the search cutoff (16).
+  const edge = describeGlobal({ ...inspection, globalDistance: 16, exceedsGlobalThreshold: true });
+  assert.match(new Map(edge.rows).get("Global fingerprint agreement")!, /^75% /);
+  assert.equal(new Map(edge.rows).get("Global distance"), "16 of 64 bits");
+  assert.equal(new Map(edge.rows).get("Search cutoff"), "16 bits");
+  assert.match(edge.note, /within the search cutoff/);
+  const far = describeGlobal({ ...inspection, globalDistance: 17, exceedsGlobalThreshold: true });
   assert.match(far.note, /above the search cutoff.*every region is still compared/);
 });
 

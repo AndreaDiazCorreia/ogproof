@@ -1,7 +1,7 @@
 // The ogproof web app: Register and Verify screens. Everything runs in this browser.
 import { fingerprintImage } from "#engine";
 import type { DecodedImage, RegionalInspection, RegionMeasurement } from "#engine";
-import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
+import { APP_PROFILE, SEARCH_MAX_HAMMING } from "./app-config.ts";
 import { bindHold } from "./hold-button.ts";
 import { computeFingerprint, decodeImage } from "./image-decoder.ts";
 import { createIndexClient } from "./index-client.ts";
@@ -259,7 +259,7 @@ function showSearch(state: SearchState | null): void {
   shownSearch = state;
   byId("search").hidden = !state;
   byId("candidate-actions").hidden = !state?.selected;
-  const summary = state && describeSearch(state, APP_POLICY.globalMaxHamming);
+  const summary = state && describeSearch(state, SEARCH_MAX_HAMMING);
   byId("search-headline").textContent = summary?.headline ?? "";
   byId("search-notes").replaceChildren(
     ...(summary?.notes ?? []).map((note) => {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ComparisonPolicy, FingerprintSet, Manifest } from "#contract";
 import type { DecodedImage } from "#engine";
-import { createManifest } from "#registry";
+import { createManifest, supportedProfile } from "#registry";
 import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
 import { createIndexClient } from "./index-client.ts";
 import { describePublication, describeSearch, describeTimestamp, OFFLINE_NOTE } from "./index-view.ts";
@@ -262,7 +262,7 @@ function searcher(...handlers: (() => Response | Promise<Response>)[]) {
 test("lists only candidates that pass local checks, with distances computed here", async () => {
   const near = await manifestFor(fingerprints(2));
   const nearer = await manifestFor(fingerprints(1));
-  const far = await manifestFor(fingerprints(13));
+  const far = await manifestFor(fingerprints(17));
   const tampered = { ...near, tiles: [{ ...near.tiles[0]!, meanRgb: [9, 0, 0] }, ...near.tiles.slice(1)] };
   const permissive = await manifestFor(fingerprints(0), { ...APP_POLICY, globalMaxHamming: 64 });
   const { flow, urls, query, results, ids } = searcher(
@@ -284,20 +284,64 @@ test("lists only candidates that pass local checks, with distances computed here
   );
   await flow.selectPhoto(photo(0));
 
-  assert.equal(new URL(urls[0]!, "http://localhost").searchParams.get("maxDistance"), "12");
+  assert.equal(new URL(urls[0]!, "http://localhost").searchParams.get("maxDistance"), "16");
   assert.deepEqual(query(), { status: "searched" });
   assert.deepEqual(ids(), [nearer.registrationId, near.registrationId]);
   assert.deepEqual(results()!.candidates.map((candidate) => candidate.globalDistance), [1, 2]);
   assert.equal(results()!.selected, null);
   assert.equal(results()!.truncated, true);
   assert.equal(results()!.rejected.length, 8);
-  assert.match(results()!.rejected[0]!, /Global distance 13, computed here/);
+  assert.match(results()!.rejected[0]!, /Global distance 17, computed here, .*cutoff of 16/);
   assert.ok(results()!.rejected.includes("The same registration ID was returned twice."));
 
-  const summary = describeSearch(results()!, 12);
+  const summary = describeSearch(results()!, 16);
   assert.equal(summary.headline, "2 candidate references");
   assert.match(summary.notes.join(" "), /returned, so some are missing/);
   assert.match(summary.notes.join(" "), /rejected by local checks: 8/);
+});
+
+test("a manifest signing a global limit of 12 is eligible up to the search cutoff of 16", async () => {
+  // The signed policy and the regional thresholds are what existing references carry.
+  assert.deepEqual(
+    [APP_POLICY.globalMaxHamming, APP_POLICY.structureMaxHamming, APP_POLICY.meanColorMaxDelta],
+    [12, 10, 12],
+  );
+  assert.deepEqual([APP_POLICY.stdColorMaxDelta, APP_POLICY.flatVarianceThreshold], [12, 25]);
+  const edge = await manifestFor(fingerprints(16, 13));
+  const beyond = await manifestFor(fingerprints(17));
+  const { flow, query, results, ids } = searcher(found([record(edge, 0), record(beyond, 0)]));
+  await flow.selectPhoto(photo(0));
+
+  assert.deepEqual(ids(), [edge.registrationId]);
+  assert.equal(results()!.candidates[0]!.globalDistance, 16);
+  assert.equal(results()!.rejected.length, 1);
+  assert.match(results()!.rejected[0]!, /Global distance 17/);
+
+  flow.selectCandidate(edge.registrationId);
+  const compared = query();
+  assert.ok(compared.status === "compared");
+  assert.deepEqual(compared.result.policy, APP_POLICY);
+  assert.equal(compared.result.regions.length, 64);
+  assert.equal(compared.result.regions[0]!.status, "difference_detected");
+});
+
+test("signature and profile checks still apply within the search cutoff", async () => {
+  const signed = await manifestFor(fingerprints(16));
+  const first = signed.signature.startsWith("A") ? "B" : "A";
+  const forged = { ...signed, signature: `${first}${signed.signature.slice(1)}` };
+  const otherProfile = await manifestFor({
+    ...fingerprints(16),
+    profile: supportedProfile(4),
+    tiles: fingerprints(16).tiles.slice(0, 16),
+  });
+  const { flow, results, ids } = searcher(found([record(forged), record(otherProfile)]));
+  await flow.selectPhoto(photo(0));
+
+  assert.deepEqual(ids(), []);
+  assert.deepEqual(results()!.rejected, [
+    "Signature does not verify",
+    "Manifest profile differs from the locally supported profile",
+  ]);
 });
 
 test("the chosen candidate is compared with the photo already read", async () => {
@@ -348,8 +392,8 @@ test("the selected candidate keeps its proof for offline use, still not checked"
 test("an empty result is worded as no match, and a failure is not an empty result", async () => {
   const { flow, query, results } = searcher(found([]), offline);
   await flow.selectPhoto(photo(0));
-  assert.equal(describeSearch(results()!, 12).headline, "No match found");
-  assert.match(describeSearch(results()!, 12).notes[0]!, /never registered/);
+  assert.equal(describeSearch(results()!, 16).headline, "No match found");
+  assert.match(describeSearch(results()!, 16).notes[0]!, /never registered/);
 
   await flow.selectPhoto(photo(0));
   assert.equal(results(), null);

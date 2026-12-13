@@ -1,6 +1,7 @@
 // What the Verify screen shows for measured regions, without the DOM. The
 // measurements and threshold crossings come from the engine.
 import type { RegionalInspection, RegionMeasurement } from "#engine";
+import { SEARCH_MAX_HAMMING } from "./app-config.ts";
 
 /** In toolbar order; the first is the default. */
 export const VIEW_MODES = ["structure", "color", "combined"] as const;
@@ -223,18 +224,19 @@ export function summarizeResult(inspection: RegionalInspection) {
 
 /** The global fingerprint and overall counts, for the technical details. */
 export function describeGlobal(inspection: RegionalInspection) {
-  const { globalDistance, exceedsGlobalThreshold, policy } = inspection;
+  // exceedsGlobalThreshold refers to the signed policy, not to what search accepts.
+  const { globalDistance } = inspection;
   const agreement = Number((((64 - globalDistance) / 64) * 100).toFixed(1));
   const counts = regionCounts(inspection);
   const rows: readonly (readonly [label: string, value: string])[] = [
     ["Global fingerprint agreement", `${agreement}% (matching bits, not percentage of image unchanged)`],
     ["Global distance", `${globalDistance} of 64 bits`],
-    ["Search cutoff", `${policy.globalMaxHamming} bits`],
+    ["Search cutoff", `${SEARCH_MAX_HAMMING} bits`],
     ["Inconclusive regions", `${counts.inconclusive} of ${counts.total}`],
   ];
   return {
     rows,
-    note: exceedsGlobalThreshold
+    note: globalDistance > SEARCH_MAX_HAMMING
       ? "The global distance is above the search cutoff. The cutoff only picks search candidates; you chose this reference, so every region is still compared. A high value can come from large edits, different framing or a different photo."
       : "The global distance is within the search cutoff. It is context only.",
   };

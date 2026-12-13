@@ -835,19 +835,6 @@
 	}
 	// src/engine/compare.ts
 	/**
-	* The contract's compareFingerprints operation.
-	*
-	* This function performs no cryptographic verification. By TypeScript convention
-	* the caller passes only a VerifiedReference returned by registry verification;
-	* the signature, Merkle root, registration id and timestamp are not rechecked
-	* here. Only the shapes used for comparison and the profile and policy equality
-	* preconditions are.
-	*/
-	var compareFingerprints = (input) => {
-		const trusted = fromVerifiedReference(input);
-		return trusted.ok ? compareVisualOnly(trusted.value) : trusted;
-	};
-	/**
 	* Regional inspection of a verified reference that the user chose explicitly.
 	* compareFingerprints answers whether a search candidate is eligible; this
 	* measures every region at any global distance and only reports how that
@@ -904,36 +891,6 @@
 					tiles: reference.manifest.tiles
 				},
 				policy: local.value
-			}
-		};
-	}
-	/**
-	* Visual comparison of two fingerprint sets under an explicit policy. It does not
-	* establish provenance, signature validity, timestamps or any eligibility beyond
-	* the visual global threshold.
-	*/
-	function compareVisualOnly(input) {
-		const checked = validateComparison(input);
-		if (!checked.ok) return checked;
-		const { globalDistance, policy } = checked.value;
-		if (globalDistance > policy.globalMaxHamming) return {
-			ok: true,
-			value: {
-				eligibility: "outside_threshold",
-				globalDistance,
-				visual: null
-			}
-		};
-		const regions = measureRegions(checked.value).map(({ structureReliable: _reliable, exceeds: _exceeds, ...region }) => region);
-		return {
-			ok: true,
-			value: {
-				eligibility: "within_threshold",
-				globalDistance,
-				visual: {
-					status: aggregate(regions),
-					regions
-				}
 			}
 		};
 	}
@@ -4136,7 +4093,11 @@
 	concatBytes(Uint8Array.of(0), new TextEncoder().encode("OpenTimestamps"), Uint8Array.of(0, 0), new TextEncoder().encode("Proof"), Uint8Array.of(0, 191, 137, 226, 232, 132, 232, 146, 148));
 	// src/web/app-config.ts
 	var APP_PROFILE = supportedProfile(8);
-	/** Experimental and uncalibrated: the starting thresholds of the H1.5 comparison demo. */
+	/**
+	* Experimental and uncalibrated: the starting thresholds of the H1.5 comparison demo.
+	* globalMaxHamming stays because existing manifests sign it and must equal this
+	* policy. It does not control index search; SEARCH_MAX_HAMMING does.
+	*/
 	var APP_POLICY = {
 		id: "ogproof-comparison",
 		version: 1,
@@ -8024,17 +7985,17 @@
 	}
 	/** The global fingerprint and overall counts, for the technical details. */
 	function describeGlobal(inspection) {
-		const { globalDistance, exceedsGlobalThreshold, policy } = inspection;
+		const { globalDistance } = inspection;
 		const agreement = Number(((64 - globalDistance) / 64 * 100).toFixed(1));
 		const counts = regionCounts(inspection);
 		return {
 			rows: [
 				["Global fingerprint agreement", `${agreement}% (matching bits, not percentage of image unchanged)`],
 				["Global distance", `${globalDistance} of 64 bits`],
-				["Search cutoff", `${policy.globalMaxHamming} bits`],
+				["Search cutoff", `16 bits`],
 				["Inconclusive regions", `${counts.inconclusive} of ${counts.total}`]
 			],
-			note: exceedsGlobalThreshold ? "The global distance is above the search cutoff. The cutoff only picks search candidates; you chose this reference, so every region is still compared. A high value can come from large edits, different framing or a different photo." : "The global distance is within the search cutoff. It is context only."
+			note: globalDistance > 16 ? "The global distance is above the search cutoff. The cutoff only picks search candidates; you chose this reference, so every region is still compared. A high value can come from large edits, different framing or a different photo." : "The global distance is within the search cutoff. It is context only."
 		};
 	}
 	/** The two measurements of one region, each against its signed threshold. */
@@ -8132,7 +8093,7 @@
 			profileId: profile.id,
 			profileVersion: profile.version,
 			gridSize: profile.grid.size,
-			maxDistance: APP_POLICY.globalMaxHamming,
+			maxDistance: 16,
 			limit: 20
 		};
 	}
@@ -8165,14 +8126,14 @@
 			context: APP_CONTEXT
 		});
 		if (!verified.ok) return verified.error.message;
-		const compared = compareFingerprints({
+		const inspected = inspectRegions({
 			query,
 			reference: verified.value.reference,
 			policy: APP_POLICY
 		});
-		if (!compared.ok) return compared.error.message;
-		const { eligibility, globalDistance } = compared.value;
-		if (eligibility !== "within_threshold") return `Global distance ${globalDistance}, computed here, is above the requested cutoff of ${APP_POLICY.globalMaxHamming}.`;
+		if (!inspected.ok) return inspected.error.message;
+		const { globalDistance } = inspected.value;
+		if (globalDistance > 16) return `Global distance ${globalDistance}, computed here, is above the requested cutoff of 16.`;
 		const hasTimestampProof = timestampEvidence !== void 0;
 		const bundleText = serializeBundle({
 			manifest: verified.value.reference.manifest,
@@ -8564,7 +8525,7 @@
 		shownSearch = state;
 		byId("search").hidden = !state;
 		byId("candidate-actions").hidden = !state?.selected;
-		const summary = state && describeSearch(state, APP_POLICY.globalMaxHamming);
+		const summary = state && describeSearch(state, 16);
 		byId("search-headline").textContent = summary?.headline ?? "";
 		byId("search-notes").replaceChildren(...(summary?.notes ?? []).map((note) => {
 			const paragraph = document.createElement("p");

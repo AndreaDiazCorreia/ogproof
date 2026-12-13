@@ -98,6 +98,7 @@ test("publishes, searches and compares against the real index server", async () 
 
     let query: QueryState | undefined;
     let search: SearchState | null = null;
+    let queryHash = fingerprints.globalHash;
     const verify = createVerifyFlow({
       readPhoto: async () => ({
         ok: true,
@@ -109,7 +110,7 @@ test("publishes, searches and compares against the real index server", async () 
             orientation: 1,
             orientationApplied: true,
           },
-          fingerprints,
+          fingerprints: { ...fingerprints, globalHash: queryHash },
         },
       }),
       showBundle: () => {},
@@ -130,6 +131,15 @@ test("publishes, searches and compares against the real index server", async () 
     assert.equal(results.candidates[0]!.bundle.timestamp.status, "not_checked");
     verify.selectCandidate(receipt.registrationId);
     assert.equal((query as QueryState).status, "compared");
+
+    // 16 and then 17 bits away from the registered global hash.
+    for (const [mask, distances] of [[0xffffn, [16]], [0x1ffffn, []]] as const) {
+      queryHash = (BigInt(`0x${fingerprints.globalHash}`) ^ mask).toString(16).padStart(16, "0");
+      await verify.selectPhoto(photo);
+      const at = search as SearchState | null;
+      assert.deepEqual(at?.candidates.map((candidate) => candidate.globalDistance), distances);
+      assert.deepEqual(at?.rejected, []);
+    }
 
     stampFails = true;
     await register.select(photo);
