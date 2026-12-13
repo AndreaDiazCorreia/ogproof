@@ -5,7 +5,7 @@
 // another device. Needs a local Chromium; CHROMIUM=/path/to/chromium overrides it.
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -102,12 +102,16 @@ function deadline<T>(promise: Promise<T>, ms: number, what: string): Promise<T> 
 }
 
 /** Chromium on a port it picks itself, read back from its own profile, so no other instance is reached. */
-async function launchChromium(profile: string): Promise<{ process: ChildProcess; port: number; exited: Promise<never> }> {
+async function launchChromium(
+  profile: string,
+): Promise<{ process: ChildProcess; port: number; exited: Promise<never>; ended: Promise<void> }> {
   const child = spawn(
     process.env.CHROMIUM ?? "chromium",
     ["--headless=new", "--disable-gpu", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"],
     { stdio: "ignore" },
   );
+  // Recorded from the start, so a crash or signal before cleanup is never missed.
+  const ended = new Promise<void>((resolve) => child.once("close", () => resolve()));
   const exited = new Promise<never>((_, reject) => {
     child.once("error", reject);
     child.once("exit", (code) => reject(new Error(`Chromium exited early with code ${code}.`)));
@@ -119,9 +123,10 @@ async function launchChromium(profile: string): Promise<{ process: ChildProcess;
       STARTUP_MS,
       "Starting Chromium",
     );
-    return { process: child, port, exited };
+    return { process: child, port, exited, ended };
   } catch (error) {
     child.kill();
+    await ended;
     throw error;
   }
 }
@@ -192,13 +197,13 @@ async function inChromium(list: readonly Sample[]): Promise<FingerprintSet[]> {
     logLevel: "error",
   });
   const profile = await mkdtemp(join(tmpdir(), "ogproof-parity-"));
-  let chromium: ChildProcess | undefined;
+  let chromium: { process: ChildProcess; ended: Promise<void> } | undefined;
   try {
     await vite.listen();
     const address = vite.httpServer?.address();
     if (!address || typeof address === "string") throw new Error("Vite did not report a port.");
     const launched = await launchChromium(profile);
-    chromium = launched.process;
+    chromium = launched;
     const page = await connect(launched.port, launched.exited);
     try {
       await page.call("Page.navigate", { url: `http://127.0.0.1:${address.port}/` });
@@ -229,10 +234,9 @@ async function inChromium(list: readonly Sample[]): Promise<FingerprintSet[]> {
       page.close();
     }
   } finally {
-    if (chromium && chromium.exitCode === null) {
-      const gone = new Promise((resolve) => chromium!.once("exit", resolve));
-      chromium.kill();
-      await gone;
+    if (chromium) {
+      chromium.process.kill();
+      await chromium.ended;
     }
     await vite.close();
     // Chromium's helper processes can still be writing the profile after the browser exits.
@@ -266,7 +270,9 @@ const policy = await readPolicy(options.policy);
 const list = await samples();
 if (options.export) {
   await mkdir(options.export, { recursive: true });
-  // Never overwrites: a photo with the same name in that folder is kept and reported.
+  const taken = (await readdir(options.export)).filter((name) => list.some((sample) => sample.name === name));
+  if (taken.length > 0) throw new Error(`${options.export} already holds ${taken.join(", ")}. Nothing was written.`);
+  // wx still refuses a file created meanwhile instead of replacing it.
   for (const { name, bytes } of list) await writeFile(join(options.export, name), bytes, { flag: "wx" });
   console.log(`Wrote ${list.length} files to ${options.export}.\n`);
 }
