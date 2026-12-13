@@ -1,6 +1,6 @@
 # ogproof
 
-Photo fingerprint registry built for a one-day hackathon. Web only: a Vite website (Register and Verify) and an untrusted index server, in TypeScript on Node 24 or later. Full guidelines in `AGENTS.md`.
+Photo fingerprint registry built for a one-day hackathon. Web only: a Vite and React website (Register and Verify) and an untrusted index server, in TypeScript on Node 24 or later. Full guidelines in `AGENTS.md`.
 
 ## Conventions
 

@@ -185,7 +185,7 @@ src/
   engine/     normalization, fingerprints, comparison
   registry/   canonical bytes, Merkle tree, keys, manifest, OpenTimestamps
   server/     index API over node:http and node:sqlite, static website
-  web/        Register and Verify screens
+  web/        Register and Verify screens, in React
   cli/        evaluation runner
 scripts/      build helpers and the OpenTimestamps CLI
 demos/        generated standalone demos and the demo photo set
@@ -233,6 +233,7 @@ The grid is part of the signed processing profile: 4 x 4 (16 regions), 8 x 8 (64
 - The comparison policy is not signed. [docs/contract.md](docs/contract.md) signs it in the manifest, requires verification and comparison to match it, and takes the search `maxDistance` from it. Here new manifests contain no policy, `createManifest` and `VerificationContext` take none, comparison results carry the policy that was applied, and search has its own cutoff. `SignedPayload.policy` is optional under the same `ogproof/v1` format and signature prefix, so earlier manifests verify unchanged. [docs/contract.md](docs/contract.md) and [docs/server.md](docs/server.md) still describe the signed policy. Builds from before this change require it and reject new manifests, so the website and index server must be updated together.
 - With an imported bundle, the global threshold does not gate the regional comparison, because the reference was chosen explicitly. Search, `compareFingerprints` and the evaluation CLI still apply it.
 - The demo photo set is committed in `demos/photos/` instead of living only in the shared folder.
+- The website is built with React. The screen logic (`register-flow.ts`, `verify-flow.ts`, `publish-queue.ts`, `region-view.ts` and the `*-view.ts` wording) stays framework-free; the components in `src/web/components/` render it through the hooks in `src/web/hooks/`. React is a development dependency because it is bundled into the site at build time and the index server does not use it.
 - The website reports an exact fingerprint match as such. The comparison status defined in the contract, which the evaluation CLI reports, stays inconclusive for flat regions.
 
 ## License

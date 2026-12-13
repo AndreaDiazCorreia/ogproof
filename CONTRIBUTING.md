@@ -44,7 +44,7 @@ src/
   engine/     normalization, fingerprints, comparison
   registry/   canonical bytes, Merkle tree, keys, manifest, OpenTimestamps
   server/     index API over node:http and node:sqlite, static website
-  web/        Register and Verify screens
+  web/        Register and Verify screens, in React
   cli/        evaluation runner
 scripts/      build helpers and the OpenTimestamps CLI
 demos/        generated standalone demos and the demo photo set
@@ -64,7 +64,8 @@ Import modules through the `package.json` aliases (`#contract`, `#engine`, `#reg
 
 - TypeScript in strict mode with ES modules.
 - Only erasable syntax (`erasableSyntaxOnly`): no `enum`, no `namespace`, no parameter properties. Use string literal unions and `as const` objects.
-- Relative imports include the `.ts` extension. Type-only imports use `import type`.
+- Relative imports include the `.ts` or `.tsx` extension. Type-only imports use `import type`.
+- The website is React function components in `src/web/components/` (`.tsx`), one per file, with hooks in `src/web/hooks/`. Logic and wording stay in plain `.ts` modules without the DOM, such as the flows and the `*-view.ts` files, so `node:test` covers them; components only render what those modules return.
 - `camelCase` for functions and variables, `PascalCase` for types, `SCREAMING_SNAKE_CASE` for constants.
 - Handle errors explicitly. No silent fallbacks on invalid input, manifests or server responses.
 - Minimal comments, only for intent the code cannot convey.
@@ -101,6 +102,7 @@ Adding, removing or updating a dependency needs approval from the maintainers.
 | EXIF orientation | `exifr` |
 | JPEG and PNG decoding in the CLI (dev) | `jpeg-js`, `pngjs` |
 | Website bundler and dev server (dev) | `vite` |
+| Website user interface, bundled into the site (dev) | `react`, `react-dom`, `@types/react`, `@types/react-dom` |
 | Type checking (dev) | `typescript`, `@types/node` |
 
 There is no OpenTimestamps dependency: the client lives in `src/registry/`.
