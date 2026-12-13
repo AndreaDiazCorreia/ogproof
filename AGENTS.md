@@ -20,7 +20,7 @@ docs/         design documents and MVP diagram
 ## Module Responsibilities
 
 - `contract/` - Inputs and outputs of the six operations: compute fingerprints, create record, register, search, verify manifest, compare. Imports nothing. Changes require agreement from both coders.
-- `engine/` - Image normalization to 512 x 512, global dHash, 64 regional descriptors (structure and color), comparison. Pure and deterministic. Coder 1.
+- `engine/` - Image normalization to 512 x 512, global dHash, regional descriptors (structure and color) on a configurable 4x4, 8x8 or 16x16 grid (baseline 8x8), comparison. Pure and deterministic. Coder 1.
 - `registry/` - Canonical serialization, Merkle tree with leaf and node domain prefixes, ML-DSA-44 keys and signatures, manifest creation and verification, OpenTimestamps client. Coder 2.
 - `server/` - Register and search endpoints. An untrusted index: it returns candidates by distance and never decides whether something matches. Coder 2.
 - `web/` - UI only. Register screen (coder 1), Verify, record detail and manifest import (coder 2).

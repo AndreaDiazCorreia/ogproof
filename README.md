@@ -4,28 +4,76 @@ ogproof registers a compact fingerprint of a photo and, when a copy of it circul
 
 Built for the SHIP BA hackathon, Buenos Aires, December 13, 2026.
 
+## Current status
+
+The H1.2 shared contract is proposed for review and awaits agreement from both coders. The repository holds the project scaffold, design documents, and contract types. The runtime implementations are not provided yet: there is no working website, image engine, registry, server, or evaluation CLI, and the source files outside `src/contract/` are placeholders. Detection quality has not been measured. The sections below describe the intended product.
+
+- [Shared TypeScript contract](src/contract/index.ts): types for the six operations.
+- [Contract specification](docs/contract.md): processing, comparison, validation, exact signed bytes, timestamp states and transport.
+
+The [unified proposal](docs/01-ogproof-unified-proposal.md) is the product reference. The contract adds proposed interoperability detail to it.
+
+Deviations from the design documents:
+
+- The product is web only. The website's Register screen replaces the mobile app described in the proposal; there is no mobile app or automatic gallery registration.
+- The grid is configurable (4 x 4, 8 x 8 or 16 x 16, baseline 8 x 8) instead of fixed at 64 regions, following Jota's explicit decision.
+
 ## What it includes
 
-- **Website** with two screens, running all computation in the browser:
+- **Website** with two screens, running image processing, signing and verification in the browser:
   - **Register**: computes fingerprints, signs them and submits the manifest.
-  - **Verify**: processes a suspicious copy, finds the reference and draws boxes over the areas that differ.
+  - **Verify**: processes a suspicious copy, finds the reference and draws boxes over the areas of the copy that differ.
 - **Index server**: stores manifests and returns candidates by fingerprint distance. It holds no authority; the browser verifies everything it returns.
 
 ## How it works
 
-1. The image is normalized to 512 x 512 and split into an 8 x 8 grid.
+1. The image is oriented, normalized to 512 x 512 and split into a square grid.
 2. A global 64-bit dHash is computed for search, plus a structure (dHash) and color descriptor per region.
-3. The region descriptors form a SHA-256 Merkle tree. The root is signed with ML-DSA-44; the private key stays on the device.
-4. The manifest (fingerprints, root, signature, public key) is sent to the index and anchored in Bitcoin with OpenTimestamps.
-5. To verify, the copy is fingerprinted the same way, candidates are fetched by global fingerprint, their signature, Merkle root and timestamp are checked, and regions are compared one by one.
+3. The region descriptors form a SHA-256 Merkle tree. ML-DSA-44 signs the whole payload, not only the root: format, processing profile, comparison policy, global hash, Merkle root, signature algorithm, public key and the optional claimed time. The private key stays on the device.
+4. The manifest (signed payload, signature, region descriptors and registration id) is sent to the index. Its registration id is anchored in Bitcoin with OpenTimestamps; the proof is stored outside the signed bytes.
+5. To verify, the copy is fingerprinted the same way and candidates are fetched by global fingerprint. The browser checks each manifest's Merkle root, signature, id and timestamp, then compares regions one by one.
 
-The manifest can be downloaded and verified without the index.
+The manifest can be downloaded and verified without the index. Checking Bitcoin evidence still requires the necessary chain data.
 
-ogproof proves that an image matches a reference signed by a given key before a given date, and which areas differ from it. It does not prove the photo was unedited before registration, and a failed search does not prove a photo was never registered.
+The visual result, manifest integrity and timestamp status are reported separately. With a confirmed timestamp, ogproof shows that a reference signed by a given key existed before a given date, and which areas of a copy differ from it. It does not prove the photo was unedited before registration, and a failed search does not prove a photo was never registered.
+
+## Shared operations
+
+| Operation | Purpose | Owner |
+| --- | --- | --- |
+| `computeFingerprint` | Local image to global and regional descriptors | Coder 1 |
+| `createManifest` | Fingerprints to a signed registration, on the device | Coder 2 |
+| `registerManifest` | Submit an existing manifest and receive an acknowledgment | Coder 2 |
+| `searchManifests` | Find candidate references by global fingerprint | Coder 2 |
+| `verifyManifest` | Validate a reference and separately assess time evidence | Coder 2 |
+| `compareFingerprints` | Calculate visual differences and normalized region boxes | Coder 1 |
+
+## Grid, profile and calibration
+
+The signed processing profile sets `grid.size`, the number of rows and columns:
+
+| `grid.size` | Regions | Pixels per region |
+| --- | --- | --- |
+| 4 | 16 | 128 x 128 |
+| 8 (baseline) | 64 | 64 x 64 |
+| 16 | 256 | 32 x 32 |
+
+Each structure hash is 64 bits at every size. Registration and verification must use the same complete processing profile and comparison policy; a different grid is rejected, not converted.
+
+The contract supplies no default thresholds. The grid and thresholds must be calibrated together with the team's photos and evaluated on separate ones. Once the demo profile is frozen, changing the profile or policy requires registering the references again.
+
+## Limitations
+
+- The first profile assumes the same framing and allows resize and recompression. Crop, perspective, rotation and mirroring are out of scope.
+- Boxes are drawn on the queried copy. There is no reconstruction or before/after view of the original.
+- Fingerprints can leak information about the photo; compactness does not guarantee visual privacy.
+- A valid signature does not make a visual match correct, and the key does not identify a person or whoever made a later edit.
+- Search can miss references or return wrong candidates.
+- A timestamp can remain pending. It does not establish capture time or authorship.
 
 ## Getting started
 
-Requires Node.js 24 or later, which runs the TypeScript sources directly. `.npmrc` disables dependency install scripts.
+Requires Node.js 24 or later, which runs the TypeScript sources directly. `.npmrc` disables dependency install scripts. The entry points are still placeholders.
 
 ```sh
 npm install
@@ -47,7 +95,7 @@ A single TypeScript package. Each folder has one owner, so tasks can proceed in 
 
 ```
 src/
-  contract/   types for the six operations, plus sample data   both coders, frozen
+  contract/   types for the six operations, plus sample data   both coders
   engine/     normalization, fingerprints, comparison           coder 1
   registry/   canonical bytes, Merkle, keys, manifest, OTS      coder 2
   server/     index API over node:http and node:sqlite          coder 2
@@ -61,7 +109,7 @@ Dependency rules:
 2. `engine` and `registry` import only `contract`, never each other.
 3. `server` imports only `contract`. It is an untrusted index and does not need the engine.
 4. `web` and `cli` are the only places that combine modules.
-5. `contract` exports sample data so the website can be built before the engine exists.
+5. `contract` will export sample data so the website can be built before the engine exists; it has types only for now.
 
 Modules are imported through the aliases in `package.json` (`#contract`, `#engine`, `#registry`). A single package avoids workspaces: Node does not strip types from files under `node_modules`, so linked workspace packages would need a build step.
 
@@ -75,7 +123,8 @@ Working conventions:
 
 | Document | Contents |
 | --- | --- |
-| [01-ogproof-unified-proposal.md](docs/01-ogproof-unified-proposal.md) | Current implementation proposal; takes precedence over the rest |
+| [contract.md](docs/contract.md) | Proposed shared contract (H1.2), awaiting review |
+| [01-ogproof-unified-proposal.md](docs/01-ogproof-unified-proposal.md) | Current implementation proposal; takes precedence over the other design documents |
 | [02-ogproof-project-overview.md](docs/02-ogproof-project-overview.md) | Problem statement and proposed solution |
 | [03-ogproof-research-landscape.md](docs/03-ogproof-research-landscape.md) | Existing projects, base technologies and the gap ogproof covers |
 | [04-ogproof-algorithms-by-layer.md](docs/04-ogproof-algorithms-by-layer.md) | Algorithm options for each layer and known attacks |
