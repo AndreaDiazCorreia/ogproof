@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ComparisonPolicy, FingerprintSet, Manifest } from "#contract";
+import type { FingerprintSet, Manifest } from "#contract";
 import { createLocalSigner, createManifest, supportedProfile } from "#registry";
-import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
+import { LEGACY_POLICY, signLegacyManifest } from "../registry/legacy-manifest.fixture.ts";
+import { APP_PROFILE } from "./app-config.ts";
 import { MAX_BUNDLE_BYTES, parseBundle, serializeBundle, verifyBundle } from "./bundle.ts";
 
 const fingerprints: FingerprintSet = {
@@ -17,13 +18,10 @@ const fingerprints: FingerprintSet = {
   })),
 };
 
-async function sign(set = fingerprints, policy: ComparisonPolicy = APP_POLICY): Promise<Manifest> {
-  const result = await createManifest({
-    fingerprints: set,
-    policy,
-    signer: createLocalSigner(new Uint8Array(32).fill(7)),
-    claimedAt: "2026-12-13T12:00:00.000Z",
-  });
+const signer = createLocalSigner(new Uint8Array(32).fill(7));
+
+async function sign(set = fingerprints): Promise<Manifest> {
+  const result = await createManifest({ fingerprints: set, signer, claimedAt: "2026-12-13T12:00:00.000Z" });
   assert.ok(result.ok);
   return result.value;
 }
@@ -71,9 +69,11 @@ test("tampering with any signed or committed value is rejected", async () => {
   for (const [tampered, code] of cases) assert.equal(await codeOf({ manifest: tampered }), code);
 });
 
-test("a validly signed bundle cannot bring its own policy or grid", async () => {
-  const permissive = await sign(fingerprints, { ...APP_POLICY, meanColorMaxDelta: 255 });
-  assert.equal(await codeOf({ manifest: permissive }), "unsupported_policy");
+test("a validly signed bundle cannot bring its own grid; a signed policy stays metadata", async () => {
+  const permissive = await signLegacyManifest(fingerprints, signer, { ...LEGACY_POLICY, meanColorMaxDelta: 255 });
+  assert.equal(await codeOf({ manifest: permissive }), "valid");
+  const { policy: _policy, ...stripped } = permissive.payload;
+  assert.equal(await codeOf({ manifest: { ...permissive, payload: stripped } }), "invalid_signature");
 
   const coarse = await sign({ ...fingerprints, profile: supportedProfile(4), tiles: fingerprints.tiles.slice(0, 16) });
   assert.equal(await codeOf({ manifest: coarse }), "unsupported_profile");

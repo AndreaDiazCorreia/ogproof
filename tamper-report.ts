@@ -12,10 +12,10 @@ const tiles: TileDescriptor[] = Array.from({ length: 64 }, (_, i) => ({
   index: i, structureHash: hash64(i + 1), meanRgb: [i % 256, (i * 3) % 256, (i * 7) % 256], stdRgb: [i % 40, 5, 9], lumaVariance: i * 1.25,
 }));
 const fp: FingerprintSet = { profile: supportedProfile(8), globalHash: "0123456789abcdef", tiles };
-const ctx = (over: Partial<VerificationContext> = {}): VerificationContext => ({ supportedProfile: supportedProfile(8), supportedPolicy: POLICY, ...over });
+const ctx = (over: Partial<VerificationContext> = {}): VerificationContext => ({ supportedProfile: supportedProfile(8), ...over });
 const flip = (h: string) => h.slice(0, -1) + (parseInt(h.slice(-1), 16) ^ 1).toString(16);
 
-const created = await createManifest({ fingerprints: fp, policy: POLICY, signer, claimedAt: "2026-12-13T16:30:00.000Z" });
+const created = await createManifest({ fingerprints: fp, signer,claimedAt: "2026-12-13T16:30:00.000Z" });
 if (!created.ok) throw new Error(created.error.message);
 const base: Manifest = created.value;
 const wire = () => JSON.parse(JSON.stringify(base)) as Record<string, any>;
@@ -32,7 +32,7 @@ const cases: Case[] = [
   ["5b. Bloque y raíz cambiados de forma coherente", "invalid_signature", m => { m.tiles[5].structureHash = flip(m.tiles[5].structureHash); m.payload.merkleRoot = computeMerkleRoot(m.tiles); }],
   ["6. Firma (1 byte)", "invalid_signature", m => { const b = decodeBase64Url(m.signature) as Uint8Array; b[100] = (b[100] as number) ^ 1; m.signature = encodeBase64Url(b); }],
   ["7. Identificador de registro", "id_mismatch", m => (m.registrationId = flip(m.registrationId))],
-  ["8. Política (umbral 10→11)", "unsupported_policy", m => (m.payload.policy.structureMaxHamming = 11)],
+  ["8. Política (agregada tras firmar)", "invalid_signature", m => (m.payload.policy = POLICY)],
   ["9. Fecha declarada (claimedAt)", "invalid_signature", m => (m.payload.claimedAt = "2026-12-13T16:30:00.001Z")],
 ];
 

@@ -23,7 +23,6 @@ import {
   readClaimedAt,
   readFingerprintSet,
   readManifest,
-  readPolicy,
   readPublicKey,
   readSignature,
 } from "./validation.ts";
@@ -54,7 +53,6 @@ export async function createManifest(input: CreateManifestInput): Promise<Result
   let tiles: Manifest["tiles"];
   try {
     const fingerprints = readFingerprintSet(input.fingerprints);
-    const policy = readPolicy(input.policy);
     if (input.signer.algorithm !== "ML-DSA-44") {
       return failure("signing_failed", "Signer must use ML-DSA-44");
     }
@@ -64,7 +62,6 @@ export async function createManifest(input: CreateManifestInput): Promise<Result
     payload = {
       format: "ogproof/v1",
       profile: fingerprints.profile,
-      policy,
       globalHash: fingerprints.globalHash,
       merkleRoot: computeMerkleRoot(tiles),
       signatureAlgorithm: "ML-DSA-44",
@@ -143,8 +140,8 @@ function checkIntegrity(manifest: Manifest): ContractError | null {
 }
 
 /**
- * Structure, Merkle root, signature and id, for any supported profile and any valid
- * policy. For the index server; clients use verifyManifest with their trusted context.
+ * Structure, Merkle root, signature and id, for any supported profile. For the
+ * index server; clients use verifyManifest with their trusted context.
  */
 export function checkManifestIntegrity(value: unknown): Result<Manifest> {
   let manifest: Manifest;
@@ -168,9 +165,6 @@ export async function verifyManifest(input: VerifyManifestInput): Promise<Result
   const { payload } = manifest;
   if (!sameJson(payload.profile, input.context.supportedProfile)) {
     return failure("unsupported_profile", "Manifest profile differs from the locally supported profile");
-  }
-  if (!sameJson(payload.policy, input.context.supportedPolicy)) {
-    return failure("unsupported_policy", "Manifest policy differs from the locally supported policy");
   }
   const integrityError = checkIntegrity(manifest);
   if (integrityError) return { ok: false, error: integrityError };

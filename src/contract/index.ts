@@ -65,7 +65,11 @@ export interface ProcessingProfile {
   readonly colorDescriptor: "rgb-mean-population-std-u8-v1";
 }
 
-/** Values are calibrated in H3.1; this contract supplies no default thresholds. */
+/**
+ * How stored fingerprints are interpreted. It is local verifier configuration,
+ * not part of a registration. Values are calibrated in H3.1; this contract
+ * supplies no default thresholds.
+ */
 export interface ComparisonPolicy {
   readonly id: "ogproof-comparison";
   /** Positive integer; changes to a rule or its thresholds require a new version. */
@@ -124,7 +128,12 @@ export interface LocalSigner {
 export interface SignedPayload {
   readonly format: "ogproof/v1";
   readonly profile: ProcessingProfile;
-  readonly policy: ComparisonPolicy;
+  /**
+   * Historical: only in manifests signed before comparison policy was separated.
+   * It stays covered by their signature and ID and is checked for shape, but is
+   * never used for comparison. New manifests omit it.
+   */
+  readonly policy?: ComparisonPolicy;
   readonly globalHash: Hash64Hex;
   readonly merkleRoot: Sha256Hex;
   readonly signatureAlgorithm: "ML-DSA-44";
@@ -147,7 +156,6 @@ export interface Manifest extends SignedEnvelope {
 
 export interface CreateManifestInput {
   readonly fingerprints: FingerprintSet;
-  readonly policy: ComparisonPolicy;
   readonly signer: LocalSigner;
   readonly claimedAt?: UtcTimestamp;
 }
@@ -186,7 +194,7 @@ export interface SearchQuery {
   readonly profileVersion: ProcessingProfile["version"];
   /** Must equal the query fingerprint's profile.grid.size. */
   readonly gridSize: GridSize;
-  /** Integer in [0, 64]; normally the locally approved globalMaxHamming. */
+  /** Integer in [0, 64]; the client's local search cutoff. */
   readonly maxDistance: number;
   /** Positive integer, capped at 20 for this API. */
   readonly limit: number;
@@ -228,9 +236,8 @@ export interface TimestampVerificationInput {
 }
 
 export interface VerificationContext {
-  /** Trusted local configurations. Compare full contents, not just IDs/versions. */
+  /** Trusted local configuration. Compare full contents, not just ID/version. */
   readonly supportedProfile: ProcessingProfile;
-  readonly supportedPolicy: ComparisonPolicy;
   /** Checks proof binding and chain evidence; absence yields not_checked. */
   readonly verifyTimestamp?: (
     input: TimestampVerificationInput,
@@ -288,12 +295,16 @@ export type VisualStatus =
 export type ComparisonResult =
   | {
       readonly eligibility: "outside_threshold";
+      /** The policy that was applied. */
+      readonly policy: ComparisonPolicy;
       readonly globalDistance: number;
       readonly visual: null;
     }
   | {
       /** Approximate candidate eligibility, not proof of common origin. */
       readonly eligibility: "within_threshold";
+      /** The policy that was applied. */
+      readonly policy: ComparisonPolicy;
       readonly globalDistance: number;
       readonly visual: {
         readonly status: VisualStatus;
@@ -305,7 +316,7 @@ export type ComparisonResult =
 export interface CompareFingerprintsInput {
   readonly query: FingerprintSet;
   readonly reference: VerifiedReference;
-  /** Trusted local policy; must equal the policy in the verified manifest. */
+  /** Trusted local policy, applied as given. */
   readonly policy: ComparisonPolicy;
 }
 

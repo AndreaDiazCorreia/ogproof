@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { FingerprintSet, Result } from "#contract";
 import type { DecodedImage } from "#engine";
 import { createLocalSigner, createManifest } from "#registry";
+import { LEGACY_POLICY, signLegacyManifest } from "../registry/legacy-manifest.fixture.ts";
 import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
 import { serializeBundle } from "./bundle.ts";
 import { createRegionView } from "./region-view.ts";
@@ -89,6 +90,7 @@ test("signs once; downloading again returns the same bundle and ID", async () =>
   assert.equal(flow.current(), first);
   assert.equal(states.at(-1)?.status, "created");
   assert.equal(first.manifest.payload.claimedAt, "2026-12-13T12:00:00.000Z");
+  assert.equal("policy" in first.manifest.payload, false);
   assert.equal(JSON.parse(first.bundleText).manifest.registrationId, first.manifest.registrationId);
   assert.equal(signatures(), 1);
   // Only the manifest is exported: no key material and no file name.
@@ -191,30 +193,38 @@ test("a copy far beyond the global cutoff is still inspected region by region", 
   assert.equal(result.regions[0]!.meanColorDistance, 254);
 });
 
-test("a validly signed bundle with another policy or grid cannot be inspected", async () => {
+test("a validly signed bundle with another grid cannot be inspected", async () => {
   const fingerprints = describePhoto(Uint8Array.of(1));
   assert.ok(fingerprints.ok);
   const { profile, tiles } = fingerprints.value;
-  for (const change of [
-    { policy: { ...APP_POLICY, globalMaxHamming: 64 }, fingerprints: fingerprints.value },
-    {
-      policy: APP_POLICY,
-      fingerprints: {
-        ...fingerprints.value,
-        profile: { ...profile, grid: { ...profile.grid, size: 4 as const } },
-        tiles: tiles.slice(0, 16),
-      },
+  const signed = await createManifest({
+    fingerprints: {
+      ...fingerprints.value,
+      profile: { ...profile, grid: { ...profile.grid, size: 4 as const } },
+      tiles: tiles.slice(0, 16),
     },
-  ]) {
-    const signed = await createManifest({ ...change, signer: createLocalSigner(new Uint8Array(32).fill(7)) });
-    assert.ok(signed.ok);
-    const { flow, bundles, queries, reads } = verifier();
-    await flow.selectBundle(file(serializeBundle({ manifest: signed.value })));
-    assert.equal(bundles.at(-1)?.status, "error");
-    assert.deepEqual(queries.at(-1), { status: "locked" });
-    await flow.selectPhoto(photo(1));
-    assert.equal(reads(), 0);
-  }
+    signer: createLocalSigner(new Uint8Array(32).fill(7)),
+  });
+  assert.ok(signed.ok);
+  const { flow, bundles, queries, reads } = verifier();
+  await flow.selectBundle(file(serializeBundle({ manifest: signed.value })));
+  assert.equal(bundles.at(-1)?.status, "error");
+  assert.deepEqual(queries.at(-1), { status: "locked" });
+  await flow.selectPhoto(photo(1));
+  assert.equal(reads(), 0);
+});
+
+test("an older bundle is inspected under the app policy, not the one it signed", async () => {
+  const fingerprints = describePhoto(Uint8Array.of(1));
+  assert.ok(fingerprints.ok);
+  const permissive = { ...LEGACY_POLICY, meanColorMaxDelta: 255, stdColorMaxDelta: 255 };
+  const manifest = await signLegacyManifest(fingerprints.value, createLocalSigner(new Uint8Array(32).fill(7)), permissive);
+  const { flow, bundles, compared } = verifier();
+  await flow.selectBundle(file(serializeBundle({ manifest })));
+  assert.equal(bundles.at(-1)?.status, "verified");
+  await flow.selectPhoto(photo(200));
+  assert.deepEqual(compared().policy, APP_POLICY);
+  assert.equal(compared().regions[0]!.status, "difference_detected");
 });
 
 test("a new photo, a bad photo and a new bundle each clear the region view", async () => {

@@ -465,7 +465,7 @@
 
       <footer>
         <details>
-          <summary>Experimental, uncalibrated comparison. Limits of a result</summary>
+          <summary>Experimental comparison, calibrated only for this demo. Limits of a result</summary>
           <p>
             Matching is perceptual: it allows resizing and recompression, and fine
             details can be missed. Crops, rotation and mirroring are not supported.
@@ -928,11 +928,6 @@
 		const reference = input?.reference;
 		const payload = reference?.manifest?.payload;
 		if (reference?.integrity !== "valid" || !payload) return failure$3("invalid_manifest", "A verified reference is required.");
-		const signed = validatePolicy(payload.policy);
-		if (!signed.ok) return signed;
-		const local = validatePolicy(input.policy);
-		if (!local.ok) return local;
-		if (!samePolicy(signed.value, local.value)) return failure$3("unsupported_policy", "The signed policy differs from the local policy.");
 		return {
 			ok: true,
 			value: {
@@ -942,7 +937,7 @@
 					globalHash: payload.globalHash,
 					tiles: reference.manifest.tiles
 				},
-				policy: local.value
+				policy: input.policy
 			}
 		};
 	}
@@ -959,7 +954,7 @@
 			value: {
 				query: query.value,
 				reference: reference.value,
-				policy: policy.value,
+				policy: { ...policy.value },
 				globalDistance: hammingDistance(query.value.globalHash, reference.value.globalHash)
 			}
 		};
@@ -1006,7 +1001,6 @@
 		return distance;
 	}
 	var maxChannelDistance = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
-	var samePolicy = (a, b) => Object.keys(a).every((key) => a[key] === b[key]);
 	function failure$3(code, message) {
 		return {
 			ok: false,
@@ -4189,19 +4183,18 @@
 		const fields = readFields(value, "payload", code, [
 			"format",
 			"profile",
-			"policy",
 			"globalHash",
 			"merkleRoot",
 			"signatureAlgorithm",
 			"publicKey"
-		], ["claimedAt"]);
+		], ["policy", "claimedAt"]);
 		if (fields.format !== "ogproof/v1") throw new ContractViolation("unsupported_format", "Unsupported manifest format");
 		if (fields.signatureAlgorithm !== "ML-DSA-44") throw new ContractViolation("unsupported_format", "Unsupported signature algorithm");
 		if (typeof fields.merkleRoot !== "string" || !SHA256_PATTERN.test(fields.merkleRoot)) throw new ContractViolation(code, "merkleRoot must be 64 lowercase hex characters");
 		const payload = {
 			format: fields.format,
 			profile: readProfile(fields.profile),
-			policy: readPolicy(fields.policy),
+			..."policy" in fields ? { policy: readPolicy(fields.policy) } : {},
 			globalHash: readHash64(fields.globalHash, "globalHash", code),
 			merkleRoot: fields.merkleRoot,
 			signatureAlgorithm: fields.signatureAlgorithm,
@@ -4260,7 +4253,6 @@
 		let tiles;
 		try {
 			const fingerprints = readFingerprintSet(input.fingerprints);
-			const policy = readPolicy(input.policy);
 			if (input.signer.algorithm !== "ML-DSA-44") return failure$2("signing_failed", "Signer must use ML-DSA-44");
 			const key = readPublicKey(input.signer.publicKey, "signing_failed");
 			publicKey = key.bytes;
@@ -4268,7 +4260,6 @@
 			payload = {
 				format: "ogproof/v1",
 				profile: fingerprints.profile,
-				policy,
 				globalHash: fingerprints.globalHash,
 				merkleRoot: computeMerkleRoot(tiles),
 				signatureAlgorithm: "ML-DSA-44",
@@ -4351,8 +4342,8 @@
 		return null;
 	}
 	/**
-	* Structure, Merkle root, signature and id, for any supported profile and any valid
-	* policy. For the index server; clients use verifyManifest with their trusted context.
+	* Structure, Merkle root, signature and id, for any supported profile. For the
+	* index server; clients use verifyManifest with their trusted context.
 	*/
 	function checkManifestIntegrity(value) {
 		let manifest;
@@ -4380,7 +4371,6 @@
 		}
 		const { payload } = manifest;
 		if (!sameJson(payload.profile, input.context.supportedProfile)) return failure$2("unsupported_profile", "Manifest profile differs from the locally supported profile");
-		if (!sameJson(payload.policy, input.context.supportedPolicy)) return failure$2("unsupported_policy", "Manifest policy differs from the locally supported policy");
 		const integrityError = checkIntegrity(manifest);
 		if (integrityError) return {
 			ok: false,
@@ -6063,24 +6053,24 @@
 	// src/web/app-config.ts
 	var APP_PROFILE = supportedProfile(8);
 	/**
-	* Experimental and uncalibrated: the starting thresholds of the H1.5 comparison demo.
-	* globalMaxHamming stays because existing manifests sign it and must equal this
-	* policy. It does not control index search; SEARCH_MAX_HAMMING does.
+	* Demo calibration, version 2: the regional thresholds were chosen on a small
+	* four-photo calibration set with no held-out data (docs/h3-1-calibration.md).
+	* They are not a general accuracy claim. The policy is applied on this device
+	* to every verified reference and is not signed, so changing it needs no new
+	* registration; give changed values a new version. globalMaxHamming does not
+	* control index search; SEARCH_MAX_HAMMING does.
 	*/
 	var APP_POLICY = {
 		id: "ogproof-comparison",
-		version: 1,
+		version: 2,
 		decisionRule: "structure-or-color-v1",
 		globalMaxHamming: 12,
-		structureMaxHamming: 10,
-		meanColorMaxDelta: 12,
-		stdColorMaxDelta: 12,
+		structureMaxHamming: 20,
+		meanColorMaxDelta: 4,
+		stdColorMaxDelta: 4,
 		flatVarianceThreshold: 25
 	};
-	var APP_CONTEXT = {
-		supportedProfile: APP_PROFILE,
-		supportedPolicy: APP_POLICY
-	};
+	var APP_CONTEXT = { supportedProfile: APP_PROFILE };
 	// src/web/index-client.ts
 	var MAX_RESPONSE_BYTES = 2097152;
 	/** Longer than the 10 seconds the server may spend asking calendars to stamp. */
@@ -6319,7 +6309,7 @@
 			value: data
 		};
 	}
-	/** Parses, then verifies against the locally approved profile and policy. */
+	/** Parses, then verifies against the locally approved profile. */
 	async function verifyBundle(text) {
 		const parsed = parseBundle(text);
 		if (!parsed.ok) return parsed;
@@ -9845,8 +9835,7 @@
 			const parsed = parseBundle(entry.bundleText);
 			const checked = parsed.ok ? checkManifestIntegrity(parsed.value.manifest) : null;
 			if (!checked?.ok || checked.value.registrationId !== entry.registrationId) return null;
-			const { profile, policy } = checked.value.payload;
-			const outdated = JSON.stringify(profile) !== JSON.stringify(APP_PROFILE) || JSON.stringify(policy) !== JSON.stringify(APP_POLICY);
+			const outdated = JSON.stringify(checked.value.payload.profile) !== JSON.stringify(APP_PROFILE);
 			const known = items.get(entry.registrationId);
 			return {
 				...entry,
@@ -10051,7 +10040,6 @@
 				if (stale()) return;
 				const manifest = await createManifest({
 					fingerprints: fingerprints.value,
-					policy: APP_POLICY,
 					signer: key.signer,
 					claimedAt: now().toISOString()
 				});
@@ -10273,9 +10261,9 @@
 			note: notes.join(" ")
 		};
 	}
-	/** The global fingerprint and overall counts, for the technical details. */
+	/** The global fingerprint, overall counts and applied policy, for the technical details. */
 	function describeGlobal(inspection) {
-		const { globalDistance } = inspection;
+		const { globalDistance, policy } = inspection;
 		const agreement = Number(((64 - globalDistance) / 64 * 100).toFixed(1));
 		const counts = regionCounts(inspection);
 		return {
@@ -10283,12 +10271,14 @@
 				["Global fingerprint agreement", `${agreement}% (matching bits, not percentage of image unchanged)`],
 				["Global distance", `${globalDistance} of 64 bits`],
 				["Search cutoff", `16 bits`],
-				["Inconclusive regions", `${counts.inconclusive} of ${counts.total}`]
+				["Inconclusive regions", `${counts.inconclusive} of ${counts.total}`],
+				["Applied comparison policy", `${policy.id} version ${policy.version} (${policy.decisionRule})`],
+				["Applied region thresholds", `Structure above ${policy.structureMaxHamming} bits, mean color above ${policy.meanColorMaxDelta}, color standard deviation above ${policy.stdColorMaxDelta}; structure unassessed at variance ${policy.flatVarianceThreshold} or less`]
 			],
 			note: globalDistance > 16 ? "The global distance is above the search cutoff. The cutoff only picks search candidates; you chose this reference, so every region is still compared. A high value can come from large edits, different framing or a different photo." : "The global distance is within the search cutoff. It is context only."
 		};
 	}
-	/** The two measurements of one region, each against its signed threshold. */
+	/** The two measurements of one region, each against its applied threshold. */
 	function regionReadings(region, { policy, fingerprintsEqual }) {
 		const { structureReliable, structureDistance, meanColorDistance, stdColorDistance } = region;
 		const { structureMaxHamming, meanColorMaxDelta, stdColorMaxDelta } = policy;
@@ -10833,7 +10823,7 @@
 		if (outdated) {
 			const note = document.createElement("p");
 			note.className = "error";
-			note.textContent = "Signed with comparison settings this page no longer uses. The index still accepts it, but this page cannot compare against it.";
+			note.textContent = "Signed with a processing profile this page no longer uses. The index still accepts it, but this page cannot compare against it.";
 			item.append(note);
 		}
 		if (acknowledged) {

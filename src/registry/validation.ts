@@ -232,8 +232,9 @@ export function readPayload(value: unknown): SignedPayload {
     value,
     "payload",
     code,
-    ["format", "profile", "policy", "globalHash", "merkleRoot", "signatureAlgorithm", "publicKey"],
-    ["claimedAt"],
+    ["format", "profile", "globalHash", "merkleRoot", "signatureAlgorithm", "publicKey"],
+    // "policy" is historical: kept so that older signed payloads keep their exact bytes.
+    ["policy", "claimedAt"],
   );
   if (fields.format !== "ogproof/v1") throw new ContractViolation("unsupported_format", "Unsupported manifest format");
   if (fields.signatureAlgorithm !== "ML-DSA-44") {
@@ -245,7 +246,7 @@ export function readPayload(value: unknown): SignedPayload {
   const payload: SignedPayload = {
     format: fields.format,
     profile: readProfile(fields.profile),
-    policy: readPolicy(fields.policy),
+    ...("policy" in fields ? { policy: readPolicy(fields.policy) } : {}),
     globalHash: readHash64(fields.globalHash, "globalHash", code),
     merkleRoot: fields.merkleRoot,
     signatureAlgorithm: fields.signatureAlgorithm,

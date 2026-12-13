@@ -3,7 +3,6 @@ import { describe, it } from "node:test";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, concatBytes } from "@noble/hashes/utils.js";
 import type {
-  ComparisonPolicy,
   ErrorCode,
   FingerprintSet,
   GridSize,
@@ -15,20 +14,11 @@ import type {
 import { decodeBase64Url, encodeBase64Url } from "./encoding.ts";
 import { canonicalize } from "./jcs.ts";
 import { createLocalSigner, generateSigningSeed } from "./keys.ts";
-import { computeRegistrationId, createManifest, verifyManifest } from "./manifest.ts";
+import { LEGACY_POLICY, signLegacyManifest } from "./legacy-manifest.fixture.ts";
+import { checkManifestIntegrity, computeRegistrationId, createManifest, verifyManifest } from "./manifest.ts";
 import { computeMerkleRoot } from "./merkle.ts";
 import { supportedProfile } from "./validation.ts";
 
-const POLICY: ComparisonPolicy = {
-  id: "ogproof-comparison",
-  version: 1,
-  decisionRule: "structure-or-color-v1",
-  globalMaxHamming: 12,
-  structureMaxHamming: 10,
-  meanColorMaxDelta: 18.5,
-  stdColorMaxDelta: 12,
-  flatVarianceThreshold: 25,
-};
 const SEED = new Uint8Array(32).fill(42);
 const SIGNER = createLocalSigner(SEED);
 const CLAIMED_AT = "2026-12-13T16:30:00.000Z";
@@ -49,7 +39,7 @@ function fingerprints(size: GridSize = 8): FingerprintSet {
 }
 
 function context(overrides: Partial<VerificationContext> = {}): VerificationContext {
-  return { supportedProfile: supportedProfile(8), supportedPolicy: POLICY, ...overrides };
+  return { supportedProfile: supportedProfile(8), ...overrides };
 }
 
 function unwrap<T>(result: Result<T>): T {
@@ -62,8 +52,10 @@ function errorCode<T>(result: Result<T>): ErrorCode | "ok" {
 }
 
 async function signed(): Promise<Manifest> {
-  return unwrap(await createManifest({ fingerprints: fingerprints(), policy: POLICY, signer: SIGNER, claimedAt: CLAIMED_AT }));
+  return unwrap(await createManifest({ fingerprints: fingerprints(), signer: SIGNER, claimedAt: CLAIMED_AT }));
 }
+
+const legacy = () => signLegacyManifest(fingerprints(), SIGNER, LEGACY_POLICY, CLAIMED_AT);
 
 /** A JSON round trip, as a manifest arrives from the network. */
 function wire(manifest: Manifest): Record<string, any> {
@@ -80,6 +72,9 @@ describe("createManifest", () => {
     const manifest = await signed();
     assert.match(manifest.registrationId, /^[0-9a-f]{64}$/);
     assert.equal(manifest.payload.claimedAt, CLAIMED_AT);
+    assert.deepEqual(Object.keys(manifest.payload), [
+      "format", "profile", "globalHash", "merkleRoot", "signatureAlgorithm", "publicKey", "claimedAt",
+    ]);
     assert.equal(decodeBase64Url(manifest.signature)?.length, 2420);
     const expectedId = bytesToHex(sha256(new TextEncoder().encode(canonicalize({ payload: manifest.payload, signature: manifest.signature }))));
     assert.equal(manifest.registrationId, expectedId);
@@ -89,7 +84,7 @@ describe("createManifest", () => {
   });
 
   it("omits claimedAt when it is not given", async () => {
-    const manifest = unwrap(await createManifest({ fingerprints: fingerprints(), policy: POLICY, signer: SIGNER }));
+    const manifest = unwrap(await createManifest({ fingerprints: fingerprints(), signer: SIGNER }));
     assert.equal("claimedAt" in manifest.payload, false);
     assert.equal(errorCode(await verifyManifest({ manifest: wire(manifest), context: context() })), "ok");
   });
@@ -104,7 +99,7 @@ describe("createManifest", () => {
 
   it("supports every grid size", async () => {
     for (const size of [4, 8, 16] as const) {
-      const manifest = unwrap(await createManifest({ fingerprints: fingerprints(size), policy: POLICY, signer: SIGNER }));
+      const manifest = unwrap(await createManifest({ fingerprints: fingerprints(size), signer: SIGNER }));
       assert.equal(manifest.tiles.length, size * size);
       const result = await verifyManifest({ manifest: wire(manifest), context: context({ supportedProfile: supportedProfile(size) }) });
       assert.equal(errorCode(result), "ok");
@@ -114,23 +109,63 @@ describe("createManifest", () => {
   it("rejects a signer whose signature does not match its public key", async () => {
     const other = createLocalSigner(generateSigningSeed());
     const mismatched = { ...SIGNER, sign: other.sign };
-    const result = await createManifest({ fingerprints: fingerprints(), policy: POLICY, signer: mismatched });
+    const result = await createManifest({ fingerprints: fingerprints(), signer: mismatched });
     assert.equal(errorCode(result), "signing_failed");
   });
 
   it("reports a throwing signer as signing_failed", async () => {
     const failing = { ...SIGNER, sign: async () => Promise.reject(new Error("locked")) };
-    assert.equal(errorCode(await createManifest({ fingerprints: fingerprints(), policy: POLICY, signer: failing })), "signing_failed");
+    assert.equal(errorCode(await createManifest({ fingerprints: fingerprints(), signer: failing })), "signing_failed");
   });
 
-  it("rejects invalid fingerprints, policy and claimedAt", async () => {
+  it("rejects invalid fingerprints and claimedAt", async () => {
     const shortTiles = { ...fingerprints(), tiles: fingerprints().tiles.slice(1) };
-    assert.equal(errorCode(await createManifest({ fingerprints: shortTiles, policy: POLICY, signer: SIGNER })), "invalid_fingerprint");
-    const badPolicy = { ...POLICY, globalMaxHamming: 65 };
-    assert.equal(errorCode(await createManifest({ fingerprints: fingerprints(), policy: badPolicy, signer: SIGNER })), "unsupported_policy");
-    const result = await createManifest({ fingerprints: fingerprints(), policy: POLICY, signer: SIGNER, claimedAt: "2026-12-13T16:30:00Z" });
+    assert.equal(errorCode(await createManifest({ fingerprints: shortTiles, signer: SIGNER })), "invalid_fingerprint");
+    const result = await createManifest({ fingerprints: fingerprints(), signer: SIGNER, claimedAt: "2026-12-13T16:30:00Z" });
     assert.equal(errorCode(result), "invalid_manifest");
   });
+});
+
+describe("manifests signed with a historical policy", () => {
+  it("verify with the same canonical bytes and id", async () => {
+    const manifest = await legacy();
+    const verified = unwrap(await verifyManifest({ manifest: wire(manifest), context: context() }));
+    const read = verified.reference.manifest;
+    assert.equal(canonicalize(read), canonicalize(manifest));
+    assert.equal(JSON.stringify(read), JSON.stringify(manifest));
+    assert.deepEqual(read.payload.policy, LEGACY_POLICY);
+    assert.equal(computeRegistrationId(read), manifest.registrationId);
+    assert.equal(errorCode(checkManifestIntegrity(wire(manifest))), "ok");
+  });
+
+  it("verify whatever values that policy holds", async () => {
+    for (const policy of [
+      { ...LEGACY_POLICY, meanColorMaxDelta: 255 },
+      { ...LEGACY_POLICY, version: 7, globalMaxHamming: 0 },
+    ]) {
+      const manifest = await signLegacyManifest(fingerprints(), SIGNER, policy);
+      assert.equal(errorCode(await verifyManifest({ manifest: wire(manifest), context: context() })), "ok");
+    }
+  });
+
+  const cases: [string, (m: Record<string, any>) => void, ErrorCode][] = [
+    ["a changed policy value", (m) => (m.payload.policy.structureMaxHamming = 11), "invalid_signature"],
+    ["a removed policy", (m) => delete m.payload.policy, "invalid_signature"],
+    ["an out-of-range policy", (m) => (m.payload.policy.structureMaxHamming = 65), "unsupported_policy"],
+    ["a policy with an extra field", (m) => (m.payload.policy.extra = 1), "unsupported_policy"],
+    ["a null policy", (m) => (m.payload.policy = null), "invalid_manifest"],
+    ["a regional fingerprint", (m) => (m.tiles[5].structureHash = flipHexBit(m.tiles[5].structureHash)), "merkle_mismatch"],
+    ["the registration id", (m) => (m.registrationId = flipHexBit(m.registrationId)), "id_mismatch"],
+  ];
+
+  for (const [name, tamper, expected] of cases) {
+    it(`reject ${name}`, async () => {
+      const manifest = wire(await legacy());
+      tamper(manifest);
+      assert.equal(errorCode(await verifyManifest({ manifest, context: context() })), expected);
+      assert.equal(errorCode(checkManifestIntegrity(manifest)), expected);
+    });
+  }
 });
 
 describe("verifyManifest tamper detection", () => {
@@ -149,7 +184,7 @@ describe("verifyManifest tamper detection", () => {
     }, "invalid_signature"],
     ["the registration id", (m) => (m.registrationId = flipHexBit(m.registrationId)), "id_mismatch"],
     ["a profile parameter", (m) => (m.payload.profile.resize.width = 513), "unsupported_profile"],
-    ["the policy", (m) => (m.payload.policy.structureMaxHamming = 11), "unsupported_policy"],
+    ["a policy added after signing", (m) => (m.payload.policy = { ...LEGACY_POLICY }), "invalid_signature"],
   ];
 
   for (const [name, tamper, expected] of cases) {
@@ -159,13 +194,6 @@ describe("verifyManifest tamper detection", () => {
       assert.equal(errorCode(await verifyManifest({ manifest, context: context() })), expected);
     });
   }
-
-  it("rejects a policy change even when the verifier is configured with the changed policy", async () => {
-    const manifest = wire(await signed());
-    manifest.payload.policy.structureMaxHamming = 11;
-    const result = await verifyManifest({ manifest, context: context({ supportedPolicy: manifest.payload.policy }) });
-    assert.equal(errorCode(result), "invalid_signature");
-  });
 
   it("rejects a profile change even when the verifier supports the changed profile", async () => {
     const manifest = wire(await signed());
@@ -178,7 +206,7 @@ describe("verifyManifest tamper detection", () => {
 
   it("rejects a manifest signed by a different key under the original public key", async () => {
     const manifest = wire(await signed());
-    const forger = unwrap(await createManifest({ fingerprints: fingerprints(), policy: POLICY, signer: createLocalSigner(generateSigningSeed()) }));
+    const forger = unwrap(await createManifest({ fingerprints: fingerprints(), signer: createLocalSigner(generateSigningSeed()) }));
     manifest.signature = forger.signature;
     assert.equal(errorCode(await verifyManifest({ manifest, context: context() })), "invalid_signature");
   });

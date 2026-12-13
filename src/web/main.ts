@@ -271,7 +271,7 @@ function createPendingItem({ registrationId, label, queuedAt, outdated, error, a
     const note = document.createElement("p");
     note.className = "error";
     note.textContent =
-      "Signed with comparison settings this page no longer uses. The index still accepts it, but this page cannot compare against it.";
+      "Signed with a processing profile this page no longer uses. The index still accepts it, but this page cannot compare against it.";
     item.append(note);
   }
   if (acknowledged) {

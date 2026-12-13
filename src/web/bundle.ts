@@ -58,7 +58,7 @@ export function parseBundle(text: string): Result<UnverifiedBundle> {
   return { ok: true, value: data as UnverifiedBundle };
 }
 
-/** Parses, then verifies against the locally approved profile and policy. */
+/** Parses, then verifies against the locally approved profile. */
 export async function verifyBundle(text: string): Promise<Result<VerifiedBundle>> {
   const parsed = parseBundle(text);
   if (!parsed.ok) return parsed;

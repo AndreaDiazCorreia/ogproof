@@ -47,7 +47,8 @@ function set(
   };
 }
 
-function reference(fingerprints = set(), policy = POLICY): VerifiedReference {
+/** `historical` is a policy signed into an older manifest; new ones have none. */
+function reference(fingerprints = set(), historical?: ComparisonPolicy): VerifiedReference {
   return {
     integrity: "valid",
     manifest: {
@@ -57,7 +58,7 @@ function reference(fingerprints = set(), policy = POLICY): VerifiedReference {
       payload: {
         format: "ogproof/v1",
         profile: fingerprints.profile,
-        policy,
+        ...(historical && { policy: historical }),
         globalHash: fingerprints.globalHash,
         merkleRoot: "0".repeat(64),
         signatureAlgorithm: "ML-DSA-44",
@@ -116,7 +117,7 @@ test("applies the global threshold as <= and skips the map outside it", () => {
 
   // Tiles differ too, but none may be reported.
   const above = compare(set(4, { 0: { meanRgb: [0, 0, 0] } }, "000000000000001f"));
-  assert.deepEqual(above, { eligibility: "outside_threshold", globalDistance: 5, visual: null });
+  assert.deepEqual(above, { eligibility: "outside_threshold", policy: POLICY, globalDistance: 5, visual: null });
 });
 
 test("requires strictly greater structure distance", () => {
@@ -213,7 +214,7 @@ test("contract entry point matches the visual-only comparison", () => {
   );
 });
 
-test("rejects mismatched grids, profiles and policies", () => {
+test("rejects mismatched grids and profiles", () => {
   assert.equal(
     errorCode(compareVisualOnly({ query: set(8), reference: set(4), policy: POLICY })),
     "unsupported_profile",
@@ -227,24 +228,42 @@ test("rejects mismatched grids, profiles and policies", () => {
     errorCode(compareVisualOnly({ query: altered, reference: set(), policy: POLICY })),
     "unsupported_profile",
   );
-  for (const change of [
-    { version: 2 },
-    { globalMaxHamming: 64 },
-    { structureMaxHamming: 4 },
-    { meanColorMaxDelta: 11 },
-    { stdColorMaxDelta: 6 },
-    { flatVarianceThreshold: 101 },
+});
+
+test("one reference is judged by the policy given, which each result names", () => {
+  const query = set(4, { 0: { meanRgb: [106, 100, 100] } });
+  const strict: ComparisonPolicy = { ...POLICY, version: 2, meanColorMaxDelta: 4 };
+  const lenient: ComparisonPolicy = { ...POLICY, version: 3, meanColorMaxDelta: 8 };
+  // A signed historical policy, however permissive or strict, changes nothing.
+  for (const historical of [
+    undefined,
+    { ...POLICY, meanColorMaxDelta: 0, globalMaxHamming: 0 },
+    { ...POLICY, meanColorMaxDelta: 255, globalMaxHamming: 64 },
   ]) {
-    assert.equal(
-      errorCode(
-        compareFingerprints({ query: set(), reference: reference(), policy: { ...POLICY, ...change } }),
-      ),
-      "unsupported_policy",
-    );
+    const ref = reference(set(), historical);
+    for (const [policy, status] of [
+      [strict, "differences_detected"],
+      [lenient, "no_differences_detected"],
+    ] as const) {
+      const compared = valueOf(compareFingerprints({ query, reference: ref, policy }));
+      assert.equal(visualOf(compared).status, status);
+      assert.deepEqual(compared.policy, policy);
+      const inspected = valueOf(inspectRegions({ query, reference: ref, policy }));
+      assert.equal(inspected.status, status);
+      assert.deepEqual(inspected.policy, policy);
+    }
   }
 });
 
-test("rejects invalid policy values, even when signed and local agree", () => {
+test("a result keeps the values that produced it", () => {
+  const policy = { ...POLICY };
+  const compared = valueOf(compareVisualOnly({ query: set(), reference: set(), policy }));
+  const inspected = valueOf(inspectRegions({ query: set(), reference: reference(), policy }));
+  policy.structureMaxHamming = 64;
+  assert.deepEqual([compared.policy, inspected.policy], [POLICY, POLICY]);
+});
+
+test("rejects invalid local policy values", () => {
   const invalid: readonly object[] = [
     { id: "other" },
     { decisionRule: "other" },
@@ -264,10 +283,8 @@ test("rejects invalid policy values, even when signed and local agree", () => {
   for (const change of invalid) {
     const policy = { ...POLICY, ...change } as ComparisonPolicy;
     assert.equal(errorCode(compareVisualOnly({ query: set(), reference: set(), policy })), "unsupported_policy");
-    assert.equal(
-      errorCode(compareFingerprints({ query: set(), reference: reference(set(), policy), policy })),
-      "unsupported_policy",
-    );
+    assert.equal(errorCode(compareFingerprints({ query: set(), reference: reference(), policy })), "unsupported_policy");
+    assert.equal(errorCode(inspectRegions({ query: set(), reference: reference(), policy })), "unsupported_policy");
   }
 });
 
@@ -344,6 +361,7 @@ test("inspection measures every region beyond the global cutoff", () => {
   // The search operation keeps its gate.
   assert.deepEqual(valueOf(compareFingerprints({ query, reference: ref, policy: POLICY })), {
     eligibility: "outside_threshold",
+    policy: POLICY,
     globalDistance: 64,
     visual: null,
   });
@@ -433,7 +451,7 @@ test("inspection keeps every trust precondition", () => {
   );
   assert.equal(errorCode(inspect(set(16), reference(set(8)))), "unsupported_profile");
   assert.equal(
-    errorCode(inspect(set(), reference(), { ...POLICY, globalMaxHamming: 64 })),
+    errorCode(inspect(set(), reference(), { ...POLICY, globalMaxHamming: 65 })),
     "unsupported_policy",
   );
   assert.equal(errorCode(inspect({ ...set(), globalHash: "0" })), "invalid_fingerprint");

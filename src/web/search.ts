@@ -68,7 +68,7 @@ async function checkCandidate(record: unknown, query: FingerprintSet): Promise<C
   const verified = await verifyManifest({ manifest, timestampEvidence, context: APP_CONTEXT });
   if (!verified.ok) return verified.error.message;
 
-  // Not compareFingerprints: its eligibility gate is the signed globalMaxHamming.
+  // Not compareFingerprints: its eligibility gate is the policy's globalMaxHamming.
   // This checks the same preconditions and measures the distance without gating.
   const inspected = inspectRegions({
     query,

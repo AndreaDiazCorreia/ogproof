@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FingerprintSet, Manifest, RegistrationReceipt, Result } from "#contract";
-import { createManifest } from "#registry";
-import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
+import { createManifest, supportedProfile } from "#registry";
+import { LEGACY_POLICY, signLegacyManifest } from "../registry/legacy-manifest.fixture.ts";
+import { APP_PROFILE } from "./app-config.ts";
 import { serializeBundle } from "./bundle.ts";
 import { loadDeviceKey } from "./key-store.ts";
 import { createMemoryPendingStore } from "./pending-store.ts";
@@ -24,9 +25,9 @@ function fingerprints(red: number): FingerprintSet {
   };
 }
 
-async function signed(red: number, policy = APP_POLICY): Promise<Manifest> {
+async function signed(red: number, set = fingerprints(red)): Promise<Manifest> {
   const key = await loadDeviceKey(undefined);
-  const result = await createManifest({ fingerprints: fingerprints(red), policy, signer: key.signer });
+  const result = await createManifest({ fingerprints: set, signer: key.signer });
   assert.ok(result.ok);
   return result.value;
 }
@@ -243,8 +244,31 @@ test("an entry removed while another is being sent is skipped", async () => {
   assert.deepEqual(sent, [first.registrationId]);
 });
 
-test("an entry signed with an earlier policy is kept, marked and still sent", async () => {
-  const manifest = await signed(16, { ...APP_POLICY, structureMaxHamming: APP_POLICY.structureMaxHamming + 1 });
+test("an entry with an earlier signed policy is kept unmarked and sent unchanged", async () => {
+  const { signer } = await loadDeviceKey(undefined);
+  const manifest = await signLegacyManifest(fingerprints(16), signer);
+  assert.deepEqual(manifest.payload.policy, LEGACY_POLICY);
+  const store = createMemoryPendingStore();
+  await store.put({
+    registrationId: manifest.registrationId,
+    bundleText: serializeBundle({ manifest }),
+    label: "old.jpg",
+    queuedAt: "2026-12-13T18:00:00.000Z",
+  });
+  const backend = server();
+  backend.setOnline(true);
+  const { queue, state, receipts } = queueOn(store, backend.submit);
+  await queue.load();
+  assert.equal(state().dropped, 0);
+  assert.equal(state().items[0]?.outdated, false);
+  await queue.retryAll();
+  assert.deepEqual(backend.received.map((sent) => JSON.parse(sent)), [manifest]);
+  assert.deepEqual(receipts.map(({ registrationId }) => registrationId), [manifest.registrationId]);
+});
+
+test("an entry signed with another profile is kept, marked and still sent", async () => {
+  const base = fingerprints(26);
+  const manifest = await signed(26, { ...base, profile: supportedProfile(4), tiles: base.tiles.slice(0, 16) });
   const store = createMemoryPendingStore();
   await store.put({
     registrationId: manifest.registrationId,

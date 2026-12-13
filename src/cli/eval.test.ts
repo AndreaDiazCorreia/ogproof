@@ -65,6 +65,7 @@ test("evaluates the smoke dataset and emits JSON, CSV and HTML", async () => {
   assert.deepEqual(tie.retrieval.tiedReferenceIds, ["ref-flat", "ref-flat-other"]);
   assert.equal(tie.retrieval.selectedReferenceId, "ref-flat");
   assert.equal(tie.comparison?.visual?.status, "inconclusive");
+  assert.deepEqual(tie.comparison?.policy, report.provenance.policy);
   assert.equal(tie.regionTruth, null);
   assert.equal(byId.get("unrelated")!.comparison, null);
   assert.equal(

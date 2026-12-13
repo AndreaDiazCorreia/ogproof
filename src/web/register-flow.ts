@@ -1,7 +1,6 @@
 // Register screen logic, without the DOM. Only the latest selection may change the state.
 import type { ContractError, FingerprintSet, Manifest, RegistrationReceipt, Result } from "#contract";
 import { createManifest } from "#registry";
-import { APP_POLICY } from "./app-config.ts";
 import { serializeBundle, verifyBundle } from "./bundle.ts";
 import type { DeviceKey } from "./key-store.ts";
 
@@ -75,7 +74,6 @@ export function createRegisterFlow({
       if (stale()) return;
       const manifest = await createManifest({
         fingerprints: fingerprints.value,
-        policy: APP_POLICY,
         signer: key.signer,
         claimedAt: now().toISOString(),
       });

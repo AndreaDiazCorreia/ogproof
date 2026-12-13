@@ -5,13 +5,13 @@
 // never sent again, and one that cannot be removed stays on screen.
 import type { ContractError, Manifest, RegistrationReceipt, Result, Sha256Hex } from "#contract";
 import { checkManifestIntegrity } from "#registry";
-import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
+import { APP_PROFILE } from "./app-config.ts";
 import { parseBundle } from "./bundle.ts";
 import type { PendingEntry, PendingStore } from "./pending-store.ts";
 
 export interface PendingItem extends PendingEntry {
   readonly manifest: Manifest;
-  /** Signed with a profile or policy this app no longer uses. The server still accepts it. */
+  /** Signed with a profile this app no longer uses. The server still accepts it. */
   readonly outdated: boolean;
   /** Why the last attempt brought no acknowledgment; null before any attempt. */
   readonly error: ContractError | null;
@@ -66,8 +66,7 @@ export function createPublishQueue({ store, submit, now, show, acknowledged }: Q
     const parsed = parseBundle(entry.bundleText);
     const checked = parsed.ok ? checkManifestIntegrity(parsed.value.manifest) : null;
     if (!checked?.ok || checked.value.registrationId !== entry.registrationId) return null;
-    const { profile, policy } = checked.value.payload;
-    const outdated = JSON.stringify(profile) !== JSON.stringify(APP_PROFILE) || JSON.stringify(policy) !== JSON.stringify(APP_POLICY);
+    const outdated = JSON.stringify(checked.value.payload.profile) !== JSON.stringify(APP_PROFILE);
     const known = items.get(entry.registrationId);
     return { ...entry, manifest: checked.value, outdated, error: known?.error ?? null, acknowledged: known?.acknowledged ?? false };
   }
