@@ -10,13 +10,14 @@ const POLICY =
 const root = fileURLToPath(new URL("..", import.meta.url));
 const source = new URL("../src/web/", import.meta.url);
 
-/** Builds src/web/<name>.html and <name>.ts into demos/<output>. */
+/** Builds src/web/<name>.html and its <entry>.ts into demos/<output>. */
 export async function buildStandaloneDemo(
   name: string,
   output: string,
   globalName: string,
+  entry: string = name,
 ): Promise<void> {
-  const entryTag = `<script type="module" src="./${name}.ts"></script>`;
+  const entryTag = `<script type="module" src="./${entry}.ts"></script>`;
   const target = new URL(`../demos/${output}`, import.meta.url);
 
   const result = await build({
@@ -28,7 +29,7 @@ export async function buildStandaloneDemo(
       write: false,
       minify: false,
       lib: {
-        entry: fileURLToPath(new URL(`${name}.ts`, source)),
+        entry: fileURLToPath(new URL(`${entry}.ts`, source)),
         formats: ["iife"],
         name: globalName,
       },
