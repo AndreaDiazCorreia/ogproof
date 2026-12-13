@@ -1,0 +1,10 @@
+{
+  "id": "ogproof-comparison",
+  "version": 2,
+  "decisionRule": "structure-or-color-v1",
+  "globalMaxHamming": 16,
+  "structureMaxHamming": 20,
+  "meanColorMaxDelta": 4,
+  "stdColorMaxDelta": 4,
+  "flatVarianceThreshold": 25
+}

@@ -63,9 +63,10 @@ http://localhost:5173/comparison-demo.html.
 
 ## Limits
 
-- The demo's initial thresholds are exploratory, not calibrated (H3.1).
-- Detection quality has not been measured. Small or subtle changes can be
-  missed, and recompression or color processing can produce differences.
+- The demo's initial regional thresholds are the app's demo calibration
+  ([h3-1-calibration.md](h3-1-calibration.md)), from a small set with no held-out data.
+- Detection quality has not been measured beyond that set. Small or subtle changes
+  can be missed, and recompression or color processing can produce differences.
 - Same framing is assumed: no crop, rotation, perspective or mirroring.
 - Descriptors are not guaranteed to match across browsers, so a reference
   exported in one browser may differ slightly from a copy processed in another.

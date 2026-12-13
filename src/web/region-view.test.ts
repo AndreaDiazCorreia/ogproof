@@ -47,7 +47,7 @@ const inspection = {
   fingerprintsEqual: false,
   regions: [
     region({ status: "difference_detected", meanColorDistance: 13 }, { meanColor: true }),
-    region({ status: "difference_detected", structureDistance: 11 }, { structure: true }),
+    region({ status: "difference_detected", structureDistance: 21 }, { structure: true }),
     flatRegion,
     region({ structureDistance: 2 }),
   ],
@@ -131,8 +131,8 @@ test("a region is described from its threshold crossings, never its magnitudes",
 
 test("details report the underlying values against the signed thresholds", () => {
   const values = new Map(describeRegion(inspection.regions[0], inspection));
-  assert.equal(values.get("Largest mean RGB channel delta"), "13 of 255, above the threshold of 12");
-  assert.equal(values.get("Largest standard deviation RGB delta"), "0 of 255, not above the threshold of 12");
+  assert.equal(values.get("Largest mean RGB channel delta"), "13 of 255, above the threshold of 4");
+  assert.equal(values.get("Largest standard deviation RGB delta"), "0 of 255, not above the threshold of 4");
   assert.match(values.get("Structural reliability")!, /^Reliable/);
   const flat = new Map(describeRegion(inspection.regions[2], inspection));
   assert.match(flat.get("Structural reliability")!, /^Unreliable/);
@@ -220,16 +220,16 @@ test("global agreement is matching bits, shown with the raw distance and cutoff"
 
 test("readings give each measurement its threshold, and no value for missing structure", () => {
   const [structure, color] = regionReadings(inspection.regions[1], inspection);
-  assert.equal(structure!.text, "11 of 64 bits differ");
-  assert.equal(structure!.context, "Above the threshold of 10");
-  assert.equal(color!.context, "Not above the threshold of 12");
+  assert.equal(structure!.text, "21 of 64 bits differ");
+  assert.equal(structure!.context, "Above the threshold of 20");
+  assert.equal(color!.context, "Not above the threshold of 4");
   const [missing] = regionReadings(inspection.regions[2], inspection);
   assert.equal(missing!.value, null);
   assert.match(missing!.context, /does not mean unchanged/);
   const split = { ...inspection, policy: { ...APP_POLICY, stdColorMaxDelta: 8 } };
   const [, mixed] = regionReadings(inspection.regions[0], split);
   assert.equal(mixed!.threshold, null);
-  assert.equal(mixed!.context, "Above the thresholds (mean 12, standard deviation 8)");
+  assert.equal(mixed!.context, "Above the thresholds (mean 4, standard deviation 8)");
 });
 
 test("equal fingerprints read as a match, never hatched, with the limits kept in detail", () => {

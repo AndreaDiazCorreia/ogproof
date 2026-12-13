@@ -4,7 +4,7 @@ ogproof registers a compact fingerprint of a photo and, when a copy of it circul
 
 **Live instance:** https://ogproof-index.fly.dev (website and index API on one origin)
 
-Built for the SHIP BA hackathon, Buenos Aires, December 13, 2026. Detection thresholds are experimental and have not been calibrated against a measured photo set.
+Built for the SHIP BA hackathon, Buenos Aires, December 13, 2026. Detection thresholds are a demo calibration on [four photos](docs/h3-1-calibration.md) with no held-out evaluation, not a measure of general accuracy.
 
 ## Contents
 
@@ -83,7 +83,7 @@ Result wording follows the design: "No match found", never "not registered"; "Di
 - **Key.** A 32-byte ML-DSA-44 seed is generated in the browser and stored unencrypted in IndexedDB. It is never exported or included in a bundle. Clearing site data deletes it permanently, and the browser may evict it. If storage is unavailable, a clearly labelled session-only key is used. The served pages carry a Content Security Policy that only allows same-origin scripts.
 - **Bundle.** Compact `ManifestBundle` JSON. Import rejects duplicate keys, files over 256 kB, bare fingerprint files and any manifest whose profile or policy differs from the one built into the app.
 - **Search cutoff.** Index search accepts a global distance of at most 16, set once in `src/web/app-config.ts`. The browser sends it to the server and enforces it again on the distance it computes itself. It is experimental and uncalibrated, and it is not signed, so changing it does not require registering references again.
-- **Policy.** Experimental: region structure distance 10, mean and standard deviation color delta 12, flat variance 25. Once the demo profile is frozen, changing it requires registering the references again. The signed policy also contains `globalMaxHamming: 12`. It stays because existing manifests sign it and must match the app's policy exactly, but it does not control index search. This deviates from [docs/contract.md](docs/contract.md), where `maxDistance` is normally that signed value and a larger distance is not eligible. The evaluation CLI and the comparison demo still apply their own policy's `globalMaxHamming`.
+- **Policy.** Version 2, the [demo calibration](docs/h3-1-calibration.md): a region differs above structure distance 20 or above mean or standard deviation color delta 4; flat variance 25. It is the only supported policy, so version 1 bundles and index records are rejected and their photos must be registered again. The signed policy also contains `globalMaxHamming: 12`. It stays because manifests sign it and must match the app's policy exactly, but it does not control index search. This deviates from [docs/contract.md](docs/contract.md), where `maxDistance` is normally that signed value and a larger distance is not eligible. The evaluation CLI and the comparison demo still apply their own policy's `globalMaxHamming`.
 - **Matching is perceptual.** It tolerates resizing and recompression and can miss fine details. The first profile assumes the same framing: crop, perspective, rotation and mirroring are out of scope.
 - **Signatures.** A valid signature only shows that the manifest is unchanged since the holder of that key signed it. The key does not identify a person.
 - **Privacy.** Fingerprints are compact but not visually private: regional color descriptors allow a coarse sketch of the photo, and one public key links every registration made from the same browser.
@@ -212,6 +212,7 @@ The grid is part of the signed processing profile: 4 x 4 (16 regions), 8 x 8 (64
 | [opentimestamps.md](docs/opentimestamps.md) | Stamping, upgrading and timestamp states |
 | [server.md](docs/server.md) | Index server routes, configuration, limits and deployment |
 | [evaluation.md](docs/evaluation.md) | Evaluation dataset format and metrics |
+| [h3-1-calibration.md](docs/h3-1-calibration.md) | Demo calibration data, decision and limits |
 | [01-ogproof-unified-proposal.md](docs/01-ogproof-unified-proposal.md) | Reference design; takes precedence over the other design documents |
 | [02](docs/02-ogproof-project-overview.md) to [07](docs/07-ogproof-mvp-diagram.excalidraw) | Problem statement, research landscape, algorithms, MVP summary, components and diagram |
 

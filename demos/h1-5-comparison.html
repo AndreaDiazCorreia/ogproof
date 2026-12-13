@@ -48,8 +48,8 @@
     <p>
       <strong>Experimental and visual only.</strong> No signature, timestamp or
       other cryptographic verification is performed, and the result says nothing
-      about who made either image or which came first. The thresholds are not
-      calibrated. The comparison assumes the same framing: crops, rotation,
+      about who made either image or which came first. The thresholds have only a
+      small demo calibration. The comparison assumes the same framing: crops, rotation,
       perspective and mirroring are out of scope, and small or subtle local
       changes can be missed.
     </p>
@@ -88,8 +88,9 @@
       <section class="panel">
         <h2>Experimental thresholds</h2>
         <p>
-          The initial values are arbitrary exploratory starting points supplied by
-          this demo only. They are not calibrated and are not a production policy.
+          The initial regional values are the app's demo calibration, chosen on a
+          small four-photo set with no held-out data. They are editable here and
+          are not a general accuracy claim.
           A difference needs a value strictly greater than its threshold.
         </p>
         <div class="thresholds">
@@ -97,13 +98,13 @@
             <input id="globalMaxHamming" type="number" min="0" max="64" step="1" value="12" />
           </label>
           <label>Region structure distance (0 to 64 bits)
-            <input id="structureMaxHamming" type="number" min="0" max="64" step="1" value="10" />
+            <input id="structureMaxHamming" type="number" min="0" max="64" step="1" value="20" />
           </label>
           <label>Region mean color delta (0 to 255)
-            <input id="meanColorMaxDelta" type="number" min="0" max="255" step="any" value="12" />
+            <input id="meanColorMaxDelta" type="number" min="0" max="255" step="any" value="4" />
           </label>
           <label>Region color spread (std) delta (0 to 255)
-            <input id="stdColorMaxDelta" type="number" min="0" max="255" step="any" value="12" />
+            <input id="stdColorMaxDelta" type="number" min="0" max="255" step="any" value="4" />
           </label>
           <label>Flat region: luma variance at most (0 to 16256.25)
             <input id="flatVarianceThreshold" type="number" min="0" max="16256.25" step="any" value="25" />

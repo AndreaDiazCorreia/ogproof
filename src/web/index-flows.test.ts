@@ -304,12 +304,12 @@ test("lists only candidates that pass local checks, with distances computed here
 });
 
 test("a manifest signing a global limit of 12 is eligible up to the search cutoff of 16", async () => {
-  // The signed policy and the regional thresholds are what existing references carry.
+  // The current signed policy keeps its global limit separate from index search.
   assert.deepEqual(
     [APP_POLICY.globalMaxHamming, APP_POLICY.structureMaxHamming, APP_POLICY.meanColorMaxDelta],
-    [12, 10, 12],
+    [12, 20, 4],
   );
-  assert.deepEqual([APP_POLICY.stdColorMaxDelta, APP_POLICY.flatVarianceThreshold], [12, 25]);
+  assert.deepEqual([APP_POLICY.version, APP_POLICY.stdColorMaxDelta, APP_POLICY.flatVarianceThreshold], [2, 4, 25]);
   const edge = await manifestFor(fingerprints(16, 13));
   const beyond = await manifestFor(fingerprints(17));
   const { flow, query, results, ids } = searcher(found([record(edge, 0), record(beyond, 0)]));
