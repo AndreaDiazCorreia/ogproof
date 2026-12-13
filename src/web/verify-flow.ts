@@ -1,7 +1,8 @@
 // Verify screen logic, without the DOM. A photo is only compared with a verified bundle.
-import type { ComparisonResult, FingerprintSet, Result, VerifiedReference } from "#contract";
-import { compareFingerprints } from "#engine";
-import type { DecodedImage } from "#engine";
+// The user chose that reference, so regions are inspected at any global distance.
+import type { FingerprintSet, Result, VerifiedReference } from "#contract";
+import { inspectRegions } from "#engine";
+import type { DecodedImage, RegionalInspection } from "#engine";
 import { APP_POLICY } from "./app-config.ts";
 import { MAX_BUNDLE_BYTES, verifyBundle } from "./bundle.ts";
 import type { VerifiedBundle } from "./bundle.ts";
@@ -23,7 +24,7 @@ export type QueryState =
   | { readonly status: "locked" }
   | { readonly status: "ready" }
   | { readonly status: "working" }
-  | { readonly status: "compared"; readonly result: ComparisonResult; readonly image: DecodedImage }
+  | { readonly status: "compared"; readonly result: RegionalInspection; readonly image: DecodedImage }
   | { readonly status: "error"; readonly message: string };
 
 export interface VerifyPorts {
@@ -66,13 +67,13 @@ export function createVerifyFlow({ readPhoto, showBundle, showQuery }: VerifyPor
       const photo = await readPhoto(new Uint8Array(await file.arrayBuffer()));
       if (selection !== latestQuery) return;
       if (!photo.ok) return showQuery({ status: "error", message: photo.error.message });
-      const compared = compareFingerprints({
+      const inspected = inspectRegions({
         query: photo.value.fingerprints,
         reference: verified,
         policy: APP_POLICY,
       });
-      if (!compared.ok) return showQuery({ status: "error", message: compared.error.message });
-      showQuery({ status: "compared", result: compared.value, image: photo.value.image });
+      if (!inspected.ok) return showQuery({ status: "error", message: inspected.error.message });
+      showQuery({ status: "compared", result: inspected.value, image: photo.value.image });
     } catch (error) {
       if (selection === latestQuery) showQuery({ status: "error", message: describe(error) });
     }

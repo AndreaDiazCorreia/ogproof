@@ -22,6 +22,7 @@ Deviations from the design documents:
 - The product is web only. The website's Register screen replaces the mobile app described in the proposal; there is no mobile app or automatic gallery registration.
 - The demo photo set lives in [demos/photos/](demos/photos/) instead of only the shared folder, with all metadata removed. `original1.jpg` is the reference: the iPhone HEIC converted to JPEG, stripped and resized to 1536 x 2048. `ia1.png` is an AI-edited copy, and the `-compressed` files are recompressed variants. `original1.jpg.ots` is an OpenTimestamps proof of the reference file submitted on December 13, 2026; the demo record is stamped separately once manifests exist.
 - The grid is configurable (4 x 4, 8 x 8 or 16 x 16, baseline 8 x 8) instead of fixed at 64 regions, following Jota's explicit decision.
+- On the web app's Verify screen, the global threshold does not gate the regional comparison: the imported bundle is an explicit reference, not a search candidate. The contract's `compareFingerprints` and the evaluation CLI still apply the threshold as written.
 
 ## Image formats
 
@@ -39,14 +40,29 @@ Download [demos/h2-3-register.html](demos/h2-3-register.html) (on GitHub, "Downl
 1. On **Register**, choose a JPEG, PNG or still WebP photo. The page fingerprints it (8 x 8, 64 regions), signs a manifest, verifies it and shows the registration ID and public key fingerprint. It is created locally, not published.
 2. Choose **Download bundle**. Downloading again gives the same file and ID; nothing is signed twice.
 3. Reload the page: the key fingerprint stays the same when persistent browser storage is available. Session-only mode is clearly labelled.
-4. On **Verify**, import the bundle, then choose the same photo, a resized or recompressed copy, and a locally edited copy. Red boxes mark differing regions; gray ones are inconclusive.
-5. Change a tile color value in the bundle and import it again. It is rejected and no photo can be compared.
+4. On **Verify**, import the bundle, then choose the same photo, a resized or recompressed copy, and a locally edited copy. The original photo is not needed: only the bundle and the copy. A graded heatmap over the copy shows how far each of the 64 regions is from the reference.
+5. Switch between **Combined**, **Structure** and **Color**, and click a region (or focus the grid, move with the arrow keys and press Enter) to read its measurements against the signed thresholds. The selection stays when the view changes and is cleared by a new copy or bundle.
+6. Choose a very different photo. The regions are still shown, with a note that the global distance is above the search cutoff.
+7. Change a tile color value in the bundle and import it again. It is rejected and no photo can be compared.
+
+How to read the heatmap (web app only; the comparison demo below still draws plain boxes):
+
+| View | Shade | Fixed full scale |
+| --- | --- | --- |
+| Structure | Region structure hash distance | 64 bits |
+| Color | Larger of the mean and standard deviation RGB channel deltas | 255 |
+| Combined | Larger of the two fractions available | |
+
+- The shade is the square root of the fraction of full scale, so small differences stay visible. The scale is the same for every photo; nothing is stretched to the largest value in the image.
+- A shade is a size, not a verdict. Threshold results are counted separately and listed per region. The shade is not a probability and does not outline objects.
+- A region where either luminance variance is not above the flat threshold has no usable structure. It is gray and hatched in Structure, which does not mean unchanged, and hatched over its color shade in Combined. Color is measured normally.
 
 How it behaves:
 
 - **Key.** A 32-byte ML-DSA-44 seed is stored unencrypted in this browser's IndexedDB. It is never exported or put in a bundle. Clearing site data deletes it for good, and the browser may also evict it. If storage cannot be opened, the page says so and uses a session-only key that is lost on close or reload. If a saved key cannot be read, it is reported and never replaced.
 - **Bundle.** Compact `ManifestBundle` JSON. Import rejects duplicate keys, files over 256 kB, bare fingerprint files and any manifest whose profile or policy differs from the one built into the app.
-- **Policy.** Experimental and not calibrated: global distance at most 12, region structure distance 10, mean and std color delta 12, flat variance 25. They are the comparison demo's starting values.
+- **Policy.** Experimental and not calibrated: global distance at most 12, region structure distance 10, mean and std color delta 12, flat variance 25. They are the comparison demo's starting values. Color differences are reported as measured; no overall color shift is subtracted.
+- **Global distance.** On Verify it is context only. The user chose the reference, so every region is inspected even above 12 bits. A comparison with an unrelated photo therefore also produces a map.
 
 Limits:
 

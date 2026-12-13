@@ -11,6 +11,11 @@ export { createProfile, validateProfile } from "./profile.ts";
 export { dHash64 } from "./dhash.ts";
 export { fingerprintImage, fingerprintNormalizedImage } from "./fingerprint.ts";
 export type { FingerprintNormalizedImageInput } from "./fingerprint.ts";
-export { compareFingerprints, compareVisualOnly } from "./compare.ts";
-export type { VisualComparisonInput } from "./compare.ts";
+export { compareFingerprints, compareVisualOnly, inspectRegions } from "./compare.ts";
+export type {
+  RegionalInspection,
+  RegionMeasurement,
+  ThresholdCrossings,
+  VisualComparisonInput,
+} from "./compare.ts";
 export { validateFingerprintSet, validatePolicy } from "./validate.ts";

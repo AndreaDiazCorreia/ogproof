@@ -63,12 +63,18 @@
       #result[data-tone="same"] #headline { color: var(--ok); }
       #frame { position: relative; margin: 1rem auto 0; line-height: 0; }
       #frame canvas { display: block; width: 100%; height: auto; background: #fff; }
-      .box { position: absolute; pointer-events: none; }
-      .box.difference { border: 2px solid #e00a1a; background: rgb(224 10 26 / 0.22); box-shadow: inset 0 0 0 1px #fff; }
-      .box.inconclusive { border: 1px dashed #555; background: rgb(128 128 128 / 0.35); }
-      #legend span { display: inline-block; width: 0.8rem; height: 0.8rem; margin: 0 0.35rem 0 0.75rem; vertical-align: -0.05rem; }
-      #legend span:first-child { margin-left: 0; background: #e00a1a; }
-      #legend span + span { background: #999; }
+      .modes { display: flex; gap: 0.25rem; width: fit-content; margin: 1rem 0 0.5rem; padding: 0.25rem; border: 1px solid var(--line); border-radius: 999px; }
+      .modes button { border: 0; background: none; color: var(--muted); border-radius: 999px; padding: 0.35rem 1rem; }
+      .modes button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+      #ramp { height: 0.75rem; border: 1px solid var(--line); border-radius: 0.25rem; }
+      .ticks { display: flex; justify-content: space-between; gap: 0.5rem; margin: 0; }
+      .region { position: absolute; margin: 0; padding: 0; border: 0; background-color: transparent; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28); }
+      .region.unavailable { background-color: rgb(128 128 128 / 0.6); }
+      .region.no-structure { background-image: repeating-linear-gradient(45deg, rgb(20 20 20 / 0.6) 0 1px, rgb(255 255 255 / 0.6) 1px 2px, transparent 2px 7px); }
+      .region[aria-pressed="true"] { z-index: 1; box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px #fff; }
+      .region:focus-visible { z-index: 2; outline: 3px solid var(--accent); outline-offset: 1px; }
+      #inspector { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+      #region-summary { font-weight: 600; }
       footer { margin-top: 1.5rem; font-size: 0.875rem; color: var(--muted); }
       [hidden] { display: none !important; }
     </style>
@@ -174,12 +180,31 @@
                 <p id="headline"></p>
                 <p id="explanation"></p>
               </div>
+              <p id="global-note"></p>
               <p id="counts" class="hint"></p>
-              <p id="legend" class="hint"><span></span>Difference<span></span>Inconclusive</p>
-            </div>
-            <div id="frame" hidden>
-              <canvas id="query-canvas" width="0" height="0" role="img" aria-label="Copy being checked, with differing regions outlined"></canvas>
-              <div id="boxes"></div>
+              <div class="modes" role="group" aria-label="Heatmap view">
+                <button id="view-combined" type="button" aria-pressed="true">Combined</button>
+                <button id="view-structure" type="button" aria-pressed="false">Structure</button>
+                <button id="view-color" type="button" aria-pressed="false">Color</button>
+              </div>
+              <p id="mode-note" class="hint"></p>
+              <div id="ramp" aria-hidden="true"></div>
+              <p class="ticks hint"><span>0 (clear)</span><span>25% of full scale</span><span>full scale</span></p>
+              <p class="hint">
+                Square-root shading on a fixed scale, the same for every photo. It
+                shows the size of a measurement, not whether it is above a
+                threshold, and it is not a probability. Regions are grid squares,
+                not object outlines.
+              </p>
+              <div id="frame" hidden>
+                <canvas id="query-canvas" width="0" height="0" role="img" aria-label="Copy being checked"></canvas>
+                <div id="regions" role="group" aria-label="Photo regions"></div>
+              </div>
+              <div id="inspector" aria-live="polite">
+                <h2 id="region-title"></h2>
+                <p id="region-summary"></p>
+                <dl id="region-values"></dl>
+              </div>
             </div>
           </div>
         </section>

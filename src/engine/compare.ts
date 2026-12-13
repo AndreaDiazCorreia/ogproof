@@ -1,4 +1,5 @@
 import type {
+  CompareFingerprintsInput,
   ComparisonPolicy,
   ComparisonResult,
   ErrorCode,
@@ -21,6 +22,31 @@ export interface VisualComparisonInput {
   readonly policy: ComparisonPolicy;
 }
 
+/** Which measurements are above their policy threshold. */
+export interface ThresholdCrossings {
+  /** Always false without reliable structure: the hash distance is then not used. */
+  readonly structure: boolean;
+  readonly meanColor: boolean;
+  readonly stdColor: boolean;
+}
+
+export interface RegionMeasurement extends RegionResult {
+  /** Both luminance variances are above the flat threshold, whatever the color says. */
+  readonly structureReliable: boolean;
+  readonly exceeds: ThresholdCrossings;
+}
+
+export interface RegionalInspection {
+  /** Context only: it never decides whether regions are measured. */
+  readonly globalDistance: number;
+  readonly exceedsGlobalThreshold: boolean;
+  /** The signed policy, equal to the local one, that judged the measurements. */
+  readonly policy: ComparisonPolicy;
+  readonly status: VisualStatus;
+  /** Exactly grid.size ** 2 row-major measurements. */
+  readonly regions: readonly RegionMeasurement[];
+}
+
 /**
  * The contract's compareFingerprints operation.
  *
@@ -31,6 +57,39 @@ export interface VisualComparisonInput {
  * preconditions are.
  */
 export const compareFingerprints: OgproofOperations["compareFingerprints"] = (input) => {
+  const trusted = fromVerifiedReference(input);
+  return trusted.ok ? compareVisualOnly(trusted.value) : trusted;
+};
+
+/**
+ * Regional inspection of a verified reference that the user chose explicitly.
+ * compareFingerprints answers whether a search candidate is eligible; this
+ * measures every region at any global distance and only reports how that
+ * distance relates to the policy's cutoff. The preconditions are the same, and
+ * no cryptography is rechecked here either.
+ */
+export function inspectRegions(input: CompareFingerprintsInput): Result<RegionalInspection> {
+  const trusted = fromVerifiedReference(input);
+  if (!trusted.ok) return trusted;
+  const checked = validateComparison(trusted.value);
+  if (!checked.ok) return checked;
+
+  const { globalDistance, policy } = checked.value;
+  const regions = measureRegions(checked.value);
+  return {
+    ok: true,
+    value: {
+      globalDistance,
+      exceedsGlobalThreshold: globalDistance > policy.globalMaxHamming,
+      policy,
+      status: aggregate(regions),
+      regions,
+    },
+  };
+}
+
+/** The preconditions shared by both operations on a verified reference. */
+function fromVerifiedReference(input: CompareFingerprintsInput): Result<VisualComparisonInput> {
   const reference = input?.reference;
   const payload = reference?.manifest?.payload;
   if (reference?.integrity !== "valid" || !payload) {
@@ -45,16 +104,19 @@ export const compareFingerprints: OgproofOperations["compareFingerprints"] = (in
     return failure("unsupported_policy", "The signed policy differs from the local policy.");
   }
 
-  return compareVisualOnly({
-    query: input.query,
-    reference: {
-      profile: payload.profile,
-      globalHash: payload.globalHash,
-      tiles: reference.manifest.tiles,
+  return {
+    ok: true,
+    value: {
+      query: input.query,
+      reference: {
+        profile: payload.profile,
+        globalHash: payload.globalHash,
+        tiles: reference.manifest.tiles,
+      },
+      policy: local.value,
     },
-    policy: local.value,
-  });
-};
+  };
+}
 
 /**
  * Visual comparison of two fingerprint sets under an explicit policy. It does not
@@ -62,6 +124,33 @@ export const compareFingerprints: OgproofOperations["compareFingerprints"] = (in
  * the visual global threshold.
  */
 export function compareVisualOnly(input: VisualComparisonInput): Result<ComparisonResult> {
+  const checked = validateComparison(input);
+  if (!checked.ok) return checked;
+
+  const { globalDistance, policy } = checked.value;
+  if (globalDistance > policy.globalMaxHamming) {
+    return { ok: true, value: { eligibility: "outside_threshold", globalDistance, visual: null } };
+  }
+
+  // The contract's RegionResult carries none of the inspection-only fields.
+  const regions = measureRegions(checked.value).map(
+    ({ structureReliable: _reliable, exceeds: _exceeds, ...region }): RegionResult => region,
+  );
+  return {
+    ok: true,
+    value: {
+      eligibility: "within_threshold",
+      globalDistance,
+      visual: { status: aggregate(regions), regions },
+    },
+  };
+}
+
+interface CheckedComparison extends VisualComparisonInput {
+  readonly globalDistance: number;
+}
+
+function validateComparison(input: VisualComparisonInput): Result<CheckedComparison> {
   const query = validateFingerprintSet(input?.query);
   if (!query.ok) return query;
   const reference = validateFingerprintSet(input.reference);
@@ -70,29 +159,34 @@ export function compareVisualOnly(input: VisualComparisonInput): Result<Comparis
   if (!policy.ok) return policy;
 
   // Every other profile field is fixed by validation.
-  const grid = query.value.profile.grid.size;
-  if (reference.value.profile.grid.size !== grid) {
+  if (reference.value.profile.grid.size !== query.value.profile.grid.size) {
     return failure("unsupported_profile", "Query and reference use different grid sizes.");
   }
 
-  const globalDistance = hammingDistance(query.value.globalHash, reference.value.globalHash);
-  if (globalDistance > policy.value.globalMaxHamming) {
-    return { ok: true, value: { eligibility: "outside_threshold", globalDistance, visual: null } };
-  }
+  return {
+    ok: true,
+    value: {
+      query: query.value,
+      reference: reference.value,
+      policy: policy.value,
+      globalDistance: hammingDistance(query.value.globalHash, reference.value.globalHash),
+    },
+  };
+}
 
-  const regions = query.value.tiles.map((tile, index) =>
-    compareRegion(tile, reference.value.tiles[index]!, grid, policy.value),
+function measureRegions({ query, reference, policy }: VisualComparisonInput): RegionMeasurement[] {
+  return query.tiles.map((tile, index) =>
+    compareRegion(tile, reference.tiles[index]!, query.profile.grid.size, policy),
   );
+}
+
+function aggregate(regions: readonly RegionResult[]): VisualStatus {
   const has = (status: RegionStatus) => regions.some((region) => region.status === status);
-  const status: VisualStatus = has("difference_detected")
+  return has("difference_detected")
     ? "differences_detected"
     : has("inconclusive")
       ? "inconclusive"
       : "no_differences_detected";
-  return {
-    ok: true,
-    value: { eligibility: "within_threshold", globalDistance, visual: { status, regions } },
-  };
 }
 
 function compareRegion(
@@ -100,28 +194,24 @@ function compareRegion(
   reference: TileDescriptor,
   grid: number,
   policy: ComparisonPolicy,
-): RegionResult {
+): RegionMeasurement {
   const structureDistance = hammingDistance(query.structureHash, reference.structureHash);
   const meanColorDistance = maxChannelDistance(query.meanRgb, reference.meanRgb);
   const stdColorDistance = maxChannelDistance(query.stdRgb, reference.stdRgb);
-  const textured =
+  const structureReliable =
     query.lumaVariance > policy.flatVarianceThreshold &&
     reference.lumaVariance > policy.flatVarianceThreshold;
-
-  let status: RegionStatus;
-  if (
-    meanColorDistance > policy.meanColorMaxDelta ||
-    stdColorDistance > policy.stdColorMaxDelta
-  ) {
-    status = "difference_detected";
-  } else if (!textured) {
-    status = "inconclusive";
-  } else {
-    status =
-      structureDistance > policy.structureMaxHamming
-        ? "difference_detected"
-        : "no_difference_detected";
-  }
+  const exceeds: ThresholdCrossings = {
+    structure: structureReliable && structureDistance > policy.structureMaxHamming,
+    meanColor: meanColorDistance > policy.meanColorMaxDelta,
+    stdColor: stdColorDistance > policy.stdColorMaxDelta,
+  };
+  const status: RegionStatus =
+    exceeds.meanColor || exceeds.stdColor || exceeds.structure
+      ? "difference_detected"
+      : structureReliable
+        ? "no_difference_detected"
+        : "inconclusive";
 
   const { index } = query;
   return {
@@ -136,6 +226,8 @@ function compareRegion(
     meanColorDistance,
     stdColorDistance,
     status,
+    structureReliable,
+    exceeds,
   };
 }
 

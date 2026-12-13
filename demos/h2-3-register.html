@@ -64,12 +64,18 @@
       #result[data-tone="same"] #headline { color: var(--ok); }
       #frame { position: relative; margin: 1rem auto 0; line-height: 0; }
       #frame canvas { display: block; width: 100%; height: auto; background: #fff; }
-      .box { position: absolute; pointer-events: none; }
-      .box.difference { border: 2px solid #e00a1a; background: rgb(224 10 26 / 0.22); box-shadow: inset 0 0 0 1px #fff; }
-      .box.inconclusive { border: 1px dashed #555; background: rgb(128 128 128 / 0.35); }
-      #legend span { display: inline-block; width: 0.8rem; height: 0.8rem; margin: 0 0.35rem 0 0.75rem; vertical-align: -0.05rem; }
-      #legend span:first-child { margin-left: 0; background: #e00a1a; }
-      #legend span + span { background: #999; }
+      .modes { display: flex; gap: 0.25rem; width: fit-content; margin: 1rem 0 0.5rem; padding: 0.25rem; border: 1px solid var(--line); border-radius: 999px; }
+      .modes button { border: 0; background: none; color: var(--muted); border-radius: 999px; padding: 0.35rem 1rem; }
+      .modes button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+      #ramp { height: 0.75rem; border: 1px solid var(--line); border-radius: 0.25rem; }
+      .ticks { display: flex; justify-content: space-between; gap: 0.5rem; margin: 0; }
+      .region { position: absolute; margin: 0; padding: 0; border: 0; background-color: transparent; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28); }
+      .region.unavailable { background-color: rgb(128 128 128 / 0.6); }
+      .region.no-structure { background-image: repeating-linear-gradient(45deg, rgb(20 20 20 / 0.6) 0 1px, rgb(255 255 255 / 0.6) 1px 2px, transparent 2px 7px); }
+      .region[aria-pressed="true"] { z-index: 1; box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px #fff; }
+      .region:focus-visible { z-index: 2; outline: 3px solid var(--accent); outline-offset: 1px; }
+      #inspector { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+      #region-summary { font-weight: 600; }
       footer { margin-top: 1.5rem; font-size: 0.875rem; color: var(--muted); }
       [hidden] { display: none !important; }
     </style>
@@ -175,12 +181,31 @@
                 <p id="headline"></p>
                 <p id="explanation"></p>
               </div>
+              <p id="global-note"></p>
               <p id="counts" class="hint"></p>
-              <p id="legend" class="hint"><span></span>Difference<span></span>Inconclusive</p>
-            </div>
-            <div id="frame" hidden>
-              <canvas id="query-canvas" width="0" height="0" role="img" aria-label="Copy being checked, with differing regions outlined"></canvas>
-              <div id="boxes"></div>
+              <div class="modes" role="group" aria-label="Heatmap view">
+                <button id="view-combined" type="button" aria-pressed="true">Combined</button>
+                <button id="view-structure" type="button" aria-pressed="false">Structure</button>
+                <button id="view-color" type="button" aria-pressed="false">Color</button>
+              </div>
+              <p id="mode-note" class="hint"></p>
+              <div id="ramp" aria-hidden="true"></div>
+              <p class="ticks hint"><span>0 (clear)</span><span>25% of full scale</span><span>full scale</span></p>
+              <p class="hint">
+                Square-root shading on a fixed scale, the same for every photo. It
+                shows the size of a measurement, not whether it is above a
+                threshold, and it is not a probability. Regions are grid squares,
+                not object outlines.
+              </p>
+              <div id="frame" hidden>
+                <canvas id="query-canvas" width="0" height="0" role="img" aria-label="Copy being checked"></canvas>
+                <div id="regions" role="group" aria-label="Photo regions"></div>
+              </div>
+              <div id="inspector" aria-live="polite">
+                <h2 id="region-title"></h2>
+                <p id="region-summary"></p>
+                <dl id="region-values"></dl>
+              </div>
             </div>
           </div>
         </section>
@@ -608,15 +633,32 @@
 	}
 	// src/engine/compare.ts
 	/**
-	* The contract's compareFingerprints operation.
-	*
-	* This function performs no cryptographic verification. By TypeScript convention
-	* the caller passes only a VerifiedReference returned by registry verification;
-	* the signature, Merkle root, registration id and timestamp are not rechecked
-	* here. Only the shapes used for comparison and the profile and policy equality
-	* preconditions are.
+	* Regional inspection of a verified reference that the user chose explicitly.
+	* compareFingerprints answers whether a search candidate is eligible; this
+	* measures every region at any global distance and only reports how that
+	* distance relates to the policy's cutoff. The preconditions are the same, and
+	* no cryptography is rechecked here either.
 	*/
-	var compareFingerprints = (input) => {
+	function inspectRegions(input) {
+		const trusted = fromVerifiedReference(input);
+		if (!trusted.ok) return trusted;
+		const checked = validateComparison(trusted.value);
+		if (!checked.ok) return checked;
+		const { globalDistance, policy } = checked.value;
+		const regions = measureRegions(checked.value);
+		return {
+			ok: true,
+			value: {
+				globalDistance,
+				exceedsGlobalThreshold: globalDistance > policy.globalMaxHamming,
+				policy,
+				status: aggregate(regions),
+				regions
+			}
+		};
+	}
+	/** The preconditions shared by both operations on a verified reference. */
+	function fromVerifiedReference(input) {
 		const reference = input?.reference;
 		const payload = reference?.manifest?.payload;
 		if (reference?.integrity !== "valid" || !payload) return failure$2("invalid_manifest", "A verified reference is required.");
@@ -625,62 +667,55 @@
 		const local = validatePolicy(input.policy);
 		if (!local.ok) return local;
 		if (!samePolicy(signed.value, local.value)) return failure$2("unsupported_policy", "The signed policy differs from the local policy.");
-		return compareVisualOnly({
-			query: input.query,
-			reference: {
-				profile: payload.profile,
-				globalHash: payload.globalHash,
-				tiles: reference.manifest.tiles
-			},
-			policy: local.value
-		});
-	};
-	/**
-	* Visual comparison of two fingerprint sets under an explicit policy. It does not
-	* establish provenance, signature validity, timestamps or any eligibility beyond
-	* the visual global threshold.
-	*/
-	function compareVisualOnly(input) {
+		return {
+			ok: true,
+			value: {
+				query: input.query,
+				reference: {
+					profile: payload.profile,
+					globalHash: payload.globalHash,
+					tiles: reference.manifest.tiles
+				},
+				policy: local.value
+			}
+		};
+	}
+	function validateComparison(input) {
 		const query = validateFingerprintSet(input?.query);
 		if (!query.ok) return query;
 		const reference = validateFingerprintSet(input.reference);
 		if (!reference.ok) return reference;
 		const policy = validatePolicy(input.policy);
 		if (!policy.ok) return policy;
-		const grid = query.value.profile.grid.size;
-		if (reference.value.profile.grid.size !== grid) return failure$2("unsupported_profile", "Query and reference use different grid sizes.");
-		const globalDistance = hammingDistance(query.value.globalHash, reference.value.globalHash);
-		if (globalDistance > policy.value.globalMaxHamming) return {
-			ok: true,
-			value: {
-				eligibility: "outside_threshold",
-				globalDistance,
-				visual: null
-			}
-		};
-		const regions = query.value.tiles.map((tile, index) => compareRegion(tile, reference.value.tiles[index], grid, policy.value));
-		const has = (status) => regions.some((region) => region.status === status);
+		if (reference.value.profile.grid.size !== query.value.profile.grid.size) return failure$2("unsupported_profile", "Query and reference use different grid sizes.");
 		return {
 			ok: true,
 			value: {
-				eligibility: "within_threshold",
-				globalDistance,
-				visual: {
-					status: has("difference_detected") ? "differences_detected" : has("inconclusive") ? "inconclusive" : "no_differences_detected",
-					regions
-				}
+				query: query.value,
+				reference: reference.value,
+				policy: policy.value,
+				globalDistance: hammingDistance(query.value.globalHash, reference.value.globalHash)
 			}
 		};
+	}
+	function measureRegions({ query, reference, policy }) {
+		return query.tiles.map((tile, index) => compareRegion(tile, reference.tiles[index], query.profile.grid.size, policy));
+	}
+	function aggregate(regions) {
+		const has = (status) => regions.some((region) => region.status === status);
+		return has("difference_detected") ? "differences_detected" : has("inconclusive") ? "inconclusive" : "no_differences_detected";
 	}
 	function compareRegion(query, reference, grid, policy) {
 		const structureDistance = hammingDistance(query.structureHash, reference.structureHash);
 		const meanColorDistance = maxChannelDistance(query.meanRgb, reference.meanRgb);
 		const stdColorDistance = maxChannelDistance(query.stdRgb, reference.stdRgb);
-		const textured = query.lumaVariance > policy.flatVarianceThreshold && reference.lumaVariance > policy.flatVarianceThreshold;
-		let status;
-		if (meanColorDistance > policy.meanColorMaxDelta || stdColorDistance > policy.stdColorMaxDelta) status = "difference_detected";
-		else if (!textured) status = "inconclusive";
-		else status = structureDistance > policy.structureMaxHamming ? "difference_detected" : "no_difference_detected";
+		const structureReliable = query.lumaVariance > policy.flatVarianceThreshold && reference.lumaVariance > policy.flatVarianceThreshold;
+		const exceeds = {
+			structure: structureReliable && structureDistance > policy.structureMaxHamming,
+			meanColor: meanColorDistance > policy.meanColorMaxDelta,
+			stdColor: stdColorDistance > policy.stdColorMaxDelta
+		};
+		const status = exceeds.meanColor || exceeds.stdColor || exceeds.structure ? "difference_detected" : structureReliable ? "no_difference_detected" : "inconclusive";
 		const { index } = query;
 		return {
 			index,
@@ -693,7 +728,9 @@
 			structureDistance,
 			meanColorDistance,
 			stdColorDistance,
-			status
+			status,
+			structureReliable,
+			exceeds
 		};
 	}
 	function hammingDistance(a, b) {
@@ -7210,6 +7247,110 @@
 			current: () => registration
 		};
 	}
+	// src/web/region-view.ts
+	var VIEW_MODES = [
+		"combined",
+		"structure",
+		"color"
+	];
+	/** Fixed full-scale values, the same for every photo: hash bits and RGB byte units. */
+	var FULL_SCALE = {
+		structure: 64,
+		color: 255
+	};
+	/** Fractions of each full scale. Structure is null when it is unreliable. */
+	function signals(region) {
+		return {
+			structure: region.structureReliable ? region.structureDistance / FULL_SCALE.structure : null,
+			color: Math.max(region.meanColorDistance, region.stdColorDistance) / FULL_SCALE.color
+		};
+	}
+	function overlayFor(region, mode) {
+		const { structure, color } = signals(region);
+		const fraction = mode === "structure" ? structure : mode === "color" ? color : Math.max(color, structure ?? 0);
+		return {
+			strength: fraction === null ? null : Math.sqrt(fraction),
+			structureMissing: mode !== "color" && structure === null
+		};
+	}
+	/** Yellow and faint for small values, red and dense for large ones; clear at zero. */
+	function heatColor(strength) {
+		return `hsl(${Math.round(60 * (1 - strength))} 100% 45% / ${(.75 * strength).toFixed(3)})`;
+	}
+	/** Which kind of measurement is above its threshold, never how large it looks. */
+	function summarizeRegion({ exceeds, structureReliable }) {
+		const color = exceeds.meanColor || exceeds.stdColor;
+		if (!structureReliable) return color ? "Color above threshold; structure unavailable" : "Color below thresholds; structure unavailable";
+		if (color) return exceeds.structure ? "Both color and structure above thresholds" : "Mostly color";
+		return exceeds.structure ? "Mostly structure" : "Below thresholds";
+	}
+	function describeRegion(region, { policy }) {
+		const { structureDistance, meanColorDistance, stdColorDistance, exceeds } = region;
+		const against = (limit, above) => `${above ? "above" : "not above"} the threshold of ${limit}`;
+		const { structure, color } = signals(region);
+		return [
+			["Structure distance", region.structureReliable ? `${structureDistance} of 64 bits, ${against(policy.structureMaxHamming, exceeds.structure)}` : `Unavailable: too little texture. The raw hash distance, ${structureDistance} of 64 bits, is not used.`],
+			["Largest mean RGB channel delta", `${meanColorDistance} of 255, ${against(policy.meanColorMaxDelta, exceeds.meanColor)}`],
+			["Largest standard deviation RGB delta", `${stdColorDistance} of 255, ${against(policy.stdColorMaxDelta, exceeds.stdColor)}`],
+			["Structural reliability", region.structureReliable ? `Reliable: both luminance variances are above ${policy.flatVarianceThreshold}` : `Unreliable: a luminance variance is not above ${policy.flatVarianceThreshold}`],
+			["Size on the fixed display scales (not a threshold test)", `Color ${percent(color)}, structure ${structure === null ? "unavailable" : percent(structure)}`]
+		];
+	}
+	var percent = (fraction) => `${(100 * fraction).toFixed(1)}%`;
+	function regionCounts({ regions }) {
+		const count = (matches) => regions.filter(matches).length;
+		return {
+			total: regions.length,
+			different: count((region) => region.status === "difference_detected"),
+			inconclusive: count((region) => region.status === "inconclusive"),
+			color: count((region) => region.exceeds.meanColor || region.exceeds.stdColor),
+			structure: count((region) => region.exceeds.structure),
+			structureUnavailable: count((region) => !region.structureReliable)
+		};
+	}
+	/** Arrow, Home and End movement over a square row-major grid. Null for other keys. */
+	function moveInGrid(index, key, size) {
+		const column = index % size;
+		const row = Math.floor(index / size);
+		switch (key) {
+			case "ArrowLeft": return column > 0 ? index - 1 : index;
+			case "ArrowRight": return column < size - 1 ? index + 1 : index;
+			case "ArrowUp": return row > 0 ? index - size : index;
+			case "ArrowDown": return row < size - 1 ? index + size : index;
+			case "Home": return index - column;
+			case "End": return index - column + size - 1;
+			default: return null;
+		}
+	}
+	/** The view mode is a preference and survives a new copy; the selection does not. */
+	function createRegionView(show) {
+		let state = {
+			inspection: null,
+			mode: "combined",
+			selected: null
+		};
+		const update = (change) => {
+			state = {
+				...state,
+				...change
+			};
+			show(state);
+		};
+		return {
+			load: (inspection) => update({
+				inspection,
+				selected: null
+			}),
+			clear: () => update({
+				inspection: null,
+				selected: null
+			}),
+			setMode: (mode) => update({ mode }),
+			select(index) {
+				if (state.inspection?.regions[index]) update({ selected: index });
+			}
+		};
+	}
 	// src/web/verify-flow.ts
 	function createVerifyFlow({ readPhoto, showBundle, showQuery }) {
 		let latestBundle = 0;
@@ -7254,18 +7395,18 @@
 					status: "error",
 					message: photo.error.message
 				});
-				const compared = compareFingerprints({
+				const inspected = inspectRegions({
 					query: photo.value.fingerprints,
 					reference: verified,
 					policy: APP_POLICY
 				});
-				if (!compared.ok) return showQuery({
+				if (!inspected.ok) return showQuery({
 					status: "error",
-					message: compared.error.message
+					message: inspected.error.message
 				});
 				showQuery({
 					status: "compared",
-					result: compared.value,
+					result: inspected.value,
 					image: photo.value.image
 				});
 			} catch (error) {
@@ -7294,6 +7435,11 @@
 	var bundlePicker = element("verify-bundle", HTMLInputElement);
 	var queryPicker = element("verify-photo", HTMLInputElement);
 	var canvas = element("query-canvas", HTMLCanvasElement);
+	var regionLayer = element("regions", HTMLDivElement);
+	var regionView = createRegionView(showRegions);
+	/** One button per region of the inspection on screen, in row-major order. */
+	var cells = [];
+	var shownInspection = null;
 	var loadKey = createKeyLoader(browserStorage());
 	var register = createRegisterFlow({
 		fingerprint: async (bytes) => {
@@ -7339,6 +7485,7 @@
 	onPick(bundlePicker, verify.selectBundle);
 	onPick(queryPicker, verify.selectPhoto);
 	byId("download").addEventListener("click", download);
+	for (const mode of VIEW_MODES) byId(`view-${mode}`).addEventListener("click", () => regionView.setMode(mode));
 	showKey();
 	function onPick(input, handle) {
 		input.addEventListener("change", () => {
@@ -7428,7 +7575,7 @@
 		byId("frame").hidden = true;
 		canvas.width = 0;
 		canvas.height = 0;
-		byId("boxes").replaceChildren();
+		regionView.clear();
 		byId("result").hidden = true;
 	}
 	/** Draws the upright copy, scaled down when large. Boxes are relative, so they still fit. */
@@ -7453,44 +7600,109 @@
 		if (!found) throw new Error("This browser could not create a canvas of the image size.");
 		return found;
 	}
-	function render({ visual, globalDistance }) {
-		const regions = visual?.regions ?? [];
-		const count = (status) => regions.filter((region) => region.status === status).length;
-		const different = count("difference_detected");
-		const flat = count("inconclusive");
-		let tone = "neutral";
-		let headline = "No match found";
-		let explanation = "The copy is too far from this reference to compare regions, so no boxes are drawn. This does not show whether the photo was registered elsewhere.";
-		if (visual?.status === "differences_detected") {
-			tone = "different";
-			headline = "Differences detected relative to the reference";
-			explanation = "Red boxes mark regions whose color or structure exceeds a threshold. Recompression or color processing can also cause this.";
-		} else if (visual?.status === "inconclusive") {
-			headline = "Inconclusive";
-			explanation = "No region exceeded a threshold, but the gray regions are too flat to compare structure, so a change there cannot be ruled out.";
-		} else if (visual) {
-			tone = "same";
-			headline = "No differences detected";
-			explanation = "No region exceeded the thresholds. This does not show that the files are identical: fine details can be missed.";
+	var HEADLINES = {
+		differences_detected: {
+			tone: "different",
+			headline: "Differences detected relative to the reference",
+			explanation: "At least one region is above a color or structure threshold. Recompression or color processing can also cause this."
+		},
+		inconclusive: {
+			tone: "neutral",
+			headline: "Inconclusive",
+			explanation: "No region is above a threshold, but some are too flat to compare structure, so a structural change there cannot be ruled out."
+		},
+		no_differences_detected: {
+			tone: "same",
+			headline: "No differences detected",
+			explanation: "No region is above the thresholds. This does not show that the files are identical: fine details can be missed."
 		}
+	};
+	var MODE_NOTES = {
+		combined: "Shade: the larger of the structure and color values, each on its own fixed scale. Hatched regions have no usable structure, so their shade is color only.",
+		structure: "Shade: structure hash distance out of 64 bits. Gray hatched regions have too little texture: structure is unavailable there, which does not mean unchanged.",
+		color: "Shade: the larger of the mean and standard deviation RGB channel deltas, out of 255. Flat regions are measured like any other."
+	};
+	byId("ramp").style.background = `linear-gradient(to right, ${[
+		0,
+		.25,
+		.5,
+		.75,
+		1
+	].map((strength) => heatColor(strength)).join(", ")})`;
+	function render(inspection) {
+		const { status, globalDistance, exceedsGlobalThreshold, policy } = inspection;
+		const { tone, headline, explanation } = HEADLINES[status];
+		const counts = regionCounts(inspection);
 		byId("headline").textContent = headline;
 		byId("explanation").textContent = explanation;
-		byId("counts").textContent = visual ? `${different} of ${regions.length} regions differ, ${flat} inconclusive. Global distance ${globalDistance} of 64 bits.` : `Global distance ${globalDistance} of 64 bits. Regions were not compared.`;
-		byId("boxes").replaceChildren(...regions.filter((region) => region.status !== "no_difference_detected").map(box));
-		byId("legend").hidden = different + flat === 0;
+		byId("global-note").textContent = exceedsGlobalThreshold ? `Global distance ${globalDistance} of 64 bits, above the search cutoff of ${policy.globalMaxHamming}. The cutoff picks candidate references in a search; you chose this reference, so every region is still compared. A high value can come from large edits, different framing or a different photo.` : `Global distance ${globalDistance} of 64 bits, within the search cutoff of ${policy.globalMaxHamming}. It is context only.`;
+		byId("counts").textContent = `${counts.different} of ${counts.total} regions are above at least one threshold and ${counts.inconclusive} are inconclusive. Color above threshold: ${counts.color}. Structure above threshold: ${counts.structure}. Structure unavailable (too little texture): ${counts.structureUnavailable}.`;
+		regionView.load(inspection);
 		byId("result").dataset["tone"] = tone;
 		byId("result").hidden = false;
 	}
-	function box({ box: { x, y, width, height }, status }) {
-		const div = document.createElement("div");
-		div.className = `box ${status === "difference_detected" ? "difference" : "inconclusive"}`;
-		Object.assign(div.style, {
+	function showRegions({ inspection, mode, selected }) {
+		for (const each of VIEW_MODES) byId(`view-${each}`).setAttribute("aria-pressed", String(each === mode));
+		byId("mode-note").textContent = MODE_NOTES[mode];
+		if (inspection !== shownInspection) {
+			shownInspection = inspection;
+			cells = inspection ? inspection.regions.map(createCell) : [];
+			regionLayer.replaceChildren(...cells);
+		}
+		cells.forEach((cell, index) => {
+			const region = inspection.regions[index];
+			const { strength, structureMissing } = overlayFor(region, mode);
+			cell.style.backgroundColor = strength === null ? "" : heatColor(strength);
+			cell.classList.toggle("unavailable", strength === null);
+			cell.classList.toggle("no-structure", structureMissing);
+			cell.setAttribute("aria-pressed", String(index === selected));
+			cell.setAttribute("aria-label", `${regionName(region)}: ${summarizeRegion(region)}`);
+		});
+		showDetails(inspection, selected);
+	}
+	function showDetails(inspection, selected) {
+		const region = selected === null ? void 0 : inspection?.regions[selected];
+		byId("region-title").textContent = region ? regionName(region) : "No region selected";
+		byId("region-summary").textContent = region ? summarizeRegion(region) : "Click a region of the photo, or focus one, move with the arrow keys and press Enter.";
+		byId("region-values").replaceChildren(...(inspection && region ? describeRegion(region, inspection) : []).flatMap(([label, value]) => {
+			const term = document.createElement("dt");
+			term.textContent = label;
+			const detail = document.createElement("dd");
+			detail.textContent = value;
+			return [term, detail];
+		}));
+	}
+	function createCell({ index, box: { x, y, width, height } }) {
+		const cell = document.createElement("button");
+		cell.type = "button";
+		cell.className = "region";
+		cell.tabIndex = index === 0 ? 0 : -1;
+		Object.assign(cell.style, {
 			left: `${x * 100}%`,
 			top: `${y * 100}%`,
 			width: `${width * 100}%`,
 			height: `${height * 100}%`
 		});
-		return div;
+		cell.addEventListener("click", () => {
+			setTabStop(cell);
+			regionView.select(index);
+		});
+		cell.addEventListener("keydown", (event) => {
+			const next = moveInGrid(index, event.key, Math.round(1 / width));
+			if (next === null) return;
+			event.preventDefault();
+			const target = cells[next];
+			setTabStop(target);
+			target.focus();
+		});
+		return cell;
+	}
+	function setTabStop(target) {
+		for (const cell of cells) cell.tabIndex = cell === target ? 0 : -1;
+	}
+	function regionName({ index, box: { width } }) {
+		const size = Math.round(1 / width);
+		return `Region row ${Math.floor(index / size) + 1}, column ${index % size + 1}`;
 	}
 	function setStatus(id, state, message) {
 		const status = byId(id);

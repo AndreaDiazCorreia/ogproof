@@ -569,16 +569,10 @@
 	* the visual global threshold.
 	*/
 	function compareVisualOnly(input) {
-		const query = validateFingerprintSet(input?.query);
-		if (!query.ok) return query;
-		const reference = validateFingerprintSet(input.reference);
-		if (!reference.ok) return reference;
-		const policy = validatePolicy(input.policy);
-		if (!policy.ok) return policy;
-		const grid = query.value.profile.grid.size;
-		if (reference.value.profile.grid.size !== grid) return failure$1("unsupported_profile", "Query and reference use different grid sizes.");
-		const globalDistance = hammingDistance(query.value.globalHash, reference.value.globalHash);
-		if (globalDistance > policy.value.globalMaxHamming) return {
+		const checked = validateComparison(input);
+		if (!checked.ok) return checked;
+		const { globalDistance, policy } = checked.value;
+		if (globalDistance > policy.globalMaxHamming) return {
 			ok: true,
 			value: {
 				eligibility: "outside_threshold",
@@ -586,29 +580,55 @@
 				visual: null
 			}
 		};
-		const regions = query.value.tiles.map((tile, index) => compareRegion(tile, reference.value.tiles[index], grid, policy.value));
-		const has = (status) => regions.some((region) => region.status === status);
+		const regions = measureRegions(checked.value).map(({ structureReliable: _reliable, exceeds: _exceeds, ...region }) => region);
 		return {
 			ok: true,
 			value: {
 				eligibility: "within_threshold",
 				globalDistance,
 				visual: {
-					status: has("difference_detected") ? "differences_detected" : has("inconclusive") ? "inconclusive" : "no_differences_detected",
+					status: aggregate(regions),
 					regions
 				}
 			}
 		};
 	}
+	function validateComparison(input) {
+		const query = validateFingerprintSet(input?.query);
+		if (!query.ok) return query;
+		const reference = validateFingerprintSet(input.reference);
+		if (!reference.ok) return reference;
+		const policy = validatePolicy(input.policy);
+		if (!policy.ok) return policy;
+		if (reference.value.profile.grid.size !== query.value.profile.grid.size) return failure$1("unsupported_profile", "Query and reference use different grid sizes.");
+		return {
+			ok: true,
+			value: {
+				query: query.value,
+				reference: reference.value,
+				policy: policy.value,
+				globalDistance: hammingDistance(query.value.globalHash, reference.value.globalHash)
+			}
+		};
+	}
+	function measureRegions({ query, reference, policy }) {
+		return query.tiles.map((tile, index) => compareRegion(tile, reference.tiles[index], query.profile.grid.size, policy));
+	}
+	function aggregate(regions) {
+		const has = (status) => regions.some((region) => region.status === status);
+		return has("difference_detected") ? "differences_detected" : has("inconclusive") ? "inconclusive" : "no_differences_detected";
+	}
 	function compareRegion(query, reference, grid, policy) {
 		const structureDistance = hammingDistance(query.structureHash, reference.structureHash);
 		const meanColorDistance = maxChannelDistance(query.meanRgb, reference.meanRgb);
 		const stdColorDistance = maxChannelDistance(query.stdRgb, reference.stdRgb);
-		const textured = query.lumaVariance > policy.flatVarianceThreshold && reference.lumaVariance > policy.flatVarianceThreshold;
-		let status;
-		if (meanColorDistance > policy.meanColorMaxDelta || stdColorDistance > policy.stdColorMaxDelta) status = "difference_detected";
-		else if (!textured) status = "inconclusive";
-		else status = structureDistance > policy.structureMaxHamming ? "difference_detected" : "no_difference_detected";
+		const structureReliable = query.lumaVariance > policy.flatVarianceThreshold && reference.lumaVariance > policy.flatVarianceThreshold;
+		const exceeds = {
+			structure: structureReliable && structureDistance > policy.structureMaxHamming,
+			meanColor: meanColorDistance > policy.meanColorMaxDelta,
+			stdColor: stdColorDistance > policy.stdColorMaxDelta
+		};
+		const status = exceeds.meanColor || exceeds.stdColor || exceeds.structure ? "difference_detected" : structureReliable ? "no_difference_detected" : "inconclusive";
 		const { index } = query;
 		return {
 			index,
@@ -621,7 +641,9 @@
 			structureDistance,
 			meanColorDistance,
 			stdColorDistance,
-			status
+			status,
+			structureReliable,
+			exceeds
 		};
 	}
 	function hammingDistance(a, b) {

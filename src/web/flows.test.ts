@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FingerprintSet, Result } from "#contract";
 import type { DecodedImage } from "#engine";
-import { APP_PROFILE } from "./app-config.ts";
+import { createLocalSigner, createManifest } from "#registry";
+import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
+import { serializeBundle } from "./bundle.ts";
+import { createRegionView } from "./region-view.ts";
+import type { RegionViewState } from "./region-view.ts";
 import { loadDeviceKey } from "./key-store.ts";
 import type { DeviceKey } from "./key-store.ts";
 import { createRegisterFlow } from "./register-flow.ts";
@@ -161,14 +165,99 @@ test("compares a copy with a verified bundle", async () => {
   assert.equal(bundles.at(-1)?.status, "verified");
 
   await flow.selectPhoto(photo(1));
-  assert.equal(compared().visual?.status, "no_differences_detected");
+  assert.equal(compared().status, "no_differences_detected");
+  assert.equal(compared().exceedsGlobalThreshold, false);
 
   await flow.selectPhoto(photo(200));
-  const changed = compared().visual?.regions.filter((region) => region.status === "difference_detected");
-  assert.deepEqual(changed?.map((region) => region.index), [0]);
+  const changed = compared().regions.filter((region) => region.status === "difference_detected");
+  assert.deepEqual(changed.map((region) => region.index), [0]);
+});
 
+test("a copy far beyond the global cutoff is still inspected region by region", async () => {
+  const { flow, compared } = verifier();
+  await flow.selectBundle(file(await bundleText(1)));
   await flow.selectPhoto(photo(255));
-  assert.equal(compared().eligibility, "outside_threshold");
+  const result = compared();
+  assert.equal(result.globalDistance, 64);
+  assert.equal(result.exceedsGlobalThreshold, true);
+  assert.equal(result.policy.globalMaxHamming, 12);
+  assert.equal(result.regions.length, 64);
+  assert.equal(result.regions[0]!.meanColorDistance, 254);
+});
+
+test("a validly signed bundle with another policy or grid cannot be inspected", async () => {
+  const fingerprints = describePhoto(Uint8Array.of(1));
+  assert.ok(fingerprints.ok);
+  const { profile, tiles } = fingerprints.value;
+  for (const change of [
+    { policy: { ...APP_POLICY, globalMaxHamming: 64 }, fingerprints: fingerprints.value },
+    {
+      policy: APP_POLICY,
+      fingerprints: {
+        ...fingerprints.value,
+        profile: { ...profile, grid: { ...profile.grid, size: 4 as const } },
+        tiles: tiles.slice(0, 16),
+      },
+    },
+  ]) {
+    const signed = await createManifest({ ...change, signer: createLocalSigner(new Uint8Array(32).fill(7)) });
+    assert.ok(signed.ok);
+    const { flow, bundles, queries, reads } = verifier();
+    await flow.selectBundle(file(serializeBundle({ manifest: signed.value })));
+    assert.equal(bundles.at(-1)?.status, "error");
+    assert.deepEqual(queries.at(-1), { status: "locked" });
+    await flow.selectPhoto(photo(1));
+    assert.equal(reads(), 0);
+  }
+});
+
+test("a new photo, a bad photo and a new bundle each clear the region view", async () => {
+  const { flow, queries } = verifier(async (bytes) => {
+    const fingerprints = describePhoto(bytes);
+    assert.ok(fingerprints.ok);
+    return bytes[0] === 0
+      ? { ok: false, error: { code: "invalid_image", message: "Broken photo" } }
+      : { ok: true, value: { image, fingerprints: fingerprints.value } };
+  });
+  const shown: RegionViewState[] = [];
+  const view = createRegionView((state) => shown.push(state));
+  // The same wiring as main.ts: every query state clears, then a comparison loads.
+  const apply = () => {
+    for (const state of queries.splice(0)) {
+      view.clear();
+      if (state.status === "compared") view.load(state.result);
+    }
+  };
+  const inspectAndSelect = async () => {
+    await flow.selectPhoto(photo(255));
+    apply();
+    view.select(63);
+    assert.equal(shown.at(-1)?.selected, 63);
+  };
+  const assertCleared = () => {
+    assert.equal(shown.at(-1)?.inspection, null);
+    assert.equal(shown.at(-1)?.selected, null);
+  };
+  const text = await bundleText(1);
+  await flow.selectBundle(file(text));
+
+  await inspectAndSelect();
+  view.setMode("color");
+  assert.equal(shown.at(-1)?.selected, 63);
+  await flow.selectPhoto(photo(200));
+  apply();
+  assert.equal(shown.at(-1)?.selected, null);
+  assert.equal(shown.at(-1)?.mode, "color");
+
+  await inspectAndSelect();
+  await flow.selectPhoto(photo(0));
+  apply();
+  assertCleared();
+
+  await inspectAndSelect();
+  await flow.selectBundle(file(text));
+  apply();
+  assertCleared();
 });
 
 test("a tampered bundle blocks comparison, even after a valid one", async () => {

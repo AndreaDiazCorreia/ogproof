@@ -10,7 +10,7 @@ import type {
   TileDescriptor,
   VerifiedReference,
 } from "#contract";
-import { compareFingerprints, compareVisualOnly, createProfile } from "#engine";
+import { compareFingerprints, compareVisualOnly, createProfile, inspectRegions } from "#engine";
 
 const GRIDS: readonly GridSize[] = [4, 8, 16];
 const ZERO = "0000000000000000";
@@ -326,6 +326,68 @@ test("rejects a reference that is not marked verified", () => {
     });
     assert.equal(errorCode(result), "invalid_manifest");
   }
+});
+
+const inspect = (query = set(), ref = reference(), policy = POLICY) =>
+  inspectRegions({ query, reference: ref, policy });
+
+test("inspection measures every region beyond the global cutoff", () => {
+  const query = set(8, { 5: { meanRgb: [0, 0, 0] } }, "ffffffffffffffff");
+  const ref = reference(set(8));
+  const inspected = valueOf(inspect(query, ref));
+  assert.equal(inspected.globalDistance, 64);
+  assert.equal(inspected.exceedsGlobalThreshold, true);
+  assert.equal(inspected.status, "differences_detected");
+  assert.deepEqual(inspected.policy, POLICY);
+  assert.equal(inspected.regions.length, 64);
+  assert.equal(inspected.regions[5]!.meanColorDistance, 100);
+  // The search operation keeps its gate.
+  assert.deepEqual(valueOf(compareFingerprints({ query, reference: ref, policy: POLICY })), {
+    eligibility: "outside_threshold",
+    globalDistance: 64,
+    visual: null,
+  });
+});
+
+test("inspection measures regions exactly as the contract operation does", () => {
+  const query = set(4, {
+    1: { meanRgb: [0, 0, 0] },
+    2: { structureHash: "ffffffffffffffff" },
+    3: { lumaVariance: 0 },
+  });
+  const inspected = valueOf(inspect(query));
+  const visual = visualOf(valueOf(compareFingerprints({ query, reference: reference(), policy: POLICY })));
+  assert.equal(inspected.exceedsGlobalThreshold, false);
+  assert.equal(inspected.status, visual.status);
+  assert.deepEqual(
+    inspected.regions.map(({ structureReliable: _reliable, exceeds: _exceeds, ...shared }) => shared),
+    visual.regions,
+  );
+});
+
+test("inspection reports unreliable structure even when color settles the status", () => {
+  const changes = { structureHash: "ffffffffffffffff", meanRgb: [130, 100, 100], lumaVariance: 100 } as const;
+  const [flat, textured] = valueOf(
+    inspect(set(4, { 0: changes, 1: { ...changes, lumaVariance: 101 } })),
+  ).regions;
+  assert.equal(flat!.status, "difference_detected");
+  assert.equal(flat!.structureReliable, false);
+  assert.deepEqual(flat!.exceeds, { structure: false, meanColor: true, stdColor: false });
+  assert.equal(textured!.structureReliable, true);
+  assert.deepEqual(textured!.exceeds, { structure: true, meanColor: true, stdColor: false });
+});
+
+test("inspection keeps every trust precondition", () => {
+  assert.equal(
+    errorCode(inspect(set(), { ...reference(), integrity: "invalid" as "valid" })),
+    "invalid_manifest",
+  );
+  assert.equal(errorCode(inspect(set(16), reference(set(8)))), "unsupported_profile");
+  assert.equal(
+    errorCode(inspect(set(), reference(), { ...POLICY, globalMaxHamming: 64 })),
+    "unsupported_policy",
+  );
+  assert.equal(errorCode(inspect({ ...set(), globalHash: "0" })), "invalid_fingerprint");
 });
 
 test("does not mutate its inputs", () => {

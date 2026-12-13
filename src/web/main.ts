@@ -1,12 +1,22 @@
 // The ogproof web app: Register and Verify screens. Everything runs in this browser.
-import type { ComparisonResult, RegionResult } from "#contract";
 import { fingerprintImage } from "#engine";
-import type { DecodedImage } from "#engine";
+import type { DecodedImage, RegionalInspection, RegionMeasurement } from "#engine";
 import { APP_PROFILE } from "./app-config.ts";
 import { computeFingerprint, decodeImage } from "./image-decoder.ts";
 import { createKeyLoader, keyFingerprint } from "./key-store.ts";
 import { createRegisterFlow } from "./register-flow.ts";
 import type { RegisterState } from "./register-flow.ts";
+import {
+  createRegionView,
+  describeRegion,
+  heatColor,
+  moveInGrid,
+  overlayFor,
+  regionCounts,
+  summarizeRegion,
+  VIEW_MODES,
+} from "./region-view.ts";
+import type { RegionViewState, ViewMode } from "./region-view.ts";
 import { createVerifyFlow } from "./verify-flow.ts";
 import type { BundleState, QueryState } from "./verify-flow.ts";
 
@@ -24,6 +34,12 @@ const registerPhoto = element("register-photo", HTMLInputElement);
 const bundlePicker = element("verify-bundle", HTMLInputElement);
 const queryPicker = element("verify-photo", HTMLInputElement);
 const canvas = element("query-canvas", HTMLCanvasElement);
+const regionLayer = element("regions", HTMLDivElement);
+
+const regionView = createRegionView(showRegions);
+/** One button per region of the inspection on screen, in row-major order. */
+let cells: HTMLButtonElement[] = [];
+let shownInspection: RegionalInspection | null = null;
 
 const loadKey = createKeyLoader(browserStorage());
 
@@ -63,6 +79,9 @@ onPick(registerPhoto, register.select);
 onPick(bundlePicker, verify.selectBundle);
 onPick(queryPicker, verify.selectPhoto);
 byId("download").addEventListener("click", download);
+for (const mode of VIEW_MODES) {
+  byId(`view-${mode}`).addEventListener("click", () => regionView.setMode(mode));
+}
 void showKey();
 
 function onPick(input: HTMLInputElement, handle: (file: File) => Promise<void>): void {
@@ -172,7 +191,7 @@ function clearResult(): void {
   byId("frame").hidden = true;
   canvas.width = 0;
   canvas.height = 0;
-  byId("boxes").replaceChildren();
+  regionView.clear();
   byId("result").hidden = true;
 }
 
@@ -201,54 +220,128 @@ function context(target: HTMLCanvasElement): CanvasRenderingContext2D {
   return found;
 }
 
-function render({ visual, globalDistance }: ComparisonResult): void {
-  const regions = visual?.regions ?? [];
-  const count = (status: RegionResult["status"]) => regions.filter((region) => region.status === status).length;
-  const different = count("difference_detected");
-  const flat = count("inconclusive");
+const HEADLINES = {
+  differences_detected: {
+    tone: "different",
+    headline: "Differences detected relative to the reference",
+    explanation:
+      "At least one region is above a color or structure threshold. Recompression or color processing can also cause this.",
+  },
+  inconclusive: {
+    tone: "neutral",
+    headline: "Inconclusive",
+    explanation:
+      "No region is above a threshold, but some are too flat to compare structure, so a structural change there cannot be ruled out.",
+  },
+  no_differences_detected: {
+    tone: "same",
+    headline: "No differences detected",
+    explanation:
+      "No region is above the thresholds. This does not show that the files are identical: fine details can be missed.",
+  },
+} as const;
 
-  let tone = "neutral";
-  let headline = "No match found";
-  let explanation =
-    "The copy is too far from this reference to compare regions, so no boxes are drawn. This does not show whether the photo was registered elsewhere.";
-  if (visual?.status === "differences_detected") {
-    tone = "different";
-    headline = "Differences detected relative to the reference";
-    explanation =
-      "Red boxes mark regions whose color or structure exceeds a threshold. Recompression or color processing can also cause this.";
-  } else if (visual?.status === "inconclusive") {
-    headline = "Inconclusive";
-    explanation =
-      "No region exceeded a threshold, but the gray regions are too flat to compare structure, so a change there cannot be ruled out.";
-  } else if (visual) {
-    tone = "same";
-    headline = "No differences detected";
-    explanation =
-      "No region exceeded the thresholds. This does not show that the files are identical: fine details can be missed.";
-  }
+const MODE_NOTES: Record<ViewMode, string> = {
+  combined:
+    "Shade: the larger of the structure and color values, each on its own fixed scale. Hatched regions have no usable structure, so their shade is color only.",
+  structure:
+    "Shade: structure hash distance out of 64 bits. Gray hatched regions have too little texture: structure is unavailable there, which does not mean unchanged.",
+  color:
+    "Shade: the larger of the mean and standard deviation RGB channel deltas, out of 255. Flat regions are measured like any other.",
+};
+
+byId("ramp").style.background =
+  `linear-gradient(to right, ${[0, 0.25, 0.5, 0.75, 1].map((strength) => heatColor(strength)).join(", ")})`;
+
+function render(inspection: RegionalInspection): void {
+  const { status, globalDistance, exceedsGlobalThreshold, policy } = inspection;
+  const { tone, headline, explanation } = HEADLINES[status];
+  const counts = regionCounts(inspection);
   byId("headline").textContent = headline;
   byId("explanation").textContent = explanation;
-  byId("counts").textContent = visual
-    ? `${different} of ${regions.length} regions differ, ${flat} inconclusive. Global distance ${globalDistance} of 64 bits.`
-    : `Global distance ${globalDistance} of 64 bits. Regions were not compared.`;
-  byId("boxes").replaceChildren(
-    ...regions.filter((region) => region.status !== "no_difference_detected").map(box),
-  );
-  byId("legend").hidden = different + flat === 0;
+  byId("global-note").textContent = exceedsGlobalThreshold
+    ? `Global distance ${globalDistance} of 64 bits, above the search cutoff of ${policy.globalMaxHamming}. The cutoff picks candidate references in a search; you chose this reference, so every region is still compared. A high value can come from large edits, different framing or a different photo.`
+    : `Global distance ${globalDistance} of 64 bits, within the search cutoff of ${policy.globalMaxHamming}. It is context only.`;
+  byId("counts").textContent =
+    `${counts.different} of ${counts.total} regions are above at least one threshold and ${counts.inconclusive} are inconclusive. ` +
+    `Color above threshold: ${counts.color}. Structure above threshold: ${counts.structure}. ` +
+    `Structure unavailable (too little texture): ${counts.structureUnavailable}.`;
+  regionView.load(inspection);
   byId("result").dataset["tone"] = tone;
   byId("result").hidden = false;
 }
 
-function box({ box: { x, y, width, height }, status }: RegionResult): HTMLDivElement {
-  const div = document.createElement("div");
-  div.className = `box ${status === "difference_detected" ? "difference" : "inconclusive"}`;
-  Object.assign(div.style, {
+function showRegions({ inspection, mode, selected }: RegionViewState): void {
+  for (const each of VIEW_MODES) byId(`view-${each}`).setAttribute("aria-pressed", String(each === mode));
+  byId("mode-note").textContent = MODE_NOTES[mode];
+  if (inspection !== shownInspection) {
+    shownInspection = inspection;
+    cells = inspection ? inspection.regions.map(createCell) : [];
+    regionLayer.replaceChildren(...cells);
+  }
+  cells.forEach((cell, index) => {
+    const region = inspection!.regions[index]!;
+    const { strength, structureMissing } = overlayFor(region, mode);
+    cell.style.backgroundColor = strength === null ? "" : heatColor(strength);
+    cell.classList.toggle("unavailable", strength === null);
+    cell.classList.toggle("no-structure", structureMissing);
+    cell.setAttribute("aria-pressed", String(index === selected));
+    cell.setAttribute("aria-label", `${regionName(region)}: ${summarizeRegion(region)}`);
+  });
+  showDetails(inspection, selected);
+}
+
+function showDetails(inspection: RegionalInspection | null, selected: number | null): void {
+  const region = selected === null ? undefined : inspection?.regions[selected];
+  byId("region-title").textContent = region ? regionName(region) : "No region selected";
+  byId("region-summary").textContent = region
+    ? summarizeRegion(region)
+    : "Click a region of the photo, or focus one, move with the arrow keys and press Enter.";
+  byId("region-values").replaceChildren(
+    ...(inspection && region ? describeRegion(region, inspection) : []).flatMap(([label, value]) => {
+      const term = document.createElement("dt");
+      term.textContent = label;
+      const detail = document.createElement("dd");
+      detail.textContent = value;
+      return [term, detail];
+    }),
+  );
+}
+
+function createCell({ index, box: { x, y, width, height } }: RegionMeasurement): HTMLButtonElement {
+  const cell = document.createElement("button");
+  cell.type = "button";
+  cell.className = "region";
+  // One tab stop for the whole grid; the arrow keys move within it.
+  cell.tabIndex = index === 0 ? 0 : -1;
+  Object.assign(cell.style, {
     left: `${x * 100}%`,
     top: `${y * 100}%`,
     width: `${width * 100}%`,
     height: `${height * 100}%`,
   });
-  return div;
+  cell.addEventListener("click", () => {
+    setTabStop(cell);
+    regionView.select(index);
+  });
+  cell.addEventListener("keydown", (event) => {
+    const next = moveInGrid(index, event.key, Math.round(1 / width));
+    if (next === null) return;
+    event.preventDefault();
+    const target = cells[next]!;
+    setTabStop(target);
+    target.focus();
+  });
+  return cell;
+}
+
+function setTabStop(target: HTMLButtonElement): void {
+  for (const cell of cells) cell.tabIndex = cell === target ? 0 : -1;
+}
+
+function regionName({ index, box: { width } }: RegionMeasurement): string {
+  const size = Math.round(1 / width);
+  return `Region row ${Math.floor(index / size) + 1}, column ${(index % size) + 1}`;
 }
 
 function setStatus(id: string, state: "idle" | "working" | "done" | "error", message: string): void {
