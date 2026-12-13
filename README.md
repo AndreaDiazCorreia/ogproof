@@ -6,19 +6,21 @@ Built for the SHIP BA hackathon, Buenos Aires, December 13, 2026.
 
 ## Current status
 
-The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG and PNG are implemented. H1.5 comparison of fingerprints is implemented with uncalibrated, caller-supplied thresholds. A [comparison demo](#try-the-comparison-demo), a [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. H1.6 adds an [offline evaluation runner](#run-the-offline-evaluation). There is no working product website, registry or server yet, and those entry points are placeholders. Detection quality has not been measured. The sections below describe the intended product.
+The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG and PNG are implemented. H1.5 comparison of fingerprints is implemented with uncalibrated, caller-supplied thresholds. A [comparison demo](#try-the-comparison-demo), a [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. H1.6 adds an [offline evaluation runner](#run-the-offline-evaluation). The OpenTimestamps client in `src/registry/` stamps and upgrades proofs from the command line. There is no working product website, manifest signing or server yet, and the remaining entry points are placeholders. Detection quality has not been measured. The sections below describe the intended product.
 
 - [Shared TypeScript contract](src/contract/index.ts): types for the six operations.
 - [Contract specification](docs/contract.md): processing, comparison, validation, exact signed bytes, timestamp states and transport.
 - [Image normalization](docs/normalization.md): usage and decoder integration.
 - [Fingerprints](docs/fingerprints.md): engine functions, browser decoder and its limits.
 - [Comparison](docs/comparison.md): engine functions, unsigned demo file, manual steps and limits.
+- [OpenTimestamps](docs/opentimestamps.md): stamping, upgrading and timestamp states.
 
 The [unified proposal](docs/01-ogproof-unified-proposal.md) is the product reference. The contract adds proposed interoperability detail to it.
 
 Deviations from the design documents:
 
 - The product is web only. The website's Register screen replaces the mobile app described in the proposal; there is no mobile app or automatic gallery registration.
+- The demo photo set lives in [demos/photos/](demos/photos/) instead of only the shared folder, with all metadata removed. `original1.jpg` is the reference: the iPhone HEIC converted to JPEG, stripped and resized to 1536 x 2048. `ia1.png` is an AI-edited copy, and the `-compressed` files are recompressed variants. `original1.jpg.ots` is an OpenTimestamps proof of the reference file submitted on December 13, 2026; the demo record is stamped separately once manifests exist.
 - The grid is configurable (4 x 4, 8 x 8 or 16 x 16, baseline 8 x 8) instead of fixed at 64 regions, following Jota's explicit decision.
 
 ## Run the offline evaluation

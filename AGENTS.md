@@ -101,7 +101,7 @@ Hackathon rules, lighter than usual:
 - One branch per Todoist task, named after its id, for example `feat/h1-4-fingerprint`. Small pull requests into `main`; self-merge is fine once `npm run typecheck` and `npm test` pass.
 - Trivial fixes (typos, docs, config) can go straight to `main`.
 - Never force-push `main` or rewrite shared history.
-- Never commit secrets, private keys, `.env` files, `node_modules/`, `dist/` or SQLite databases. Demo photos live in the shared folder, not in the repository; small test fixtures are allowed.
+- Never commit secrets, private keys, `.env` files, `node_modules/`, `dist/` or SQLite databases. Demo photos live in the shared folder, not in the repository, except the reference set in `demos/photos/`, committed with all metadata stripped; small test fixtures are allowed. Never commit a photo with EXIF or GPS data.
 
 ## Documentation
 

@@ -1,1 +1,28 @@
-export {};
+export {
+  createTimestampVerifier,
+  decodeBase64Url,
+  DEFAULT_CALENDARS,
+  DEFAULT_UPGRADE_CALENDARS,
+  encodeBase64Url,
+  inspectOtsProof,
+  OtsError,
+  parseOtsProof,
+  serializeOtsProof,
+  stampDigest,
+  toReportedTimestampState,
+  upgradeOtsProof,
+} from "./opentimestamps.ts";
+export type {
+  BitcoinAttestationInfo,
+  BlockHeader,
+  BlockHeaderLookup,
+  OtsAttestation,
+  OtsOperation,
+  OtsProof,
+  OtsStatus,
+  OtsTimestamp,
+  StampOptions,
+  StampResult,
+  UpgradeOptions,
+  UpgradeResult,
+} from "./opentimestamps.ts";
