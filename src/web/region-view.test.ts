@@ -6,16 +6,17 @@ import {
   createRegionView,
   describeGlobal,
   describeRegion,
-  heatColor,
+  hatchApplies,
+  modeCounts,
   moveInGrid,
   OPACITY,
   overlayFor,
   regionCounts,
   regionReadings,
-  summarizeRegion,
+  regionVerdict,
+  shadeColor,
   summarizeResult,
   VIEW_MODES,
-  viewNote,
 } from "./region-view.ts";
 import type { RegionViewState } from "./region-view.ts";
 
@@ -35,6 +36,29 @@ function region(
     exceeds: { structure: false, meanColor: false, stdColor: false, ...exceeds },
   };
 }
+
+const flatRegion = region({ status: "inconclusive", structureReliable: false });
+
+const inspection = {
+  globalDistance: 0,
+  exceedsGlobalThreshold: false,
+  policy: APP_POLICY,
+  status: "differences_detected",
+  fingerprintsEqual: false,
+  regions: [
+    region({ status: "difference_detected", meanColorDistance: 13 }, { meanColor: true }),
+    region({ status: "difference_detected", structureDistance: 11 }, { structure: true }),
+    flatRegion,
+    region({ structureDistance: 2 }),
+  ],
+} as const;
+
+const exact = {
+  ...inspection,
+  status: "inconclusive",
+  fingerprintsEqual: true,
+  regions: [region(), flatRegion],
+} as const;
 
 const strength = (change: Partial<RegionMeasurement>, mode: (typeof VIEW_MODES)[number]) =>
   overlayFor(region(change), mode).strength;
@@ -63,71 +87,54 @@ test("the combined view takes the largest available signal", () => {
   assert.equal(strength(colorful, "combined"), strength(colorful, "color"));
 });
 
-test("structure stays unavailable in a flat region that differs in color", () => {
+test("a flat region keeps its color mark, and is hatched only on request", () => {
   const flat = region(
     { structureReliable: false, structureDistance: 64, meanColorDistance: 51, status: "difference_detected" },
     { meanColor: true },
   );
-  assert.deepEqual(overlayFor(flat, "structure"), {
-    strength: null,
-    structureMissing: true,
-    differs: false,
-  });
-  const color = overlayFor(flat, "color");
-  assert.deepEqual(color, { strength: Math.sqrt(51 / 255), structureMissing: false, differs: true });
+  assert.deepEqual(overlayFor(flat, "structure"), { strength: null, hatched: false, differs: false });
+  assert.equal(overlayFor(flat, "structure", { hatch: true }).hatched, true);
+  const color = overlayFor(flat, "color", { hatch: true });
+  assert.deepEqual(color, { strength: Math.sqrt(51 / 255), hatched: false, differs: true });
   // The unusable hash distance does not raise the combined shade.
   assert.deepEqual(overlayFor(flat, "combined"), {
     strength: color.strength,
-    structureMissing: true,
+    hatched: false,
     differs: true,
   });
-  assert.equal(summarizeRegion(flat), "Color above threshold; structure unavailable");
-  assert.equal(
-    summarizeRegion(region({ structureReliable: false })),
-    "Color below thresholds; structure unavailable",
-  );
 });
 
-test("heat color is clear at zero and denser for larger values", () => {
-  assert.equal(heatColor(0), "hsl(60 100% 45% / 0.000)");
-  assert.equal(heatColor(0.2), "hsl(48 100% 45% / 0.150)");
-  assert.equal(heatColor(1), "hsl(0 100% 45% / 0.750)");
+test("the shade is one hue, clear at zero and denser for larger values", () => {
+  assert.equal(shadeColor(0), "rgb(255 112 48 / 0.000)");
+  assert.equal(shadeColor(0.2), "rgb(255 112 48 / 0.150)");
+  assert.equal(shadeColor(1), "rgb(255 112 48 / 0.750)");
 });
 
-test("the summary follows threshold crossings, not magnitudes", () => {
+test("a region is described from its threshold crossings, never its magnitudes", () => {
   const large = { structureDistance: 60, meanColorDistance: 200 };
-  assert.equal(summarizeRegion(region(large)), "Below thresholds");
-  assert.equal(summarizeRegion(region(large, { meanColor: true })), "Mostly color");
-  assert.equal(summarizeRegion(region(large, { stdColor: true })), "Mostly color");
-  assert.equal(summarizeRegion(region(large, { structure: true })), "Mostly structure");
-  assert.equal(
-    summarizeRegion(region(large, { structure: true, meanColor: true })),
-    "Both color and structure above thresholds",
-  );
+  const phrase = (exceeds: Partial<RegionMeasurement["exceeds"]>) =>
+    regionVerdict(region(large, exceeds)).phrase;
+  assert.equal(phrase({}), "No differences detected here");
+  assert.equal(phrase({ meanColor: true }), "Color differs here");
+  assert.equal(phrase({ stdColor: true }), "Color differs here");
+  assert.equal(phrase({ structure: true }), "Structure differs here");
+  assert.equal(phrase({ structure: true, meanColor: true }), "Structure and color differ here");
+
+  const missing = regionVerdict(flatRegion);
+  assert.equal(missing.phrase, "Structure cannot be assessed here");
+  assert.match(missing.limit, /does not mean unchanged/);
+  assert.deepEqual(regionVerdict(region({ structureReliable: false }, { meanColor: true })), {
+    phrase: "Color differs here",
+    limit: "Structure cannot be assessed here.",
+  });
 });
 
-const inspection = {
-  globalDistance: 0,
-  exceedsGlobalThreshold: false,
-  policy: APP_POLICY,
-  status: "differences_detected",
-  fingerprintsEqual: false,
-  regions: [
-    region({ status: "difference_detected", meanColorDistance: 13 }, { meanColor: true }),
-    region({ status: "difference_detected", structureDistance: 11 }, { structure: true }),
-    region({ status: "inconclusive", structureReliable: false }),
-    region({ structureDistance: 2 }),
-  ],
-} as const;
-
-test("details report each measurement against the signed thresholds", () => {
+test("details report the underlying values against the signed thresholds", () => {
   const values = new Map(describeRegion(inspection.regions[0], inspection));
-  assert.equal(values.get("Structure distance"), "0 of 64 bits, not above the threshold of 10");
   assert.equal(values.get("Largest mean RGB channel delta"), "13 of 255, above the threshold of 12");
   assert.equal(values.get("Largest standard deviation RGB delta"), "0 of 255, not above the threshold of 12");
   assert.match(values.get("Structural reliability")!, /^Reliable/);
   const flat = new Map(describeRegion(inspection.regions[2], inspection));
-  assert.match(flat.get("Structure distance")!, /^Unavailable/);
   assert.match(flat.get("Structural reliability")!, /^Unreliable/);
 });
 
@@ -163,23 +170,36 @@ test("only threshold crossings included in a view are marked", () => {
   assert.deepEqual(VIEW_MODES.map((mode) => overlayFor(structure, mode).differs), [true, false, true]);
 });
 
-test("structure is counted over assessable regions, color over all, with the overlap stated", () => {
-  const summary = summarizeResult(inspection);
-  assert.equal(`${summary.headline} ${summary.context}`, "Differences detected relative to the reference");
-  assert.equal(summary.brief, "Structure unavailable: 1");
-  assert.equal(summary.structure, "Structure differs in 1 of 3 assessable regions");
-  assert.equal(summary.color, "Color differs in 1 of 4 regions");
-  assert.equal(summary.note, "Structure unavailable in 1 region (too little texture).");
-
-  const both = region({}, { structure: true, meanColor: true });
-  const overlapping = summarizeResult({ ...inspection, regions: [both] });
-  assert.match(overlapping.note, /1 region differs in both, so the counts overlap/);
-  assert.equal(overlapping.brief, "In both counts: 1");
-  const flat = region({ structureReliable: false });
+test("the single count is the union of both kinds, not their sum", () => {
+  const overlapping = {
+    ...inspection,
+    regions: [
+      region({}, { structure: true, meanColor: true }),
+      region({}, { structure: true }),
+      region({}, { stdColor: true }),
+      region(),
+    ],
+  };
+  assert.deepEqual(modeCounts(overlapping), { structure: 2, color: 2, combined: 3 });
+  const summary = summarizeResult(overlapping);
+  assert.equal(summary.headline, "Differences detected");
+  assert.equal(summary.detail, "3 of 4 regions flagged relative to the reference");
+  assert.equal(summary.coverage, "");
   assert.equal(
-    summarizeResult({ ...inspection, status: "inconclusive", regions: [flat] }).structure,
-    "Structure could not be assessed (0 of 1 regions assessable)",
+    summary.note,
+    "Structure differs in 2 of 4 assessable regions. Color differs in 2 of 4 regions. 1 region in both is flagged once.",
   );
+  assert.equal(summarizeResult(inspection).coverage, "Structure not assessable in 1 of 4 regions");
+});
+
+test("structure that could not be assessed anywhere is not reported as zero", () => {
+  const allFlat = { ...inspection, status: "inconclusive", regions: [flatRegion, flatRegion] } as const;
+  assert.deepEqual(modeCounts(allFlat), { structure: null, color: 0, combined: 0 });
+  const summary = summarizeResult(allFlat);
+  assert.equal(summary.headline, "Inconclusive");
+  assert.equal(summary.detail, "0 of 2 regions flagged relative to the reference");
+  assert.equal(summary.coverage, "Structure not assessable in any region");
+  assert.match(summary.note, /could not be assessed in any of 2 regions/);
 });
 
 test("global agreement is matching bits, shown with the raw distance and cutoff", () => {
@@ -193,18 +213,6 @@ test("global agreement is matching bits, shown with the raw distance and cutoff"
   assert.equal(new Map(far.rows).get("Global distance"), "16 of 64 bits");
   assert.equal(new Map(far.rows).get("Search cutoff"), "12 bits");
   assert.match(far.note, /above the search cutoff.*every region is still compared/);
-});
-
-test("a view says which differences it leaves unmarked", () => {
-  assert.equal(
-    viewNote(inspection, "structure"),
-    "1 region with color differences only is not marked in this view.",
-  );
-  assert.equal(
-    viewNote(inspection, "color"),
-    "1 region with structure differences only is not marked in this view.",
-  );
-  assert.equal(viewNote(inspection, "combined"), "");
 });
 
 test("readings give each measurement its threshold, and no value for missing structure", () => {
@@ -221,61 +229,86 @@ test("readings give each measurement its threshold, and no value for missing str
   assert.equal(mixed!.context, "Above the thresholds (mean 12, standard deviation 8)");
 });
 
-const flatRegion = region({ status: "inconclusive", structureReliable: false });
-const exact = {
-  ...inspection,
-  status: "inconclusive",
-  fingerprintsEqual: true,
-  regions: [region(), flatRegion],
-} as const;
-
-test("equal fingerprints read as a match, with no hatching and the limits kept in detail", () => {
+test("equal fingerprints read as a match, never hatched, with the limits kept in detail", () => {
   const summary = summarizeResult(exact);
-  assert.equal(summary.headline, "Fingerprint matches");
-  assert.deepEqual([summary.tone, summary.label], ["match", "Exact descriptor match"]);
-  assert.equal(summary.context, "All stored descriptors match the reference");
-  assert.equal(summary.structure, "2 of 2 region descriptors match");
-  assert.deepEqual([summary.color, summary.brief], ["", ""]);
+  assert.deepEqual([summary.tone, summary.headline], ["match", "Fingerprint matches"]);
+  assert.equal(summary.detail, "2 of 2 region descriptors match the reference");
+  assert.equal(summary.coverage, "");
   assert.match(summary.explanation, /does not prove identical files or pixels/);
   assert.equal(summary.note, "Structure was assessable in 1 of 2 regions; 1 has too little texture.");
 
   for (const mode of VIEW_MODES) {
-    const overlay = overlayFor(flatRegion, mode, true);
-    assert.deepEqual([overlay.structureMissing, overlay.differs], [false, false]);
+    assert.equal(hatchApplies(exact, mode), false);
+    const overlay = overlayFor(flatRegion, mode, { fingerprintsEqual: true, hatch: true });
+    assert.deepEqual([overlay.hatched, overlay.differs], [false, false]);
   }
-  // The measurement stays unavailable; only its marking changes.
-  assert.equal(overlayFor(flatRegion, "structure", true).strength, null);
-  assert.equal(summarizeRegion(flatRegion, true), "Descriptors match; structure limited (too little texture)");
-  assert.equal(summarizeRegion(region(), true), "Descriptors match");
+  assert.deepEqual(regionVerdict(flatRegion, true), {
+    phrase: "Descriptors match",
+    limit: "Too little texture: structure evidence is limited here.",
+  });
+  assert.deepEqual(regionVerdict(region(), true), { phrase: "Descriptors match", limit: "" });
   const [structure] = regionReadings(flatRegion, exact);
   assert.equal(structure!.value, null);
   assert.match(structure!.context, /descriptors match\. This is not a structural assessment/);
   assert.equal(new Map(describeGlobal(exact).rows).get("Inconclusive regions"), "1 of 2");
 });
 
-test("without equal fingerprints a flat result stays inconclusive and hatched", () => {
+test("without equal fingerprints a flat result stays inconclusive", () => {
   // No distance moves here: only the flag says the fingerprints differ.
   const nonexact = { ...exact, fingerprintsEqual: false };
-  const summary = summarizeResult(nonexact);
-  assert.equal(summary.headline, "Inconclusive");
-  assert.equal(summary.brief, "Structure unavailable: 1");
-  assert.equal(overlayFor(flatRegion, "structure").structureMissing, true);
-  assert.equal(overlayFor(flatRegion, "combined").structureMissing, true);
-  assert.equal(summarizeRegion(flatRegion), "Color below thresholds; structure unavailable");
+  assert.equal(summarizeResult(nonexact).headline, "Inconclusive");
+  assert.equal(summarizeResult(nonexact).coverage, "Structure not assessable in 1 of 2 regions");
+  assert.equal(regionVerdict(flatRegion).phrase, "Structure cannot be assessed here");
   assert.match(regionReadings(flatRegion, nonexact)[0]!.context, /does not mean unchanged/);
 });
 
-test("overlay controls: Structure first, preferences kept, hiding reset by a new result", () => {
+function recordedView() {
   const shown: RegionViewState[] = [];
   const view = createRegionView((state) => shown.push(state));
-  const last = () => shown.at(-1)!;
+  return { view, shown, last: () => shown.at(-1)! };
+}
 
+test("hatching starts off, applies only where structure is missing and stays chosen", () => {
+  assert.equal(hatchApplies(inspection, "structure"), true);
+  assert.equal(hatchApplies(inspection, "combined"), true);
+  assert.equal(hatchApplies(inspection, "color"), false);
+  assert.equal(hatchApplies({ ...inspection, regions: [region()] }, "structure"), false);
+
+  const { view, last } = recordedView();
+  view.load(inspection);
+  assert.equal(last().hatch, false);
+  view.setHatch(true);
+  view.clear();
+  view.load(inspection);
+  assert.equal(last().hatch, true);
+});
+
+test("a selection survives view changes, closes on request and resets with a new result", () => {
+  const { view, shown, last } = recordedView();
+  view.load(inspection);
+  view.close();
+  assert.equal(shown.length, 1, "nothing to close");
+  view.select(99);
+  assert.equal(last().selected, null);
+  view.select(2);
+  view.setMode("color");
+  view.setHatch(true);
+  assert.equal(last().selected, 2);
+  view.close();
+  assert.equal(last().selected, null);
+  view.select(1);
+  view.load(inspection);
+  assert.equal(last().selected, null);
+});
+
+test("overlay controls: Structure and light shading first, hiding reset by a new result", () => {
+  const { view, shown, last } = recordedView();
   view.hold();
   assert.equal(shown.length, 0, "nothing to hide without a result");
   view.load(inspection);
   assert.equal(last().mode, "structure");
-  assert.equal(last().opacity, OPACITY.initial);
-  view.setOpacity(0);
+  assert.equal(last().opacity, 35);
+  view.setOpacity(-5);
   assert.equal(last().opacity, OPACITY.min);
   view.setOpacity(55);
   view.setOpacity(Number.NaN);

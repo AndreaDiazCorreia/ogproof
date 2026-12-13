@@ -6,165 +6,184 @@
     <title>ogproof - check a photo against a reference</title>
     <style>
       :root {
-        color-scheme: light;
-        --canvas: #f6f3ed;
-        --surface: #fdfcf9;
-        --ink: #1d1b17;
-        --muted: #635d53;
-        --line: #d9d3c7;
-        --accent: #1f4e6e;
-        --on-accent: #ffffff;
-        --error: #a11d24;
-        --warning: #7a4d00;
-        --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+        color-scheme: dark;
+        --canvas: #1b1c1e;
+        --stage: #111214;
+        --surface: #242628;
+        --line: #3a3d41;
+        --ink: #eceded;
+        --muted: #a6abb1;
+        --accent: #ff7a3d;
+        --on-accent: #16171a;
+        --error: #ff8f88;
+        --warning: #efc15c;
         font: 16px/1.5 system-ui, sans-serif;
       }
       * { box-sizing: border-box; }
-      body { margin: 0; background: var(--canvas); color: var(--ink); }
+      body { margin: 0; background: var(--canvas); color: var(--ink); font-size: 0.9375rem; }
       .page { max-width: 75rem; margin: 0 auto; padding: 0 1rem 2.5rem; }
       header { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
-      .brand { font: 600 1.3rem/1 var(--serif); letter-spacing: 0.01em; }
+      .brand { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.02em; }
       nav { display: flex; gap: 1.5rem; }
       nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 0.7rem 0.1rem 0.55rem; color: var(--muted); }
       nav button[aria-current="page"] { border-bottom-color: var(--accent); color: var(--ink); }
-      button { font: inherit; font-weight: 600; cursor: pointer; border-radius: 4px; }
+
+      button { font: inherit; font-weight: 600; cursor: pointer; border: 1px solid var(--line); border-radius: 3px; background: transparent; color: var(--ink); padding: 0.4rem 0.8rem; }
+      button:hover:not(:disabled) { border-color: var(--muted); }
       button:disabled { opacity: 0.45; cursor: not-allowed; }
-      button:focus-visible, summary:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-      h1 { font: 400 clamp(1.75rem, 5vw, 2.5rem)/1.1 var(--serif); margin: 1.75rem 0 0.25rem; }
-      h2 { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin: 0 0 0.6rem; }
+      button:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+      .secondary[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+
+      input[type="checkbox"] { appearance: none; flex: none; display: inline-grid; place-content: center; width: 1rem; height: 1rem; margin: 0; border: 1px solid var(--muted); border-radius: 2px; background: transparent; cursor: pointer; }
+      input[type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
+      input[type="checkbox"]:checked::after { content: ""; width: 0.3rem; height: 0.55rem; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
+      input[type="range"] { appearance: none; width: 100%; height: 1.5rem; margin: 0; background: transparent; cursor: pointer; }
+      input[type="range"]::-webkit-slider-runnable-track { height: 3px; background: var(--line); }
+      input[type="range"]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5.5px; border-radius: 50%; background: var(--ink); }
+      input[type="range"]::-moz-range-track { height: 3px; background: var(--line); }
+      input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--ink); }
+
+      h1 { font-size: clamp(1.5rem, 4vw, 2rem); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; margin: 1.75rem 0 0.25rem; }
+      h2 { font-size: 0.9375rem; font-weight: 600; margin: 0 0 0.6rem; }
       p { margin: 0.4rem 0; }
       .lead, .hint { color: var(--muted); }
-      .hint { font-size: 0.875rem; }
+      .hint { font-size: 0.85rem; }
       details { margin-top: 0.5rem; }
-      summary { cursor: pointer; font-size: 0.875rem; color: var(--muted); padding: 0.25rem 0; }
+      summary { cursor: pointer; font-size: 0.85rem; color: var(--muted); padding: 0.25rem 0; }
+      summary:hover { color: var(--ink); }
       dl { margin: 0.25rem 0 0.5rem; }
       dt { font-size: 0.8rem; color: var(--muted); margin-top: 0.6rem; }
       dd { margin: 0; overflow-wrap: anywhere; }
       code { font-family: ui-monospace, monospace; font-size: 0.85rem; overflow-wrap: anywhere; }
-
-      .segmented { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
-      .segmented button { border: 0; background: none; padding: 0.45rem 0.9rem; color: var(--muted); }
-      .segmented button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
-      .primary, .secondary { padding: 0.6rem 1.1rem; border: 1px solid var(--accent); }
-      .primary { background: var(--accent); color: var(--on-accent); }
-      .secondary { background: transparent; color: var(--accent); }
-      .secondary[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
       .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.75rem; }
 
-      #setup-summary { font-weight: 600; color: var(--accent); padding: 0.4rem 0; }
+      .segmented { display: inline-flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+      .segmented button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); }
+      .segmented button[aria-pressed="true"] { border-bottom-color: var(--accent); color: var(--ink); }
+
+      #setup-summary { font-weight: 600; padding: 0.4rem 0; }
       #setup-summary[data-alert="true"] { color: var(--error); }
       .source { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; margin-top: 0.5rem; }
       .source p { margin: 0; }
       .setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 0 2rem; margin-top: 0.75rem; }
       .step { min-width: 0; border-top: 1px solid var(--line); padding: 1rem 0; }
-      .picker { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; min-height: 9rem; padding: 0.75rem; border: 1px dashed #a79f90; border-radius: 4px; background: var(--surface); }
-      .picker strong { color: var(--accent); }
+      .picker { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; min-height: 9rem; padding: 0.75rem; border: 1px dashed #5a5f66; border-radius: 3px; background: var(--surface); }
+      .picker strong { color: var(--ink); }
       .picker small { color: var(--muted); }
       .picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
       .picker:hover, .picker:focus-within { border-color: var(--accent); }
-      .picker:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+      .picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
       .picker:has(input:disabled) { opacity: 0.5; border-color: var(--line); }
       .picker input:disabled { cursor: not-allowed; }
       /* With a result on screen the photo takes the room. The title stays for screen readers. */
       #screen-verify:has(#result:not([hidden])) .picker { min-height: 0; }
       #screen-verify:has(#result:not([hidden])) h1 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
       #screen-verify:has(#result:not([hidden])) .lead { display: none; }
-      .status { font-size: 0.9rem; font-weight: 600; margin: 0.5rem 0 0; }
+      .status { font-size: 0.85rem; font-weight: 600; margin: 0.5rem 0 0; }
       .status:empty { display: none; }
       .status[data-state="idle"] { color: var(--muted); font-weight: 400; }
       .status[data-state="working"] { color: var(--accent); }
       .status[data-state="error"] { color: var(--error); }
 
       #search { border-top: 1px solid var(--line); padding: 0.75rem 0; }
-      #search-headline { font: 400 1.35rem/1.2 var(--serif); }
+      #search-headline { font-size: 1.15rem; font-weight: 600; }
       #candidates { list-style: none; margin: 0.5rem 0 0; padding: 0; max-height: 22rem; overflow-y: auto; }
       #candidates li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 0.75rem; border-top: 1px solid var(--line); padding: 0.5rem 0.25rem; }
       #candidates li p { margin: 0; overflow-wrap: anywhere; }
       #candidates details { grid-column: 1 / -1; margin: 0; }
 
-      #result { border-top: 1px solid var(--ink); padding-top: 0.4rem; }
-      /* Verdict first, evidence beside it. Each tone differs in words and rule style, not only color. */
-      .verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 2rem; padding-bottom: 0.15rem; }
+      #result { border-top: 1px solid var(--line); }
+      .verdict { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 2rem; padding: 0.65rem 0; }
       .verdict p { margin: 0; }
+      /* The rule style repeats what the words say, so color is never the only cue. */
       .finding { border-left: 4px solid var(--muted); padding-left: 0.85rem; }
-      #verdict-label { font-size: 0.7rem; font-weight: 700; line-height: 1.2; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
-      #headline { font: 400 2rem/1.1 var(--serif); letter-spacing: -0.01em; text-transform: none; margin: 0; }
-      #context { font-size: 0.875rem; line-height: 1.35; }
-      #result[data-tone="match"] .finding { border-left: 6px double var(--accent); }
-      #result[data-tone="different"] .finding { border-left-color: #a8430f; }
-      #result[data-tone="different"] #verdict-label { color: #8f380c; }
+      #headline { font-size: 1.75rem; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; margin: 0; }
+      #verdict-detail { color: var(--muted); font-variant-numeric: tabular-nums; }
+      #result[data-tone="match"] .finding { border-left: 6px double var(--ink); }
+      #result[data-tone="different"] .finding { border-left-color: var(--accent); }
       #result[data-tone="neutral"] .finding { border-left: 4px dashed var(--warning); }
-      #result[data-tone="neutral"] #verdict-label { color: var(--warning); }
-      .evidence { margin-left: auto; border-left: 1px solid var(--line); padding-left: 1.25rem; font-variant-numeric: tabular-nums; line-height: 1.4; }
-      .count { font-weight: 650; }
-      .count:empty, #counts:empty, #mode-note:empty, #count-note:empty { display: none; }
-      .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; gap: 2rem; align-items: start; margin-top: 0.5rem; }
+      .coverage { display: flex; flex-direction: column; align-items: flex-end; gap: 0.2rem; font-size: 0.85rem; }
+      #coverage { color: var(--warning); }
+      .coverage label, .menu label { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+
+      .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 0rem; align-items: start; transition: grid-template-columns 160ms ease; }
+      .workspace.inspecting { grid-template-columns: minmax(0, 1fr) 19rem; }
       .viewer, .side { min-width: 0; }
-      .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 0.5rem; padding: 0.3rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 0.875rem; }
-      .toolbar .segmented { border: 0; background: none; }
-      .toolbar .segmented button { border-radius: 2px; padding: 0.35rem 0.75rem; }
-      .toolbar .segmented button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
-      .toolbar label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-      .toolbar input { accent-color: var(--accent); margin: 0; }
-      #overlay-opacity { width: 6rem; height: 1.75rem; }
-      #overlay-opacity-value { min-width: 2.75rem; font-variant-numeric: tabular-nums; }
-      #overlay-hold { padding: 0.3rem 0.75rem; border-color: var(--line); color: var(--ink);touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-      #overlay-hold[data-held="true"] { background: var(--accent); color: var(--on-accent); }
+      .toolbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; padding: 0.3rem 0; border-top: 1px solid var(--line); font-size: 0.85rem; }
+      .toolbar .segmented { border: 0; }
+      .toolbar .segmented button { padding: 0.35rem 0.75rem; font-variant-numeric: tabular-nums; }
+      .count { color: var(--muted); font-weight: 400; }
+      .tools { display: flex; align-items: center; gap: 0.75rem; }
+      #overlay-hold { padding: 0.25rem 0.7rem; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+      #overlay-hold[data-held="true"] { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+      #view-options { margin: 0; }
+      .menu { position: absolute; top: 100%; right: 0; z-index: 5; display: grid; gap: 0.75rem; width: min(17rem, 100%); padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); box-shadow: 0 10px 30px rgb(0 0 0 / 0.5); }
+      .menu .slider { display: grid; grid-template-columns: auto minmax(0, 1fr) 2.75rem; }
+      #overlay-opacity-value { text-align: right; font-variant-numeric: tabular-nums; }
 
+      .stage { padding: 12px; background: var(--stage); }
       /* Regions are positioned in percent of the frame, which matches the canvas. */
-      /* The shadow is a dark mount that hugs the photo at any aspect ratio. */
-      #frame { position: relative; margin: 8px auto; line-height: 0; box-shadow: 0 0 0 8px #262420; }
+      #frame { position: relative; margin: 0 auto; line-height: 0; }
       #frame canvas { display: block; width: 100%; height: auto; background: #fff; }
-      #regions { position: absolute; inset: 0; --overlay-opacity: 0.8; }
+      #regions { position: absolute; inset: 0; --overlay-opacity: 0.35; }
       .region { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
-      .region::before { content: ""; position: absolute; inset: 0; background-color: var(--shade, transparent); opacity: var(--overlay-opacity); pointer-events: none; }
-      .region.differs::before { box-shadow: inset 0 0 0 1.5px #e8430c, inset 0 0 0 2.5px rgb(255 255 255 / 0.7); }
-      .region.no-structure::before, .key.missing { background-image: repeating-linear-gradient(45deg, rgb(20 20 20 / 0.55) 0 1px, rgb(255 255 255 / 0.55) 1px 2px, transparent 2px 7px); }
-      .region:hover { box-shadow: inset 0 0 0 1px #fff, inset 0 0 0 2px #111; }
-      .region[aria-pressed="true"] { z-index: 1; box-shadow: 0 0 0 2px #111, inset 0 0 0 3px #fff, inset 0 0 0 5px #111; }
-      .region:focus-visible { z-index: 2; outline: 3px solid var(--accent); outline-offset: 2px; }
-      .region:focus-visible:not([aria-pressed="true"]) { box-shadow: 0 0 0 2px #fff; }
+      .region::before, .region::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+      .region::before { background-color: var(--shade, transparent); opacity: var(--overlay-opacity); }
+      .region.differs::after { box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px rgb(0 0 0 / 0.4); }
+      .region.no-structure::after { background-image: repeating-linear-gradient(45deg, rgb(0 0 0 / 0.45) 0 1px, rgb(255 255 255 / 0.45) 1px 2px, transparent 2px 8px); }
+      .region:hover:not(:disabled) { box-shadow: 0 0 0 1px #fff; z-index: 1; }
+      /* Selection is white and outside the region; differences are orange and inside it. */
+      .region[aria-pressed="true"] { z-index: 2; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #000; }
+      .region:focus-visible { z-index: 3; outline: 2px dashed #fff; outline-offset: 5px; }
       /* A hidden overlay leaves the bare photo, but keyboard focus still shows. */
-      #regions.off .region::before { visibility: hidden; }
+      #regions.off .region::before, #regions.off .region::after { visibility: hidden; }
       #regions.off .region:not(:focus-visible) { box-shadow: none; }
+      #stage-hint { margin: 0.4rem 0 0; text-align: center; }
 
-      .legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin-top: 0.75rem; font-size: 0.8rem; color: var(--muted); }
-      .legend > span { display: inline-flex; align-items: center; gap: 0.4rem; }
-      .key { display: inline-block; width: 0.9rem; height: 0.9rem; border: 1px solid var(--line); background-color: #b9b3a8; }
-      #ramp { width: 2.5rem; border: 1.5px solid #e8430c; }
-      .key.chosen { border: 0; box-shadow: 0 0 0 1px #111, inset 0 0 0 2px #fff, inset 0 0 0 4px #111; }
-
-      .side { position: sticky; top: 0.5rem; max-height: calc(100vh - 1rem); overflow-y: auto; }
-      #inspector { border-top: 2px solid var(--ink); padding-top: 0.6rem; }
-      #inspector h2 { margin-bottom: 0.35rem; color: var(--muted); font-size: 0.7rem; letter-spacing: 0.14em; }
-      #region-title { font: 400 1.3rem/1.2 var(--serif); margin: 0; }
-      #region-summary { color: var(--muted); }
-      .reading { border-top: 1px solid var(--line); margin-top: 0.75rem; padding-top: 0.6rem; }
-      .reading h4 { font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; margin: 0; }
-      .reading p { margin: 0.2rem 0; }
-      .bar { position: relative; height: 0.3rem; margin: 0.4rem 0; background: var(--line); }
+      .side { position: sticky; top: 0; max-height: 100vh; overflow: hidden auto; }
+      #inspector { width: 19rem; padding: 0.6rem 0.25rem 1rem 1.25rem; }
+      .inspector-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+      #region-title { margin: 0; color: var(--muted); font-size: 0.85rem; }
+      #inspector-close { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
+      #region-phrase { margin: 0.75rem 0 0.25rem; font-size: 1.2rem; font-weight: 600; line-height: 1.3; }
+      #region-limit { color: var(--muted); }
+      #region-limit:empty, #count-note:empty { display: none; }
+      #region-details { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: 0.4rem; }
+      .reading { margin-top: 0.75rem; }
+      .reading h4 { margin: 0; font-size: 0.85rem; }
+      .reading p { margin: 0.15rem 0; }
+      .bar { position: relative; height: 3px; margin: 0.5rem 0; background: var(--line); }
       .bar span { position: absolute; inset: 0 auto 0 0; background: var(--ink); }
-      .bar i { position: absolute; top: -0.2rem; bottom: -0.2rem; width: 2px; background: var(--accent); }
-      #technical { border-top: 1px solid var(--line); margin-top: 1.25rem; max-width: 40rem; }
+      .bar i { position: absolute; top: -0.25rem; bottom: -0.25rem; width: 2px; background: var(--accent); }
+      #technical { border-top: 1px solid var(--line); margin-top: 1rem; max-width: 40rem; }
 
       .register { max-width: 40rem; }
       #registration, #key-panel { border-top: 1px solid var(--line); margin-top: 0.5rem; padding-top: 1rem; }
       #key-panel { margin-top: 1.25rem; }
-      #registration-title, #key-title { text-transform: none; letter-spacing: normal; font-size: 1rem; font-weight: 600; margin: 0; }
+      #registration-title, #key-title { margin: 0; }
       #key-panel[data-mode="session"] #key-title, #key-panel[data-mode="session"] #key-warning { color: var(--warning); }
       #key-panel[data-mode="error"] #key-title, #key-panel[data-mode="error"] #key-warning { color: var(--error); }
 
       footer { margin-top: 2.5rem; border-top: 1px solid var(--line); }
-      footer p { font-size: 0.875rem; color: var(--muted); max-width: 40rem; }
+      footer p { font-size: 0.85rem; color: var(--muted); max-width: 40rem; }
       [hidden] { display: none !important; }
 
       @media (max-width: 52rem) {
-        .workspace { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
-        .side { position: static; max-height: none; }
-        .evidence { margin-left: 0; border-left: 0; padding-left: 0; }
+        .workspace, .workspace.inspecting { grid-template-columns: minmax(0, 1fr); }
+        .side { position: static; max-height: none; overflow: visible; }
+        #inspector { width: auto; padding: 0.75rem 0 0; border-top: 1px solid var(--line); margin-top: 0.75rem; }
+        .coverage { align-items: flex-start; }
       }
       @media (max-width: 30rem) {
         #candidates li { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; justify-items: start; }
+        .toolbar .segmented { display: flex; width: 100%; }
+        .toolbar .segmented button { flex: 1; padding: 0.4rem 0.2rem; font-size: 0.8125rem; }
+        .tools { width: 100%; justify-content: space-between; }
+        .stage { padding: 8px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .workspace { transition: none; }
       }
     </style>
   </head>
@@ -253,56 +272,60 @@
           </details>
 
           <div id="result" hidden>
-            <div class="verdict" aria-live="polite">
-              <div class="finding">
-                <p id="verdict-label"></p>
+            <div class="verdict">
+              <div class="finding" aria-live="polite">
                 <h2 id="headline"></h2>
-                <p id="context" class="hint"></p>
+                <p id="verdict-detail"></p>
               </div>
-              <div class="evidence">
-                <p id="summary-structure" class="count"></p>
-                <p id="summary-color" class="count"></p>
-                <p id="counts" class="hint"></p>
+              <div id="coverage-block" class="coverage">
+                <p id="coverage"></p>
+                <label id="hatch-option"><input id="show-unassessable" type="checkbox" /> Show unassessable structure</label>
               </div>
             </div>
 
-            <div class="workspace">
+            <div id="workspace" class="workspace">
               <div class="viewer">
-                <div class="toolbar">
+                <div id="toolbar" class="toolbar">
                   <div class="segmented" role="group" aria-label="Overlay view">
-                    <button id="view-structure" type="button" aria-pressed="true">Structure</button>
-                    <button id="view-color" type="button" aria-pressed="false">Color</button>
-                    <button id="view-combined" type="button" aria-pressed="false">Combined</button>
+                    <button id="view-structure" type="button" aria-pressed="true">Structure <span id="count-structure" class="count"></span></button>
+                    <button id="view-color" type="button" aria-pressed="false">Color <span id="count-color" class="count"></span></button>
+                    <button id="view-combined" type="button" aria-pressed="false">Combined <span id="count-combined" class="count"></span></button>
                   </div>
-                  <label>
-                    Opacity
-                    <input id="overlay-opacity" type="range" min="20" max="100" step="5" value="80" aria-label="Overlay opacity" />
-                    <output id="overlay-opacity-value" for="overlay-opacity">80%</output>
-                  </label>
-                  <button id="overlay-hold" class="secondary" type="button" aria-label="Hold to hide overlay">Hold to hide</button>
-                  <label><input id="overlay-shown" type="checkbox" checked /> Show overlay</label>
+                  <div class="tools">
+                    <button id="overlay-hold" type="button" aria-label="Hold to hide overlay">Hold to hide</button>
+                    <details id="view-options">
+                      <summary>View options</summary>
+                      <div class="menu">
+                        <label class="slider">
+                          Shading
+                          <input id="overlay-opacity" type="range" min="0" max="100" step="5" value="35" aria-label="Shading opacity" />
+                          <output id="overlay-opacity-value" for="overlay-opacity">35%</output>
+                        </label>
+                        <label><input id="overlay-shown" type="checkbox" checked /> Show overlay</label>
+                      </div>
+                    </details>
+                  </div>
                 </div>
-                <div id="frame" hidden>
-                  <canvas id="query-canvas" width="0" height="0" role="img" aria-label="Photo being checked"></canvas>
-                  <div id="regions" role="group" aria-label="Photo regions"></div>
+                <div class="stage">
+                  <div id="frame" hidden>
+                    <canvas id="query-canvas" width="0" height="0" role="img" aria-label="Photo being checked"></canvas>
+                    <div id="regions" role="group" aria-label="Photo regions. Arrow keys move, Enter inspects."></div>
+                  </div>
                 </div>
-                <div class="legend">
-                  <span id="legend-differs"><i id="ramp" class="key" aria-hidden="true"></i>Differs (yellow small, red large)</span>
-                  <span id="legend-missing"><i class="key missing" aria-hidden="true"></i>Structure unavailable</span>
-                  <span><i class="key chosen" aria-hidden="true"></i>Selected</span>
-                  <span id="legend-unmarked">Unmarked: below threshold</span>
-                </div>
+                <p id="stage-hint" class="hint">Select a region to inspect it.</p>
               </div>
 
-              <div class="side">
-                <p id="mode-note" class="hint" role="status"></p>
-                <aside id="inspector" aria-label="Selected region" aria-live="polite">
-                  <h2>Inspection</h2>
-                  <h3 id="region-title"></h3>
-                  <p id="region-summary"></p>
-                  <div id="region-readings"></div>
-                  <details id="region-details" hidden>
-                    <summary>Measurement details</summary>
+              <div class="side" aria-live="polite">
+                <aside id="inspector" aria-labelledby="region-phrase" hidden>
+                  <div class="inspector-head">
+                    <p id="region-title"></p>
+                    <button id="inspector-close" type="button">Close</button>
+                  </div>
+                  <h3 id="region-phrase"></h3>
+                  <p id="region-limit"></p>
+                  <details id="region-details">
+                    <summary>Measurements</summary>
+                    <div id="region-readings"></div>
                     <dl id="region-values"></dl>
                   </details>
                 </aside>
@@ -313,13 +336,15 @@
               <summary>Result details</summary>
               <p id="explanation" class="hint"></p>
               <p id="count-note" class="hint"></p>
+              <p id="marks-note" class="hint">
+                An outline marks a region above a threshold in the selected view, with
+                stronger shading for larger measurements on a scale fixed for every
+                photo. Unmarked does not mean unchanged. Regions are grid squares, not
+                object outlines.
+              </p>
               <p class="hint">A valid signature does not identify a person.</p>
               <dl id="global-values"></dl>
               <p id="global-note" class="hint"></p>
-              <p class="hint">
-                Regions are grid squares, not object outlines. Shading uses a
-                square-root scale, fixed for every photo. It is not a probability.
-              </p>
             </details>
           </div>
         </section>

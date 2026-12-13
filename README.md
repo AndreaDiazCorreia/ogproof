@@ -58,11 +58,12 @@ How the website treats the server:
 
 ## Reading the result
 
-The photo takes priority after comparison: setup collapses, and a labelled verdict with its region counts sits above the image. **Change photo or reference** reopens the controls. Errors reopen setup; timestamp errors remain indicated even when it is closed.
+The photo takes priority after comparison: setup collapses, and one verdict with one count sits above the image. **Change photo or reference** reopens the controls. Errors reopen setup; timestamp errors remain indicated even when it is closed.
 
-- **Fingerprint matches** appears when the global hash and every region descriptor, including luminance variance, equal the reference. No region is hatched, even where a flat area would otherwise leave the result inconclusive; the inspector and **Result details** still report that limit. It does not prove that the files or pixels are identical, or anything about authenticity. Any difference in a stored field, however small, uses the wording below.
-- **Structure differs in X of Y assessable regions** counts regions above the structure threshold out of those with enough texture. **Color differs in Z of N regions** counts regions above a color threshold out of all regions. The counts can overlap and do not represent edited pixels or confidence.
-- **Structure** is the default. Only regions above a threshold in the selected view are outlined and shaded. Unmarked regions can still be selected; a note identifies differences omitted by the current view.
+- **Differences detected**, **Inconclusive** and **No differences detected** come with **X of N regions flagged relative to the reference**: the regions above any threshold, each counted once. It does not represent edited pixels or confidence.
+- **Fingerprint matches** appears when the global hash and every region descriptor, including luminance variance, equal the reference. The photo is shown without overlay controls or marks, even where a flat area would otherwise leave the result inconclusive; the inspector and **Result details** still report that limit. It does not prove that the files or pixels are identical, or anything about authenticity.
+- **Structure**, **Color** and **Combined** show how many regions each view marks. Combined is the union, not the sum. Structure is the default, and reads `n/a` when no region could be assessed.
+- A line beside the verdict says how many regions have too little texture to assess structure. That is missing evidence, not an unchanged region. **Show unassessable structure** hatches them; it is off at first, applies to Structure and Combined, and keeps its setting for later comparisons. Color is measured everywhere.
 
 | View | Marks regions above | Shade | Fixed full scale |
 | --- | --- | --- | --- |
@@ -70,11 +71,10 @@ The photo takes priority after comparison: setup collapses, and a labelled verdi
 | Color | A color threshold | Larger of the mean and standard deviation RGB channel deltas | 255 |
 | Combined | Either | Larger of the two fractions available | |
 
-- Shading uses the square root of the fraction of full scale, yellow for smaller and red for larger values. The scale is fixed across photos. It is not a probability or an object outline.
-- Unless the whole fingerprint matches, regions with insufficient texture are hatched in Structure and Combined. This means structure is unavailable, not unchanged. Color is still measured.
-- **Opacity**, **Hold to hide** (pointer, Space or Enter) and **Show overlay** control the overlay without changing measurements.
-- Selecting a region by click, or arrow keys and Enter, shows measurement bars and signed thresholds. **Measurement details** contains the full readings.
-- **Result details** contains caveats, global distance, search cutoff and global fingerprint agreement: `(64 - distance) / 64`, the share of matching hash bits, not the share of the image unchanged.
+- Marked regions have a thin outline and a shade that is stronger for larger values, scaled by the square root of the fraction of full scale. The scale is fixed across photos. It is not a probability or an object outline. Unmarked does not mean unchanged.
+- **Hold to hide** (pointer, Space or Enter) shows the bare photo. **View options** holds the shading strength (35% at first; outlines do not fade) and **Show overlay**.
+- Selecting a region by click, or arrow keys and Enter, opens the inspector beside the photo, or below it on a narrow screen, with what differs there. **Measurements** holds the bit and color values and signed thresholds. **Close** or Escape closes it and returns to the region.
+- **Result details** contains the structure and color counts with their denominators and overlap, caveats, global distance, search cutoff and global fingerprint agreement: `(64 - distance) / 64`, the share of matching hash bits, not the share of the image unchanged.
 
 Result wording follows the design: "No match found", never "not registered"; "Differences detected relative to the reference", never "altered". ogproof does not infer AI use, identity, authorship or capture time.
 
@@ -160,7 +160,7 @@ Each file in `demos/` is a self-contained HTML page that runs the real code with
 | [h1-4-fingerprints.html](demos/h1-4-fingerprints.html) | Global hash and per-region descriptors for any grid size, exportable as JSON ([docs](docs/fingerprints.md)) |
 | [h1-3-normalization.html](demos/h1-3-normalization.html) | Orientation, alpha handling and normalization to 512 x 512 ([docs](docs/normalization.md)) |
 
-To test the app demo, register a photo and download its bundle, then switch to **Check** and import that bundle. Compare the same photo and an edited copy; try each overlay view, opacity, hold-to-hide and region selection. Changing a tile value in the bundle must cause rejection and clear the previous result. The original photo is not needed for verification.
+To test the app demo, register a photo and download its bundle, then switch to **Check** and import that bundle. Compare the same photo, which shows no overlay controls, then an edited copy; try each view, shading strength, hold-to-hide, unassessable structure and region selection. Changing a tile value in the bundle must cause rejection and clear the previous result. The original photo is not needed for verification.
 
 The demo photo set in [demos/photos/](demos/photos/) has all metadata removed. `original1.jpg` is the reference, `ia1.png` an AI-edited copy, and the `-compressed` files recompressed variants. `original1.jpg.ots` is an OpenTimestamps proof of the reference file.
 

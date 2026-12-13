@@ -13,14 +13,15 @@ import {
   createRegionView,
   describeGlobal,
   describeRegion,
-  heatColor,
+  hatchApplies,
+  modeCounts,
   moveInGrid,
   overlayFor,
   regionReadings,
-  summarizeRegion,
+  regionVerdict,
+  shadeColor,
   summarizeResult,
   VIEW_MODES,
-  viewNote,
 } from "./region-view.ts";
 import type { Reading, RegionViewState } from "./region-view.ts";
 import type { Candidate } from "./search.ts";
@@ -45,6 +46,8 @@ const regionLayer = element("regions", HTMLDivElement);
 const opacityRange = element("overlay-opacity", HTMLInputElement);
 const overlayShown = element("overlay-shown", HTMLInputElement);
 const holdButton = element("overlay-hold", HTMLButtonElement);
+const hatchToggle = element("show-unassessable", HTMLInputElement);
+const viewOptions = element("view-options", HTMLDetailsElement);
 const setup = element("setup", HTMLDetailsElement);
 /** The imported reference has a timestamp problem, to be named even with setup closed. */
 let referenceTimestampError = false;
@@ -115,6 +118,17 @@ for (const mode of VIEW_MODES) {
 opacityRange.addEventListener("input", () => regionView.setOpacity(opacityRange.valueAsNumber));
 overlayShown.addEventListener("change", () => regionView.setShown(overlayShown.checked));
 bindHold(holdButton, window, regionView.hold, regionView.release);
+hatchToggle.addEventListener("change", () => regionView.setHatch(hatchToggle.checked));
+byId("inspector-close").addEventListener("click", closeInspector);
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || byId("screen-verify").hidden) return;
+  if (!viewOptions.open) return closeInspector();
+  viewOptions.open = false;
+  viewOptions.querySelector("summary")?.focus();
+});
+document.addEventListener("pointerdown", ({ target }) => {
+  if (target instanceof Node && !viewOptions.contains(target)) viewOptions.open = false;
+});
 if (!index) {
   element("source-search", HTMLButtonElement).disabled = true;
   byId("source-note").textContent = OFFLINE_NOTE;
@@ -400,7 +414,7 @@ function paint({ data, width, height }: DecodedImage): void {
   // The frame matches the canvas at every size, so percentage boxes line up.
   // The height leaves room for what is above, so the whole photo fits a desktop window.
   byId("frame").style.width =
-    `min(100% - 16px, ${canvas.width}px, calc(max(20rem, 100vh - 16.5rem) * ${canvas.width / canvas.height}))`;
+    `min(100%, ${canvas.width}px, calc(max(20rem, 100vh - 15rem) * ${canvas.width / canvas.height}))`;
   byId("frame").hidden = false;
 }
 
@@ -410,33 +424,44 @@ function context(target: HTMLCanvasElement): CanvasRenderingContext2D {
   return found;
 }
 
-byId("ramp").style.background =
-  `linear-gradient(to right, ${[0.25, 0.5, 0.75, 1].map((strength) => heatColor(strength)).join(", ")})`;
-
 function render(inspection: RegionalInspection): void {
   const summary = summarizeResult(inspection);
-  byId("verdict-label").textContent = summary.label;
   byId("headline").textContent = summary.headline;
-  byId("context").textContent = summary.context;
+  byId("verdict-detail").textContent = summary.detail;
+  byId("coverage").textContent = summary.coverage;
+  byId("coverage-block").hidden = !summary.coverage;
   byId("explanation").textContent = summary.explanation;
-  byId("summary-structure").textContent = summary.structure;
-  byId("summary-color").textContent = summary.color;
-  byId("counts").textContent = summary.brief;
   byId("count-note").textContent = summary.note;
   const global = describeGlobal(inspection);
   showTerms("global-values", global.rows);
   byId("global-note").textContent = global.note;
+
+  const counts = modeCounts(inspection);
+  for (const mode of VIEW_MODES) {
+    const count = counts[mode];
+    byId(`count-${mode}`).textContent = `· ${count ?? "n/a"}`;
+    byId(`view-${mode}`).title =
+      count === null ? "No region could be assessed" : `Regions flagged in this view: ${count}`;
+  }
+  // Equal fingerprints leave nothing to mark: the photo is shown as it is.
+  byId("toolbar").hidden = inspection.fingerprintsEqual;
+  byId("marks-note").hidden = inspection.fingerprintsEqual;
+  viewOptions.open = false;
+  element("region-details", HTMLDetailsElement).open = false;
+
   regionView.load(inspection);
   byId("result").dataset["tone"] = summary.tone;
   byId("result").hidden = false;
 }
 
 function showRegions(state: RegionViewState): void {
-  const { inspection, mode, selected, opacity, shown, held } = state;
+  const { inspection, mode, selected, opacity, hatch, shown, held } = state;
   for (const each of VIEW_MODES) byId(`view-${each}`).setAttribute("aria-pressed", String(each === mode));
   opacityRange.value = String(opacity);
   byId("overlay-opacity-value").textContent = `${opacity}%`;
   overlayShown.checked = shown;
+  hatchToggle.checked = hatch;
+  byId("hatch-option").hidden = !inspection || !hatchApplies(inspection, mode);
   holdButton.dataset["held"] = String(held);
   regionLayer.style.setProperty("--overlay-opacity", String(opacity / 100));
   regionLayer.classList.toggle("off", !shown || held);
@@ -445,40 +470,49 @@ function showRegions(state: RegionViewState): void {
   drawn = state;
   const replaced = inspection !== (previous?.inspection ?? null);
   const reselected = selected !== (previous?.selected ?? null);
-  if (previous && !replaced && !reselected && mode === previous.mode) return;
+  if (previous && !replaced && !reselected && mode === previous.mode && hatch === previous.hatch) return;
   if (replaced) {
     cells = inspection ? inspection.regions.map(createCell) : [];
     regionLayer.replaceChildren(...cells);
   }
   cells.forEach((cell, index) => {
     const region = inspection!.regions[index]!;
-    const exact = inspection!.fingerprintsEqual;
-    const { strength, structureMissing, differs } = overlayFor(region, mode, exact);
-    cell.style.setProperty("--shade", differs && strength !== null ? heatColor(strength) : "transparent");
+    const { fingerprintsEqual } = inspection!;
+    const { strength, hatched, differs } = overlayFor(region, mode, { fingerprintsEqual, hatch });
+    cell.style.setProperty("--shade", differs && strength !== null ? shadeColor(strength) : "transparent");
     cell.classList.toggle("differs", differs);
-    cell.classList.toggle("no-structure", structureMissing);
+    cell.classList.toggle("no-structure", hatched);
     cell.setAttribute("aria-pressed", String(index === selected));
-    cell.setAttribute("aria-label", `${regionName(region)}: ${summarizeRegion(region, exact)}`);
+    const { phrase, limit } = regionVerdict(region, fingerprintsEqual);
+    cell.setAttribute("aria-label", [`${regionName(region)}: ${phrase}`, limit].filter(Boolean).join(". "));
   });
-  const exact = inspection?.fingerprintsEqual ?? false;
-  byId("legend-differs").hidden = exact;
-  byId("legend-missing").hidden = mode === "color" || exact;
-  byId("legend-unmarked").textContent = exact ? "Unmarked: descriptors match" : "Unmarked: below threshold";
-  byId("mode-note").textContent = inspection ? viewNote(inspection, mode) : "";
-  if (!previous || replaced || reselected) showDetails(inspection, selected);
+  if (!previous || replaced || reselected) showInspector(inspection, selected);
 }
 
-function showDetails(inspection: RegionalInspection | null, selected: number | null): void {
+/** Open only while a region is selected, so the photo otherwise has the whole width. */
+function showInspector(inspection: RegionalInspection | null, selected: number | null): void {
   const region = selected === null ? undefined : inspection?.regions[selected];
-  byId("region-title").textContent = region ? regionName(region) : "No region selected";
-  byId("region-summary").textContent = region
-    ? summarizeRegion(region, inspection!.fingerprintsEqual)
-    : "Select a square on the photo. With a keyboard: Tab to the photo, move with the arrow keys, press Enter.";
-  byId("region-readings").replaceChildren(
-    ...(inspection && region ? regionReadings(region, inspection).map(createReading) : []),
-  );
-  byId("region-details").hidden = !region;
-  showTerms("region-values", inspection && region ? describeRegion(region, inspection) : []);
+  byId("inspector").hidden = !region;
+  byId("stage-hint").hidden = !!region;
+  byId("workspace").classList.toggle("inspecting", !!region);
+  if (!inspection || !region) return;
+  const { phrase, limit } = regionVerdict(region, inspection.fingerprintsEqual);
+  byId("region-title").textContent = regionName(region);
+  byId("region-phrase").textContent = phrase;
+  byId("region-limit").textContent = limit;
+  byId("region-readings").replaceChildren(...regionReadings(region, inspection).map(createReading));
+  showTerms("region-values", describeRegion(region, inspection));
+}
+
+/** Focus returns to the region that was inspected. */
+function closeInspector(): void {
+  const selected = drawn?.selected ?? null;
+  if (selected === null) return;
+  regionView.close();
+  const cell = cells[selected];
+  if (!cell) return;
+  setTabStop(cell);
+  cell.focus();
 }
 
 /** The bar repeats the text on a linear scale, with a tick at the threshold. */
