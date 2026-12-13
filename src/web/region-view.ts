@@ -2,8 +2,12 @@
 // measurements and threshold crossings come from the engine.
 import type { RegionalInspection, RegionMeasurement } from "#engine";
 
-export const VIEW_MODES = ["combined", "structure", "color"] as const;
+/** In toolbar order; the first is the default. */
+export const VIEW_MODES = ["structure", "color", "combined"] as const;
 export type ViewMode = (typeof VIEW_MODES)[number];
+
+/** Overlay shading opacity in percent. It never reaches zero: hiding is a separate control. */
+export const OPACITY = { min: 20, max: 100, initial: 80 } as const;
 
 /** Fixed full-scale values, the same for every photo: hash bits and RGB byte units. */
 export const FULL_SCALE = { structure: 64, color: 255 } as const;
@@ -13,6 +17,8 @@ export interface RegionOverlay {
   readonly strength: number | null;
   /** The view includes structure, but this region has too little texture for it. */
   readonly structureMissing: boolean;
+  /** A measurement this view includes is above its threshold. Only then is it marked. */
+  readonly differs: boolean;
 }
 
 /** Fractions of each full scale. Structure is null when it is unreliable. */
@@ -23,6 +29,8 @@ export function signals(region: RegionMeasurement): { structure: number | null; 
   };
 }
 
+const colorDiffers = ({ exceeds }: RegionMeasurement) => exceeds.meanColor || exceeds.stdColor;
+
 export function overlayFor(region: RegionMeasurement, mode: ViewMode): RegionOverlay {
   const { structure, color } = signals(region);
   const fraction =
@@ -31,6 +39,8 @@ export function overlayFor(region: RegionMeasurement, mode: ViewMode): RegionOve
     // The square root keeps small differences visible without reordering any.
     strength: fraction === null ? null : Math.sqrt(fraction),
     structureMissing: mode !== "color" && structure === null,
+    differs:
+      (mode !== "color" && region.exceeds.structure) || (mode !== "structure" && colorDiffers(region)),
   };
 }
 
@@ -101,6 +111,142 @@ export function regionCounts({ regions }: RegionalInspection) {
   };
 }
 
+const HEADLINES = {
+  differences_detected: {
+    tone: "different",
+    headline: "Differences detected",
+    explanation: "Recompression or color processing can also cause differences.",
+  },
+  inconclusive: {
+    tone: "neutral",
+    headline: "Inconclusive",
+    explanation:
+      "No region is above a threshold, but a structural change cannot be ruled out where the photo is too flat.",
+  },
+  no_differences_detected: {
+    tone: "same",
+    headline: "No differences detected",
+    explanation: "This does not show that the files are identical: fine details can be missed.",
+  },
+} as const;
+
+const plural = (count: number) => (count === 1 ? "region" : "regions");
+
+/**
+ * The headline and the two region counts. Structure is counted over the regions
+ * where it can be assessed, color over all of them. Neither is a share of pixels
+ * or a confidence.
+ */
+export function summarizeResult(inspection: RegionalInspection) {
+  const counts = regionCounts(inspection);
+  const assessable = counts.total - counts.structureUnavailable;
+  const both = inspection.regions.filter(
+    (region) => region.exceeds.structure && colorDiffers(region),
+  ).length;
+  const brief: string[] = [];
+  if (counts.structureUnavailable > 0) brief.push(`Structure unavailable: ${counts.structureUnavailable}`);
+  if (both > 0) brief.push(`In both counts: ${both}`);
+  const notes: string[] = [];
+  if (counts.structureUnavailable > 0) {
+    notes.push(
+      `Structure unavailable in ${counts.structureUnavailable} ${plural(counts.structureUnavailable)} (too little texture).`,
+    );
+  }
+  if (both > 0) {
+    notes.push(`${both} ${plural(both)} ${both === 1 ? "differs" : "differ"} in both, so the counts overlap.`);
+  }
+  return {
+    ...HEADLINES[inspection.status],
+    /** Always shown beside the headline: a result only means something against it. */
+    context: "relative to the reference",
+    /** The short form of the note, kept next to the counts. */
+    brief: brief.join(" · "),
+    structure:
+      assessable === 0
+        ? `Structure could not be assessed (0 of ${counts.total} regions assessable)`
+        : `Structure differs in ${counts.structure} of ${assessable} assessable ${plural(assessable)}`,
+    color: `Color differs in ${counts.color} of ${counts.total} ${plural(counts.total)}`,
+    note: notes.join(" "),
+  };
+}
+
+/** The global fingerprint and overall counts, for the technical details. */
+export function describeGlobal(inspection: RegionalInspection) {
+  const { globalDistance, exceedsGlobalThreshold, policy } = inspection;
+  const agreement = Number((((64 - globalDistance) / 64) * 100).toFixed(1));
+  const counts = regionCounts(inspection);
+  const rows: readonly (readonly [label: string, value: string])[] = [
+    ["Global fingerprint agreement", `${agreement}% (matching bits, not percentage of image unchanged)`],
+    ["Global distance", `${globalDistance} of 64 bits`],
+    ["Search cutoff", `${policy.globalMaxHamming} bits`],
+    ["Regions above at least one threshold", `${counts.different} of ${counts.total}`],
+    ["Inconclusive regions", `${counts.inconclusive} of ${counts.total}`],
+  ];
+  return {
+    rows,
+    note: exceedsGlobalThreshold
+      ? "The global distance is above the search cutoff. The cutoff only picks search candidates; you chose this reference, so every region is still compared. A high value can come from large edits, different framing or a different photo."
+      : "The global distance is within the search cutoff. It is context only.",
+  };
+}
+
+/** Says what the chosen view leaves unmarked, so an empty overlay is not read as no difference. */
+export function viewNote({ regions }: RegionalInspection, mode: ViewMode): string {
+  if (mode === "combined") return "";
+  const count = regions.filter(
+    (region) => !overlayFor(region, mode).differs && overlayFor(region, "combined").differs,
+  ).length;
+  if (count === 0) return "";
+  const other = mode === "structure" ? "color" : "structure";
+  return `${count} ${plural(count)} with ${other} differences only ${count === 1 ? "is" : "are"} not marked in this view.`;
+}
+
+export interface Reading {
+  readonly label: "Structure" | "Color";
+  /** Null when there is no usable measurement. */
+  readonly value: number | null;
+  readonly max: number;
+  /** Null when no single threshold applies. */
+  readonly threshold: number | null;
+  readonly text: string;
+  readonly context: string;
+}
+
+/** The two measurements of one region, each against its signed threshold. */
+export function regionReadings(
+  region: RegionMeasurement,
+  { policy }: RegionalInspection,
+): readonly Reading[] {
+  const { structureReliable, structureDistance, meanColorDistance, stdColorDistance } = region;
+  const { structureMaxHamming, meanColorMaxDelta, stdColorMaxDelta } = policy;
+  const delta = Math.max(meanColorDistance, stdColorDistance);
+  const oneColorLimit = meanColorMaxDelta === stdColorMaxDelta ? meanColorMaxDelta : null;
+  const limits =
+    oneColorLimit === null
+      ? `thresholds (mean ${meanColorMaxDelta}, standard deviation ${stdColorMaxDelta})`
+      : `threshold of ${oneColorLimit}`;
+  return [
+    {
+      label: "Structure",
+      value: structureReliable ? structureDistance : null,
+      max: FULL_SCALE.structure,
+      threshold: structureMaxHamming,
+      text: structureReliable ? `${structureDistance} of 64 bits differ` : "Unavailable: too little texture",
+      context: structureReliable
+        ? `${region.exceeds.structure ? "Above" : "Not above"} the threshold of ${structureMaxHamming}`
+        : "Not assessed. This does not mean unchanged.",
+    },
+    {
+      label: "Color",
+      value: delta,
+      max: FULL_SCALE.color,
+      threshold: oneColorLimit,
+      text: `Largest RGB difference ${delta} of 255`,
+      context: `${colorDiffers(region) ? "Above" : "Not above"} the ${limits}`,
+    },
+  ];
+}
+
 /** Arrow, Home and End movement over a square row-major grid. Null for other keys. */
 export function moveInGrid(index: number, key: string, size: number): number | null {
   const column = index % size;
@@ -128,21 +274,50 @@ export interface RegionViewState {
   readonly inspection: RegionalInspection | null;
   readonly mode: ViewMode;
   readonly selected: number | null;
+  /** Shading opacity in percent. */
+  readonly opacity: number;
+  /** The overlay toggle. */
+  readonly shown: boolean;
+  /** True only while the hold-to-hide control is pressed. */
+  readonly held: boolean;
 }
 
-/** The view mode is a preference and survives a new copy; the selection does not. */
+/**
+ * The view mode and opacity are preferences and survive a new copy. The selection
+ * and any hiding do not, so a new result never appears unmarked.
+ */
 export function createRegionView(show: (state: RegionViewState) => void) {
-  let state: RegionViewState = { inspection: null, mode: "combined", selected: null };
+  let state: RegionViewState = {
+    inspection: null,
+    mode: VIEW_MODES[0],
+    selected: null,
+    opacity: OPACITY.initial,
+    shown: true,
+    held: false,
+  };
   const update = (change: Partial<RegionViewState>) => {
     state = { ...state, ...change };
     show(state);
   };
+  const reset = (inspection: RegionalInspection | null) =>
+    update({ inspection, selected: null, shown: true, held: false });
   return {
-    load: (inspection: RegionalInspection) => update({ inspection, selected: null }),
-    clear: () => update({ inspection: null, selected: null }),
+    load: (inspection: RegionalInspection) => reset(inspection),
+    clear: () => reset(null),
     setMode: (mode: ViewMode) => update({ mode }),
     select(index: number) {
       if (state.inspection?.regions[index]) update({ selected: index });
+    },
+    setOpacity(percent: number) {
+      if (!Number.isFinite(percent)) return;
+      update({ opacity: Math.min(OPACITY.max, Math.max(OPACITY.min, percent)) });
+    },
+    setShown: (shown: boolean) => update({ shown }),
+    hold() {
+      if (state.inspection && !state.held) update({ held: true });
+    },
+    release() {
+      if (state.held) update({ held: false });
     },
   };
 }

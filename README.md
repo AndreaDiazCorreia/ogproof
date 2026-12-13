@@ -38,13 +38,16 @@ The format is detected from the bytes, not the file name. Animated WebP is rejec
 
 Download [demos/h2-3-register.html](demos/h2-3-register.html) (on GitHub, "Download raw file") and open it in a current browser. It is the website itself in one file: no Node, server or network. Publish and search are turned off in that file, which blocks all network access; everything with bundles works. To run the app from source, use `npm run dev` and open http://localhost:5173/.
 
-1. On **Register**, choose a JPEG, PNG or still WebP photo. The page fingerprints it (8 x 8, 64 regions), signs a manifest, verifies it and shows the registration ID and public key fingerprint. It is created locally, not published.
+The app opens on **Check**; **Register** is the second tab.
+
+1. On **Register**, choose a JPEG, PNG or still WebP photo. The page fingerprints it (8 x 8, 64 regions), signs a manifest and verifies it. It is created locally, not published. The registration ID and public key fingerprint are under **Registration details**.
 2. Choose **Download bundle**. Downloading again gives the same file and ID; nothing is signed twice.
-3. Reload the page: the key fingerprint stays the same when persistent browser storage is available. Session-only mode is clearly labelled.
-4. On **Verify**, import the bundle, then choose the same photo, a resized or recompressed copy, and a locally edited copy. The original photo is not needed: only the bundle and the copy. A graded heatmap over the copy shows how far each of the 64 regions is from the reference.
-5. Switch between **Combined**, **Structure** and **Color**, and click a region (or focus the grid, move with the arrow keys and press Enter) to read its measurements against the signed thresholds. The selection stays when the view changes and is cleared by a new copy or bundle.
-6. Choose a very different photo. The regions are still shown, with a note that the global distance is above the search cutoff.
-7. Change a tile color value in the bundle and import it again. It is rejected and no photo can be compared.
+3. Reload the page and open **Signing key details**: the key fingerprint stays the same when persistent browser storage is available. Session-only mode is shown as a warning.
+4. On **Check**, import the bundle, then choose the same photo, a resized or recompressed copy, and a locally edited copy. The original photo is not needed: only the bundle and the copy. The result counts the regions that differ in structure and in color, and outlines them on the copy. The reference and photo pickers fold away; open **Change photo or reference** to use them again.
+5. Switch between **Structure** (the default), **Color** and **Combined**. Change **Opacity**, hold **Hold to hide** (pointer, Space or Enter) to see the bare photo, or clear **Show overlay**.
+6. Click any region (or Tab to the photo, move with the arrow keys and press Enter) to read its measurements against the signed thresholds; **Measurement details** has the rest. The selection stays when the view changes and is cleared by a new copy or bundle.
+7. Choose a very different photo. The regions are still compared; **Result details** says that the global distance is above the search cutoff.
+8. Change a tile color value in the bundle and import it again. It is rejected and no photo can be compared.
 
 ### Publish and search with the index server
 
@@ -58,7 +61,7 @@ npm run dev          # website at http://localhost:5173, proxies /api to port 30
 1. On **Register**, choose a photo, then **Publish to index**. Nothing is sent before that. The page shows "Registered in the index" only after a valid acknowledgment for the same registration ID, with the server's receipt time and reported timestamp state.
 2. Publishing again sends the same signed manifest, byte for byte: no new signature or time. Use it after a failure, or to ask for the current timestamp state (the server retries a failed stamp at most once a minute).
 3. Stop the server and publish another photo. The page says publication is not confirmed, and the bundle can still be downloaded. Start the server and publish again.
-4. On **Verify**, choose **Search the index**, then a resized, recompressed or edited copy. Candidates within 12 bits are listed with their registration ID and a distance computed in the browser. Choose one to see the heatmap. From there you can download its bundle or use it as the imported bundle.
+4. On **Check**, choose **Search the index**, then a resized, recompressed or edited copy. Candidates within 12 bits are listed with a short ID and a distance computed in the browser; **Technical info** shows the full record. Choose **Compare** to see the result. To download its bundle or use it as the imported bundle, open **Change photo or candidate**.
 
 The publish and search flows behave as follows:
 
@@ -68,19 +71,22 @@ The publish and search flows behave as follows:
 - **Timestamps.** The server stamps with OpenTimestamps and reports `pending`, `confirmed` or `error`. That is its claim: the page has no Bitcoin chain verifier and never shows a verified date.
 - **Server requests** go only to `/api` on the page's own origin, time out after 20 seconds and are limited to 2 MB. There is no offline queue: reloading or choosing another photo forgets an unpublished registration unless you downloaded its bundle, and the app has no way to publish an imported bundle.
 
-### Reading the heatmap
+### Reading a result
 
 This applies to the web app only; the comparison demo below still draws plain boxes.
 
-| View | Shade | Fixed full scale |
-| --- | --- | --- |
-| Structure | Region structure hash distance | 64 bits |
-| Color | Larger of the mean and standard deviation RGB channel deltas | 255 |
-| Combined | Larger of the two fractions available | |
+- **Structure differs in X of Y assessable regions** counts regions above the structure threshold, out of those with enough texture to compare. **Color differs in Z of N regions** counts regions above a color threshold, out of all of them. One region can be in both. Neither is a share of edited pixels or a confidence.
+- Only regions above a threshold in the current view are outlined and shaded. The others are unmarked but can still be selected. The page says when a view leaves differences of the other kind unmarked.
 
-- The shade is the square root of the fraction of full scale, so small differences stay visible. The scale is the same for every photo; nothing is stretched to the largest value in the image.
-- A shade is a size, not a verdict. Threshold results are counted separately and listed per region. The shade is not a probability and does not outline objects.
-- A region where either luminance variance is not above the flat threshold has no usable structure. It is gray and hatched in Structure, which does not mean unchanged, and hatched over its color shade in Combined. Color is measured normally.
+| View | Marks regions above | Shade | Fixed full scale |
+| --- | --- | --- | --- |
+| Structure | The structure threshold | Region structure hash distance | 64 bits |
+| Color | A color threshold | Larger of the mean and standard deviation RGB channel deltas | 255 |
+| Combined | Either | Larger of the two fractions available | |
+
+- The shade is the square root of the fraction of full scale, yellow for small and red for large. The scale is the same for every photo; nothing is stretched to the largest value in the image. A shade is not a probability, and regions are grid squares, not object outlines.
+- A region where either luminance variance is not above the flat threshold has no usable structure. It is hatched in Structure and Combined, which does not mean unchanged. Color is measured normally.
+- **Result details** lists the global distance, the search cutoff and the global fingerprint agreement, `(64 - distance) / 64`: the share of matching hash bits, not the share of the image that is unchanged.
 
 ### Keys, bundles and limits
 

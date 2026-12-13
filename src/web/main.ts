@@ -2,6 +2,7 @@
 import { fingerprintImage } from "#engine";
 import type { DecodedImage, RegionalInspection, RegionMeasurement } from "#engine";
 import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
+import { bindHold } from "./hold-button.ts";
 import { computeFingerprint, decodeImage } from "./image-decoder.ts";
 import { createIndexClient } from "./index-client.ts";
 import { describePublication, describeSearch, describeTimestamp, OFFLINE_NOTE } from "./index-view.ts";
@@ -10,21 +11,24 @@ import { createRegisterFlow, NOT_PUBLISHED } from "./register-flow.ts";
 import type { Publication, RegisterState } from "./register-flow.ts";
 import {
   createRegionView,
+  describeGlobal,
   describeRegion,
   heatColor,
   moveInGrid,
   overlayFor,
-  regionCounts,
+  regionReadings,
   summarizeRegion,
+  summarizeResult,
   VIEW_MODES,
+  viewNote,
 } from "./region-view.ts";
-import type { RegionViewState, ViewMode } from "./region-view.ts";
+import type { Reading, RegionViewState } from "./region-view.ts";
 import type { Candidate } from "./search.ts";
 import { createVerifyFlow } from "./verify-flow.ts";
 import type { BundleState, QueryState, SearchState, VerifySource } from "./verify-flow.ts";
 
 const MAX_DISPLAY_SIDE = 1600;
-const SCREENS = ["register", "verify"] as const;
+const SCREENS = ["verify", "register"] as const;
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
   const found = document.getElementById(id);
@@ -38,11 +42,18 @@ const bundlePicker = element("verify-bundle", HTMLInputElement);
 const queryPicker = element("verify-photo", HTMLInputElement);
 const canvas = element("query-canvas", HTMLCanvasElement);
 const regionLayer = element("regions", HTMLDivElement);
+const opacityRange = element("overlay-opacity", HTMLInputElement);
+const overlayShown = element("overlay-shown", HTMLInputElement);
+const holdButton = element("overlay-hold", HTMLButtonElement);
+const setup = element("setup", HTMLDetailsElement);
+/** The imported reference has a timestamp problem, to be named even with setup closed. */
+let referenceTimestampError = false;
 
 const regionView = createRegionView(showRegions);
 /** One button per region of the inspection on screen, in row-major order. */
 let cells: HTMLButtonElement[] = [];
-let shownInspection: RegionalInspection | null = null;
+/** What was last drawn, so overlay controls do not redraw or re-announce the regions. */
+let drawn: RegionViewState | null = null;
 
 const loadKey = createKeyLoader(browserStorage());
 
@@ -101,9 +112,13 @@ byId("candidate-import").addEventListener("click", () => void verify.importCandi
 for (const mode of VIEW_MODES) {
   byId(`view-${mode}`).addEventListener("click", () => regionView.setMode(mode));
 }
+opacityRange.addEventListener("input", () => regionView.setOpacity(opacityRange.valueAsNumber));
+overlayShown.addEventListener("change", () => regionView.setShown(overlayShown.checked));
+bindHold(holdButton, window, regionView.hold, regionView.release);
 if (!index) {
   element("source-search", HTMLButtonElement).disabled = true;
   byId("source-note").textContent = OFFLINE_NOTE;
+  byId("source-note").hidden = false;
 }
 showPublication(NOT_PUBLISHED);
 void showKey();
@@ -118,21 +133,30 @@ function onPick(input: HTMLInputElement, handle: (file: File) => Promise<void>):
 }
 
 async function showKey(): Promise<void> {
+  // A lasting key needs no attention. Losing one, or having none, stays visible.
+  const show = (mode: string, title: string, warning: string, note: string, fingerprint: string) => {
+    byId("key-panel").dataset["mode"] = mode;
+    byId("key-title").textContent = title;
+    byId("key-warning").textContent = warning;
+    byId("key-warning").hidden = !warning;
+    byId("key-note").textContent = note;
+    byId("key-id").textContent = fingerprint;
+  };
   try {
     const { mode, fingerprint } = await loadKey();
-    const session = mode === "session";
-    byId("key-title").textContent = session ? "Session-only signing key" : "Signing key saved in this browser";
-    byId("key-note").textContent = session
-      ? "Browser storage is unavailable. This key will not survive: it is lost when you close or reload this page. Bundles you download still verify."
-      : "It is reused after a reload. This app does not offer key export. Clearing this site's data deletes it for good. Downloaded bundles still verify.";
-    byId("key-id").textContent = fingerprint;
-    byId("key-panel").dataset["mode"] = mode;
+    if (mode === "session") {
+      const warning =
+        "Browser storage is unavailable. This key will not survive: it is lost when you close or reload this page. Bundles you download still verify.";
+      show(mode, "Session-only signing key", warning, "", fingerprint);
+    } else {
+      const note =
+        "It is reused after a reload. This app does not offer key export. Clearing this site's data deletes it for good. Downloaded bundles still verify.";
+      show(mode, "Signing key saved in this browser", "", note, fingerprint);
+    }
   } catch (error) {
     console.error(error);
-    byId("key-title").textContent = "Signing key unavailable";
-    byId("key-note").textContent = `${error instanceof Error ? error.message : "Unknown error."} Choosing a photo tries again.`;
-    byId("key-id").textContent = "";
-    byId("key-panel").dataset["mode"] = "error";
+    const reason = error instanceof Error ? error.message : "Unknown error.";
+    show("error", "Signing key unavailable", `${reason} Choosing a photo tries again.`, "", "");
   }
 }
 
@@ -189,15 +213,17 @@ function saveBundle(text: string, registrationId: string): void {
 }
 
 function showTerms(id: string, rows: readonly (readonly [label: string, value: string])[]): void {
-  byId(id).replaceChildren(
-    ...rows.flatMap(([label, value]) => {
-      const term = document.createElement("dt");
-      term.textContent = label;
-      const detail = document.createElement("dd");
-      detail.textContent = value;
-      return [term, detail];
-    }),
-  );
+  byId(id).replaceChildren(...termNodes(rows));
+}
+
+function termNodes(rows: readonly (readonly [label: string, value: string])[]): HTMLElement[] {
+  return rows.flatMap(([label, value]) => {
+    const term = document.createElement("dt");
+    term.textContent = label;
+    const detail = document.createElement("dd");
+    detail.textContent = value;
+    return [term, detail];
+  });
 }
 
 function showSource(source: VerifySource): void {
@@ -205,7 +231,9 @@ function showSource(source: VerifySource): void {
     byId(`source-${each}`).setAttribute("aria-pressed", String(each === source));
   }
   byId("bundle-card").hidden = source !== "bundle";
-  byId("query-title").textContent = source === "bundle" ? "2. Copy to check" : "Photo to search for";
+  // Only reached with a server: without one the source cannot change.
+  byId("source-note").hidden = source !== "search";
+  byId("query-title").textContent = source === "bundle" ? "Photo to check" : "Photo to search for";
 }
 
 function showSearch(state: SearchState | null): void {
@@ -234,35 +262,42 @@ function showSearch(state: SearchState | null): void {
 function createCandidate({ bundle, globalDistance }: Candidate): HTMLLIElement {
   const { registrationId, payload } = bundle.reference.manifest;
   const item = document.createElement("li");
-  const details = document.createElement("dl");
-  details.id = `candidate-${registrationId}`;
+  const summary = document.createElement("p");
+  summary.id = `candidate-${registrationId}`;
+  summary.textContent = `Reference ${registrationId.slice(0, 12)}: ${globalDistance} of 64 bits global distance, integrity verified`;
   const button = document.createElement("button");
   button.type = "button";
   button.className = "secondary";
   button.dataset["id"] = registrationId;
-  button.textContent = "Compare with this candidate";
-  button.setAttribute("aria-describedby", details.id);
+  button.textContent = "Compare";
+  button.setAttribute("aria-describedby", summary.id);
   button.addEventListener("click", () => verify.selectCandidate(registrationId));
-  item.append(details, button);
-  for (const [label, value] of [
-    ["Registration ID", registrationId],
-    ["Global distance (computed here)", `${globalDistance} of 64 bits`],
-    ["Manifest integrity", "Verified on this device"],
-    ["Public key fingerprint (SHA-256)", keyFingerprint(payload.publicKey)],
-    ["Device-declared time (signed, not a trusted timestamp)", payload.claimedAt ?? "Not declared"],
-    ["Timestamp", describeTimestamp(bundle)],
-  ] as const) {
-    const term = document.createElement("dt");
-    term.textContent = label;
-    const detail = document.createElement("dd");
-    detail.textContent = value;
-    details.append(term, detail);
-  }
+
+  const details = document.createElement("details");
+  // A timestamp problem must not stay folded away.
+  details.open = bundle.timestamp.status === "error";
+  const toggle = document.createElement("summary");
+  toggle.textContent = "Technical info";
+  const terms = document.createElement("dl");
+  terms.append(
+    ...termNodes([
+      ["Registration ID", registrationId],
+      ["Global distance (computed here)", `${globalDistance} of 64 bits`],
+      ["Manifest integrity", "Verified on this device"],
+      ["Public key fingerprint (SHA-256)", keyFingerprint(payload.publicKey)],
+      ["Device-declared time (signed, not a trusted timestamp)", payload.claimedAt ?? "Not declared"],
+      ["Timestamp", describeTimestamp(bundle)],
+    ]),
+  );
+  details.append(toggle, terms);
+  item.append(summary, button, details);
   return item;
 }
 
 function showBundle(state: BundleState): void {
   byId("reference").hidden = state.status !== "verified";
+  referenceTimestampError = state.status === "verified" && state.bundle.timestamp.status === "error";
+  if (state.status === "error") openSetup();
   if (state.status === "working") return setStatus("bundle-status", "working", "Verifying the bundle...");
   if (state.status === "error") {
     return setStatus("bundle-status", "error", `Bundle rejected. ${state.message}`);
@@ -272,11 +307,15 @@ function showBundle(state: BundleState): void {
   byId("reference-key").textContent = keyFingerprint(payload.publicKey);
   byId("reference-time").textContent = payload.claimedAt ?? "Not declared";
   byId("reference-timestamp").textContent = describeTimestamp(state.bundle);
+  // A timestamp problem must not stay folded away.
+  element("reference-details", HTMLDetailsElement).open = state.bundle.timestamp.status === "error";
   setStatus("bundle-status", "done", "Manifest integrity verified on this device.");
 }
 
 function showQuery(state: QueryState): void {
   clearResult();
+  // Without a comparison on screen, the setup and its messages are what matter.
+  if (state.status !== "compared") openSetup();
   queryPicker.disabled = state.status === "locked";
   switch (state.status) {
     case "locked":
@@ -298,11 +337,42 @@ function showQuery(state: QueryState): void {
         paint(state.image);
       } catch (error) {
         clearResult();
+        openSetup();
         return setStatus("query-status", "error", error instanceof Error ? error.message : "Display failed.");
       }
       render(state.result);
-      return setStatus("query-status", "done", "Compared on this device.");
+      setStatus("query-status", "done", "Compared on this device.");
+      return closeSetup();
   }
+}
+
+function openSetup(): void {
+  setup.open = true;
+  labelSetup("Photo and reference", []);
+}
+
+/** Makes room for the photo. Problems hidden inside are named on the closed section. */
+function closeSetup(): void {
+  const selected = shownSearch?.candidates.find(
+    ({ bundle }) => bundle.reference.manifest.registrationId === shownSearch?.selected,
+  );
+  const alerts: string[] = [];
+  if (shownSearch ? selected?.bundle.timestamp.status === "error" : referenceTimestampError) {
+    alerts.push("Reference timestamp error");
+  }
+  if (shownSearch?.rejected.length) {
+    alerts.push(`Records rejected by local checks: ${shownSearch.rejected.length}`);
+  }
+  labelSetup(shownSearch ? "Change photo or candidate" : "Change photo or reference", alerts);
+  // Focus must not be left on a control that is about to disappear.
+  const hadFocus = setup.contains(document.activeElement);
+  setup.open = false;
+  if (hadFocus) byId("setup-summary").focus({ preventScroll: true });
+}
+
+function labelSetup(label: string, alerts: readonly string[]): void {
+  byId("setup-summary").textContent = [label, ...alerts].join(". ");
+  byId("setup-summary").dataset["alert"] = String(alerts.length > 0);
 }
 
 function clearResult(): void {
@@ -328,7 +398,9 @@ function paint({ data, width, height }: DecodedImage): void {
   full.width = 0;
   full.height = 0;
   // The frame matches the canvas at every size, so percentage boxes line up.
-  byId("frame").style.width = `min(100%, ${canvas.width}px, ${(70 * canvas.width) / canvas.height}vh)`;
+  // The height leaves room for what is above, so the whole photo fits a desktop window.
+  byId("frame").style.width =
+    `min(100%, ${canvas.width}px, calc(max(20rem, 100vh - 14rem) * ${canvas.width / canvas.height}))`;
   byId("frame").hidden = false;
 }
 
@@ -338,75 +410,57 @@ function context(target: HTMLCanvasElement): CanvasRenderingContext2D {
   return found;
 }
 
-const HEADLINES = {
-  differences_detected: {
-    tone: "different",
-    headline: "Differences detected relative to the reference",
-    explanation:
-      "At least one region is above a color or structure threshold. Recompression or color processing can also cause this.",
-  },
-  inconclusive: {
-    tone: "neutral",
-    headline: "Inconclusive",
-    explanation:
-      "No region is above a threshold, but some are too flat to compare structure, so a structural change there cannot be ruled out.",
-  },
-  no_differences_detected: {
-    tone: "same",
-    headline: "No differences detected",
-    explanation:
-      "No region is above the thresholds. This does not show that the files are identical: fine details can be missed.",
-  },
-} as const;
-
-const MODE_NOTES: Record<ViewMode, string> = {
-  combined:
-    "Shade: the larger of the structure and color values, each on its own fixed scale. Hatched regions have no usable structure, so their shade is color only.",
-  structure:
-    "Shade: structure hash distance out of 64 bits. Gray hatched regions have too little texture: structure is unavailable there, which does not mean unchanged.",
-  color:
-    "Shade: the larger of the mean and standard deviation RGB channel deltas, out of 255. Flat regions are measured like any other.",
-};
-
 byId("ramp").style.background =
-  `linear-gradient(to right, ${[0, 0.25, 0.5, 0.75, 1].map((strength) => heatColor(strength)).join(", ")})`;
+  `linear-gradient(to right, ${[0.25, 0.5, 0.75, 1].map((strength) => heatColor(strength)).join(", ")})`;
 
 function render(inspection: RegionalInspection): void {
-  const { status, globalDistance, exceedsGlobalThreshold, policy } = inspection;
-  const { tone, headline, explanation } = HEADLINES[status];
-  const counts = regionCounts(inspection);
-  byId("headline").textContent = headline;
-  byId("explanation").textContent = explanation;
-  byId("global-note").textContent = exceedsGlobalThreshold
-    ? `Global distance ${globalDistance} of 64 bits, above the search cutoff of ${policy.globalMaxHamming}. The cutoff picks candidate references in a search; you chose this reference, so every region is still compared. A high value can come from large edits, different framing or a different photo.`
-    : `Global distance ${globalDistance} of 64 bits, within the search cutoff of ${policy.globalMaxHamming}. It is context only.`;
-  byId("counts").textContent =
-    `${counts.different} of ${counts.total} regions are above at least one threshold and ${counts.inconclusive} are inconclusive. ` +
-    `Color above threshold: ${counts.color}. Structure above threshold: ${counts.structure}. ` +
-    `Structure unavailable (too little texture): ${counts.structureUnavailable}.`;
+  const summary = summarizeResult(inspection);
+  byId("headline").textContent = summary.headline;
+  byId("context").textContent = summary.context;
+  byId("explanation").textContent = summary.explanation;
+  byId("summary-structure").textContent = summary.structure;
+  byId("summary-color").textContent = summary.color;
+  byId("counts").textContent = summary.brief;
+  byId("count-note").textContent = summary.note;
+  const global = describeGlobal(inspection);
+  showTerms("global-values", global.rows);
+  byId("global-note").textContent = global.note;
   regionView.load(inspection);
-  byId("result").dataset["tone"] = tone;
+  byId("result").dataset["tone"] = summary.tone;
   byId("result").hidden = false;
 }
 
-function showRegions({ inspection, mode, selected }: RegionViewState): void {
+function showRegions(state: RegionViewState): void {
+  const { inspection, mode, selected, opacity, shown, held } = state;
   for (const each of VIEW_MODES) byId(`view-${each}`).setAttribute("aria-pressed", String(each === mode));
-  byId("mode-note").textContent = MODE_NOTES[mode];
-  if (inspection !== shownInspection) {
-    shownInspection = inspection;
+  opacityRange.value = String(opacity);
+  byId("overlay-opacity-value").textContent = `${opacity}%`;
+  overlayShown.checked = shown;
+  holdButton.dataset["held"] = String(held);
+  regionLayer.style.setProperty("--overlay-opacity", String(opacity / 100));
+  regionLayer.classList.toggle("off", !shown || held);
+
+  const previous = drawn;
+  drawn = state;
+  const replaced = inspection !== (previous?.inspection ?? null);
+  const reselected = selected !== (previous?.selected ?? null);
+  if (previous && !replaced && !reselected && mode === previous.mode) return;
+  if (replaced) {
     cells = inspection ? inspection.regions.map(createCell) : [];
     regionLayer.replaceChildren(...cells);
   }
   cells.forEach((cell, index) => {
     const region = inspection!.regions[index]!;
-    const { strength, structureMissing } = overlayFor(region, mode);
-    cell.style.backgroundColor = strength === null ? "" : heatColor(strength);
-    cell.classList.toggle("unavailable", strength === null);
+    const { strength, structureMissing, differs } = overlayFor(region, mode);
+    cell.style.setProperty("--shade", differs && strength !== null ? heatColor(strength) : "transparent");
+    cell.classList.toggle("differs", differs);
     cell.classList.toggle("no-structure", structureMissing);
     cell.setAttribute("aria-pressed", String(index === selected));
     cell.setAttribute("aria-label", `${regionName(region)}: ${summarizeRegion(region)}`);
   });
-  showDetails(inspection, selected);
+  byId("legend-missing").hidden = mode === "color";
+  byId("mode-note").textContent = inspection ? viewNote(inspection, mode) : "";
+  if (!previous || replaced || reselected) showDetails(inspection, selected);
 }
 
 function showDetails(inspection: RegionalInspection | null, selected: number | null): void {
@@ -414,8 +468,47 @@ function showDetails(inspection: RegionalInspection | null, selected: number | n
   byId("region-title").textContent = region ? regionName(region) : "No region selected";
   byId("region-summary").textContent = region
     ? summarizeRegion(region)
-    : "Click a region of the photo, or focus one, move with the arrow keys and press Enter.";
+    : "Select a square on the photo. With a keyboard: Tab to the photo, move with the arrow keys, press Enter.";
+  byId("region-readings").replaceChildren(
+    ...(inspection && region ? regionReadings(region, inspection).map(createReading) : []),
+  );
+  byId("region-details").hidden = !region;
   showTerms("region-values", inspection && region ? describeRegion(region, inspection) : []);
+}
+
+/** The bar repeats the text on a linear scale, with a tick at the threshold. */
+function createReading({ label, value, max, threshold, text, context }: Reading): HTMLDivElement {
+  const reading = document.createElement("div");
+  reading.className = "reading";
+  const heading = document.createElement("h4");
+  heading.textContent = label;
+  const amount = document.createElement("p");
+  amount.textContent = text;
+  const limit = document.createElement("p");
+  limit.className = "hint";
+  limit.textContent = context;
+  reading.append(heading, amount);
+  if (value !== null) {
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    bar.setAttribute("role", "meter");
+    bar.setAttribute("aria-label", `${label} measurement`);
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", String(max));
+    bar.setAttribute("aria-valuenow", String(value));
+    bar.setAttribute("aria-valuetext", `${text}. ${context}`);
+    const fill = document.createElement("span");
+    fill.style.width = `${(100 * value) / max}%`;
+    bar.append(fill);
+    if (threshold !== null) {
+      const tick = document.createElement("i");
+      tick.style.left = `${(100 * threshold) / max}%`;
+      bar.append(tick);
+    }
+    reading.append(bar);
+  }
+  reading.append(limit);
+  return reading;
 }
 
 function createCell({ index, box: { x, y, width, height } }: RegionMeasurement): HTMLButtonElement {
