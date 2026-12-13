@@ -400,7 +400,7 @@ function paint({ data, width, height }: DecodedImage): void {
   // The frame matches the canvas at every size, so percentage boxes line up.
   // The height leaves room for what is above, so the whole photo fits a desktop window.
   byId("frame").style.width =
-    `min(100%, ${canvas.width}px, calc(max(20rem, 100vh - 14rem) * ${canvas.width / canvas.height}))`;
+    `min(100% - 16px, ${canvas.width}px, calc(max(20rem, 100vh - 16.5rem) * ${canvas.width / canvas.height}))`;
   byId("frame").hidden = false;
 }
 
@@ -415,6 +415,7 @@ byId("ramp").style.background =
 
 function render(inspection: RegionalInspection): void {
   const summary = summarizeResult(inspection);
+  byId("verdict-label").textContent = summary.label;
   byId("headline").textContent = summary.headline;
   byId("context").textContent = summary.context;
   byId("explanation").textContent = summary.explanation;
@@ -451,14 +452,18 @@ function showRegions(state: RegionViewState): void {
   }
   cells.forEach((cell, index) => {
     const region = inspection!.regions[index]!;
-    const { strength, structureMissing, differs } = overlayFor(region, mode);
+    const exact = inspection!.fingerprintsEqual;
+    const { strength, structureMissing, differs } = overlayFor(region, mode, exact);
     cell.style.setProperty("--shade", differs && strength !== null ? heatColor(strength) : "transparent");
     cell.classList.toggle("differs", differs);
     cell.classList.toggle("no-structure", structureMissing);
     cell.setAttribute("aria-pressed", String(index === selected));
-    cell.setAttribute("aria-label", `${regionName(region)}: ${summarizeRegion(region)}`);
+    cell.setAttribute("aria-label", `${regionName(region)}: ${summarizeRegion(region, exact)}`);
   });
-  byId("legend-missing").hidden = mode === "color";
+  const exact = inspection?.fingerprintsEqual ?? false;
+  byId("legend-differs").hidden = exact;
+  byId("legend-missing").hidden = mode === "color" || exact;
+  byId("legend-unmarked").textContent = exact ? "Unmarked: descriptors match" : "Unmarked: below threshold";
   byId("mode-note").textContent = inspection ? viewNote(inspection, mode) : "";
   if (!previous || replaced || reselected) showDetails(inspection, selected);
 }
@@ -467,7 +472,7 @@ function showDetails(inspection: RegionalInspection | null, selected: number | n
   const region = selected === null ? undefined : inspection?.regions[selected];
   byId("region-title").textContent = region ? regionName(region) : "No region selected";
   byId("region-summary").textContent = region
-    ? summarizeRegion(region)
+    ? summarizeRegion(region, inspection!.fingerprintsEqual)
     : "Select a square on the photo. With a keyboard: Tab to the photo, move with the arrow keys, press Enter.";
   byId("region-readings").replaceChildren(
     ...(inspection && region ? regionReadings(region, inspection).map(createReading) : []),

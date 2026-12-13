@@ -58,8 +58,9 @@ How the website treats the server:
 
 ## Reading the result
 
-The photo takes priority after comparison: setup collapses, with structure and color counts above the image. **Change photo or reference** reopens the controls. Errors reopen setup; timestamp errors remain indicated even when it is closed.
+The photo takes priority after comparison: setup collapses, and a labelled verdict with its region counts sits above the image. **Change photo or reference** reopens the controls. Errors reopen setup; timestamp errors remain indicated even when it is closed.
 
+- **Fingerprint matches** appears when the global hash and every region descriptor, including luminance variance, equal the reference. No region is hatched, even where a flat area would otherwise leave the result inconclusive; the inspector and **Result details** still report that limit. It does not prove that the files or pixels are identical, or anything about authenticity. Any difference in a stored field, however small, uses the wording below.
 - **Structure differs in X of Y assessable regions** counts regions above the structure threshold out of those with enough texture. **Color differs in Z of N regions** counts regions above a color threshold out of all regions. The counts can overlap and do not represent edited pixels or confidence.
 - **Structure** is the default. Only regions above a threshold in the selected view are outlined and shaded. Unmarked regions can still be selected; a note identifies differences omitted by the current view.
 
@@ -70,7 +71,7 @@ The photo takes priority after comparison: setup collapses, with structure and c
 | Combined | Either | Larger of the two fractions available | |
 
 - Shading uses the square root of the fraction of full scale, yellow for smaller and red for larger values. The scale is fixed across photos. It is not a probability or an object outline.
-- Regions with insufficient texture are hatched in Structure and Combined. This means structure is unavailable, not unchanged. Color is still measured.
+- Unless the whole fingerprint matches, regions with insufficient texture are hatched in Structure and Combined. This means structure is unavailable, not unchanged. Color is still measured.
 - **Opacity**, **Hold to hide** (pointer, Space or Enter) and **Show overlay** control the overlay without changing measurements.
 - Selecting a region by click, or arrow keys and Enter, shows measurement bars and signed thresholds. **Measurement details** contains the full readings.
 - **Result details** contains caveats, global distance, search cutoff and global fingerprint agreement: `(64 - distance) / 64`, the share of matching hash bits, not the share of the image unchanged.
@@ -219,6 +220,7 @@ The grid is part of the signed processing profile: 4 x 4 (16 regions), 8 x 8 (64
 - The grid is configurable (4 x 4, 8 x 8 or 16 x 16) instead of fixed at 64 regions.
 - With an imported bundle, the global threshold does not gate the regional comparison, because the reference was chosen explicitly. Search, `compareFingerprints` and the evaluation CLI still apply it.
 - The demo photo set is committed in `demos/photos/` instead of living only in the shared folder.
+- The website reports an exact fingerprint match as such. The comparison status defined in the contract, which the evaluation CLI reports, stays inconclusive for flat regions.
 
 ## License
 

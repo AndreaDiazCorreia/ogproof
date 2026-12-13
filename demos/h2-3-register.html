@@ -85,23 +85,37 @@
       #candidates details { grid-column: 1 / -1; margin: 0; }
 
       #result { border-top: 1px solid var(--ink); padding-top: 0.4rem; }
-      .verdict { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1rem; }
+      /* Verdict first, evidence beside it. Each tone differs in words and rule style, not only color. */
+      .verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 2rem; padding-bottom: 0.15rem; }
       .verdict p { margin: 0; }
-      #headline { font: 400 1.5rem/1.3 var(--serif); letter-spacing: normal; text-transform: none; margin: 0; }
+      .finding { border-left: 4px solid var(--muted); padding-left: 0.85rem; }
+      #verdict-label { font-size: 0.7rem; font-weight: 700; line-height: 1.2; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+      #headline { font: 400 2rem/1.1 var(--serif); letter-spacing: -0.01em; text-transform: none; margin: 0; }
+      #context { font-size: 0.875rem; line-height: 1.35; }
+      #result[data-tone="match"] .finding { border-left: 6px double var(--accent); }
+      #result[data-tone="different"] .finding { border-left-color: #a8430f; }
+      #result[data-tone="different"] #verdict-label { color: #8f380c; }
+      #result[data-tone="neutral"] .finding { border-left: 4px dashed var(--warning); }
+      #result[data-tone="neutral"] #verdict-label { color: var(--warning); }
+      .evidence { margin-left: auto; border-left: 1px solid var(--line); padding-left: 1.25rem; font-variant-numeric: tabular-nums; line-height: 1.4; }
       .count { font-weight: 650; }
-      #counts:empty, #mode-note:empty, #count-note:empty { display: none; }
+      .count:empty, #counts:empty, #mode-note:empty, #count-note:empty { display: none; }
       .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; gap: 2rem; align-items: start; margin-top: 0.5rem; }
       .viewer, .side { min-width: 0; }
-      .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 0.5rem; font-size: 0.9rem; }
+      .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 0.5rem; padding: 0.3rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 0.875rem; }
+      .toolbar .segmented { border: 0; background: none; }
+      .toolbar .segmented button { border-radius: 2px; padding: 0.35rem 0.75rem; }
+      .toolbar .segmented button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
       .toolbar label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
       .toolbar input { accent-color: var(--accent); margin: 0; }
       #overlay-opacity { width: 6rem; height: 1.75rem; }
       #overlay-opacity-value { min-width: 2.75rem; font-variant-numeric: tabular-nums; }
-      #overlay-hold { padding: 0.4rem 0.8rem; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+      #overlay-hold { padding: 0.3rem 0.75rem; border-color: var(--line); color: var(--ink);touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
       #overlay-hold[data-held="true"] { background: var(--accent); color: var(--on-accent); }
 
       /* Regions are positioned in percent of the frame, which matches the canvas. */
-      #frame { position: relative; margin: 0 auto; line-height: 0; }
+      /* The shadow is a dark mount that hugs the photo at any aspect ratio. */
+      #frame { position: relative; margin: 8px auto; line-height: 0; box-shadow: 0 0 0 8px #262420; }
       #frame canvas { display: block; width: 100%; height: auto; background: #fff; }
       #regions { position: absolute; inset: 0; --overlay-opacity: 0.8; }
       .region { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
@@ -123,7 +137,8 @@
       .key.chosen { border: 0; box-shadow: 0 0 0 1px #111, inset 0 0 0 2px #fff, inset 0 0 0 4px #111; }
 
       .side { position: sticky; top: 0.5rem; max-height: calc(100vh - 1rem); overflow-y: auto; }
-      #inspector { border-top: 1px solid var(--line); padding-top: 0.75rem; }
+      #inspector { border-top: 2px solid var(--ink); padding-top: 0.6rem; }
+      #inspector h2 { margin-bottom: 0.35rem; color: var(--muted); font-size: 0.7rem; letter-spacing: 0.14em; }
       #region-title { font: 400 1.3rem/1.2 var(--serif); margin: 0; }
       #region-summary { color: var(--muted); }
       .reading { border-top: 1px solid var(--line); margin-top: 0.75rem; padding-top: 0.6rem; }
@@ -148,6 +163,7 @@
       @media (max-width: 52rem) {
         .workspace { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
         .side { position: static; max-height: none; }
+        .evidence { margin-left: 0; border-left: 0; padding-left: 0; }
       }
       @media (max-width: 30rem) {
         #candidates li { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; justify-items: start; }
@@ -240,11 +256,16 @@
 
           <div id="result" hidden>
             <div class="verdict" aria-live="polite">
-              <h2 id="headline"></h2>
-              <p id="context" class="hint"></p>
-              <p id="summary-structure" class="count"></p>
-              <p id="summary-color" class="count"></p>
-              <p id="counts" class="hint"></p>
+              <div class="finding">
+                <p id="verdict-label"></p>
+                <h2 id="headline"></h2>
+                <p id="context" class="hint"></p>
+              </div>
+              <div class="evidence">
+                <p id="summary-structure" class="count"></p>
+                <p id="summary-color" class="count"></p>
+                <p id="counts" class="hint"></p>
+              </div>
             </div>
 
             <div class="workspace">
@@ -268,16 +289,17 @@
                   <div id="regions" role="group" aria-label="Photo regions"></div>
                 </div>
                 <div class="legend">
-                  <span><i id="ramp" class="key" aria-hidden="true"></i>Differs (yellow small, red large)</span>
+                  <span id="legend-differs"><i id="ramp" class="key" aria-hidden="true"></i>Differs (yellow small, red large)</span>
                   <span id="legend-missing"><i class="key missing" aria-hidden="true"></i>Structure unavailable</span>
                   <span><i class="key chosen" aria-hidden="true"></i>Selected</span>
-                  <span>Unmarked: below threshold</span>
+                  <span id="legend-unmarked">Unmarked: below threshold</span>
                 </div>
               </div>
 
               <div class="side">
                 <p id="mode-note" class="hint" role="status"></p>
                 <aside id="inspector" aria-label="Selected region" aria-live="polite">
+                  <h2>Inspection</h2>
                   <h3 id="region-title"></h3>
                   <p id="region-summary"></p>
                   <div id="region-readings"></div>
@@ -821,9 +843,21 @@
 				exceedsGlobalThreshold: globalDistance > policy.globalMaxHamming,
 				policy,
 				status: aggregate(regions),
-				regions
+				regions,
+				fingerprintsEqual: sameFingerprints(checked.value)
 			}
 		};
+	}
+	/**
+	* Compares the stored fields themselves, never distances or thresholds. Both
+	* sides are validated and share a grid size, which fixes the whole profile.
+	*/
+	function sameFingerprints({ query, reference }) {
+		const sameRgb = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+		return query.globalHash === reference.globalHash && query.tiles.every((tile, position) => {
+			const other = reference.tiles[position];
+			return tile.index === other.index && tile.structureHash === other.structureHash && sameRgb(tile.meanRgb, other.meanRgb) && sameRgb(tile.stdRgb, other.stdRgb) && tile.lumaVariance === other.lumaVariance;
+		});
 	}
 	/** The preconditions shared by both operations on a verified reference. */
 	function fromVerifiedReference(input) {
@@ -7843,12 +7877,12 @@
 		};
 	}
 	var colorDiffers = ({ exceeds }) => exceeds.meanColor || exceeds.stdColor;
-	function overlayFor(region, mode) {
+	function overlayFor(region, mode, fingerprintsEqual = false) {
 		const { structure, color } = signals(region);
 		const fraction = mode === "structure" ? structure : mode === "color" ? color : Math.max(color, structure ?? 0);
 		return {
 			strength: fraction === null ? null : Math.sqrt(fraction),
-			structureMissing: mode !== "color" && structure === null,
+			structureMissing: !fingerprintsEqual && mode !== "color" && structure === null,
 			differs: mode !== "color" && region.exceeds.structure || mode !== "structure" && colorDiffers(region)
 		};
 	}
@@ -7857,7 +7891,8 @@
 		return `hsl(${Math.round(60 * (1 - strength))} 100% 45% / ${(.75 * strength).toFixed(3)})`;
 	}
 	/** Which kind of measurement is above its threshold, never how large it looks. */
-	function summarizeRegion({ exceeds, structureReliable }) {
+	function summarizeRegion({ exceeds, structureReliable }, fingerprintsEqual = false) {
+		if (fingerprintsEqual) return structureReliable ? "Descriptors match" : "Descriptors match; structure limited (too little texture)";
 		const color = exceeds.meanColor || exceeds.stdColor;
 		if (!structureReliable) return color ? "Color above threshold; structure unavailable" : "Color below thresholds; structure unavailable";
 		if (color) return exceeds.structure ? "Both color and structure above thresholds" : "Mostly color";
@@ -7890,21 +7925,41 @@
 	var HEADLINES = {
 		differences_detected: {
 			tone: "different",
+			label: "Above thresholds",
 			headline: "Differences detected",
 			explanation: "Recompression or color processing can also cause differences."
 		},
 		inconclusive: {
 			tone: "neutral",
+			label: "Incomplete comparison",
 			headline: "Inconclusive",
 			explanation: "No region is above a threshold, but a structural change cannot be ruled out where the photo is too flat."
 		},
 		no_differences_detected: {
 			tone: "same",
+			label: "Within thresholds",
 			headline: "No differences detected",
 			explanation: "This does not show that the files are identical: fine details can be missed."
 		}
 	};
 	var plural = (count) => count === 1 ? "region" : "regions";
+	/**
+	* Equal fingerprints are stronger evidence than the thresholds, so they replace
+	* the headline and counts. How much structure was assessable stays in the note.
+	*/
+	function summarizeMatch({ total, structureUnavailable }) {
+		return {
+			tone: "match",
+			label: "Exact descriptor match",
+			headline: "Fingerprint matches",
+			context: "All stored descriptors match the reference",
+			explanation: "This does not prove identical files or pixels, or anything about authenticity. Where a photo has little texture, what its structure descriptors can show stays limited.",
+			structure: `${total} of ${total} region descriptors match`,
+			color: "",
+			brief: "",
+			note: structureUnavailable === 0 ? "" : `Structure was assessable in ${total - structureUnavailable} of ${total} regions; ${structureUnavailable} ${structureUnavailable === 1 ? "has" : "have"} too little texture.`
+		};
+	}
 	/**
 	* The headline and the two region counts. Structure is counted over the regions
 	* where it can be assessed, color over all of them. Neither is a share of pixels
@@ -7912,6 +7967,7 @@
 	*/
 	function summarizeResult(inspection) {
 		const counts = regionCounts(inspection);
+		if (inspection.fingerprintsEqual) return summarizeMatch(counts);
 		const assessable = counts.total - counts.structureUnavailable;
 		const both = inspection.regions.filter((region) => region.exceeds.structure && colorDiffers(region)).length;
 		const brief = [];
@@ -7956,7 +8012,7 @@
 		return `${count} ${plural(count)} with ${other} differences only ${count === 1 ? "is" : "are"} not marked in this view.`;
 	}
 	/** The two measurements of one region, each against its signed threshold. */
-	function regionReadings(region, { policy }) {
+	function regionReadings(region, { policy, fingerprintsEqual }) {
 		const { structureReliable, structureDistance, meanColorDistance, stdColorDistance } = region;
 		const { structureMaxHamming, meanColorMaxDelta, stdColorMaxDelta } = policy;
 		const delta = Math.max(meanColorDistance, stdColorDistance);
@@ -7968,7 +8024,7 @@
 			max: FULL_SCALE.structure,
 			threshold: structureMaxHamming,
 			text: structureReliable ? `${structureDistance} of 64 bits differ` : "Unavailable: too little texture",
-			context: structureReliable ? `${region.exceeds.structure ? "Above" : "Not above"} the threshold of ${structureMaxHamming}` : "Not assessed. This does not mean unchanged."
+			context: structureReliable ? `${region.exceeds.structure ? "Above" : "Not above"} the threshold of ${structureMaxHamming}` : fingerprintsEqual ? "The stored descriptors match. This is not a structural assessment." : "Not assessed. This does not mean unchanged."
 		}, {
 			label: "Color",
 			value: delta,
@@ -8582,7 +8638,7 @@
 		context(canvas).drawImage(full, 0, 0, canvas.width, canvas.height);
 		full.width = 0;
 		full.height = 0;
-		byId("frame").style.width = `min(100%, ${canvas.width}px, calc(max(20rem, 100vh - 14rem) * ${canvas.width / canvas.height}))`;
+		byId("frame").style.width = `min(100% - 16px, ${canvas.width}px, calc(max(20rem, 100vh - 16.5rem) * ${canvas.width / canvas.height}))`;
 		byId("frame").hidden = false;
 	}
 	function context(target) {
@@ -8598,6 +8654,7 @@
 	].map((strength) => heatColor(strength)).join(", ")})`;
 	function render(inspection) {
 		const summary = summarizeResult(inspection);
+		byId("verdict-label").textContent = summary.label;
 		byId("headline").textContent = summary.headline;
 		byId("context").textContent = summary.context;
 		byId("explanation").textContent = summary.explanation;
@@ -8632,21 +8689,25 @@
 		}
 		cells.forEach((cell, index) => {
 			const region = inspection.regions[index];
-			const { strength, structureMissing, differs } = overlayFor(region, mode);
+			const exact = inspection.fingerprintsEqual;
+			const { strength, structureMissing, differs } = overlayFor(region, mode, exact);
 			cell.style.setProperty("--shade", differs && strength !== null ? heatColor(strength) : "transparent");
 			cell.classList.toggle("differs", differs);
 			cell.classList.toggle("no-structure", structureMissing);
 			cell.setAttribute("aria-pressed", String(index === selected));
-			cell.setAttribute("aria-label", `${regionName(region)}: ${summarizeRegion(region)}`);
+			cell.setAttribute("aria-label", `${regionName(region)}: ${summarizeRegion(region, exact)}`);
 		});
-		byId("legend-missing").hidden = mode === "color";
+		const exact = inspection?.fingerprintsEqual ?? false;
+		byId("legend-differs").hidden = exact;
+		byId("legend-missing").hidden = mode === "color" || exact;
+		byId("legend-unmarked").textContent = exact ? "Unmarked: descriptors match" : "Unmarked: below threshold";
 		byId("mode-note").textContent = inspection ? viewNote(inspection, mode) : "";
 		if (!previous || replaced || reselected) showDetails(inspection, selected);
 	}
 	function showDetails(inspection, selected) {
 		const region = selected === null ? void 0 : inspection?.regions[selected];
 		byId("region-title").textContent = region ? regionName(region) : "No region selected";
-		byId("region-summary").textContent = region ? summarizeRegion(region) : "Select a square on the photo. With a keyboard: Tab to the photo, move with the arrow keys, press Enter.";
+		byId("region-summary").textContent = region ? summarizeRegion(region, inspection.fingerprintsEqual) : "Select a square on the photo. With a keyboard: Tab to the photo, move with the arrow keys, press Enter.";
 		byId("region-readings").replaceChildren(...inspection && region ? regionReadings(region, inspection).map(createReading) : []);
 		byId("region-details").hidden = !region;
 		showTerms("region-values", inspection && region ? describeRegion(region, inspection) : []);

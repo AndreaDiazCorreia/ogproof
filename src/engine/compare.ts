@@ -45,6 +45,12 @@ export interface RegionalInspection {
   readonly status: VisualStatus;
   /** Exactly grid.size ** 2 row-major measurements. */
   readonly regions: readonly RegionMeasurement[];
+  /**
+   * Every validated fingerprint field equals the reference's. It does not show
+   * that the files or pixels are identical, and it changes neither the status
+   * nor any region's reliability.
+   */
+  readonly fingerprintsEqual: boolean;
 }
 
 /**
@@ -84,8 +90,30 @@ export function inspectRegions(input: CompareFingerprintsInput): Result<Regional
       policy,
       status: aggregate(regions),
       regions,
+      fingerprintsEqual: sameFingerprints(checked.value),
     },
   };
+}
+
+/**
+ * Compares the stored fields themselves, never distances or thresholds. Both
+ * sides are validated and share a grid size, which fixes the whole profile.
+ */
+function sameFingerprints({ query, reference }: VisualComparisonInput): boolean {
+  const sameRgb = (a: RgbTuple, b: RgbTuple) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+  return (
+    query.globalHash === reference.globalHash &&
+    query.tiles.every((tile, position) => {
+      const other = reference.tiles[position]!;
+      return (
+        tile.index === other.index &&
+        tile.structureHash === other.structureHash &&
+        sameRgb(tile.meanRgb, other.meanRgb) &&
+        sameRgb(tile.stdRgb, other.stdRgb) &&
+        tile.lumaVariance === other.lumaVariance
+      );
+    })
+  );
 }
 
 /** The preconditions shared by both operations on a verified reference. */

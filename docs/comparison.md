@@ -22,6 +22,9 @@ The engine is pure and contains no threshold values.
   threshold, even when color already settles the status) and `exceeds`, which
   says whether the structure, mean color and std color values are above their
   thresholds. It is an engine operation, not part of the shared contract.
+  Its `fingerprintsEqual` flag is computed on the device and means that every
+  descriptor equals the reference's, global hash included; it implies no file or
+  pixel identity and does not change the policy status.
 - `validateFingerprintSet` and `validatePolicy` check unknown input.
 
 Errors: `invalid_fingerprint` for malformed descriptors, `unsupported_profile`

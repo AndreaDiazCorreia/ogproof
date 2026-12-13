@@ -31,14 +31,19 @@ export function signals(region: RegionMeasurement): { structure: number | null; 
 
 const colorDiffers = ({ exceeds }: RegionMeasurement) => exceeds.meanColor || exceeds.stdColor;
 
-export function overlayFor(region: RegionMeasurement, mode: ViewMode): RegionOverlay {
+export function overlayFor(
+  region: RegionMeasurement,
+  mode: ViewMode,
+  /** The whole fingerprint equals the reference's, so missing structure is not marked. */
+  fingerprintsEqual = false,
+): RegionOverlay {
   const { structure, color } = signals(region);
   const fraction =
     mode === "structure" ? structure : mode === "color" ? color : Math.max(color, structure ?? 0);
   return {
     // The square root keeps small differences visible without reordering any.
     strength: fraction === null ? null : Math.sqrt(fraction),
-    structureMissing: mode !== "color" && structure === null,
+    structureMissing: !fingerprintsEqual && mode !== "color" && structure === null,
     differs:
       (mode !== "color" && region.exceeds.structure) || (mode !== "structure" && colorDiffers(region)),
   };
@@ -50,7 +55,15 @@ export function heatColor(strength: number): string {
 }
 
 /** Which kind of measurement is above its threshold, never how large it looks. */
-export function summarizeRegion({ exceeds, structureReliable }: RegionMeasurement): string {
+export function summarizeRegion(
+  { exceeds, structureReliable }: RegionMeasurement,
+  fingerprintsEqual = false,
+): string {
+  if (fingerprintsEqual) {
+    return structureReliable
+      ? "Descriptors match"
+      : "Descriptors match; structure limited (too little texture)";
+  }
   const color = exceeds.meanColor || exceeds.stdColor;
   if (!structureReliable) {
     return color
@@ -114,17 +127,20 @@ export function regionCounts({ regions }: RegionalInspection) {
 const HEADLINES = {
   differences_detected: {
     tone: "different",
+    label: "Above thresholds",
     headline: "Differences detected",
     explanation: "Recompression or color processing can also cause differences.",
   },
   inconclusive: {
     tone: "neutral",
+    label: "Incomplete comparison",
     headline: "Inconclusive",
     explanation:
       "No region is above a threshold, but a structural change cannot be ruled out where the photo is too flat.",
   },
   no_differences_detected: {
     tone: "same",
+    label: "Within thresholds",
     headline: "No differences detected",
     explanation: "This does not show that the files are identical: fine details can be missed.",
   },
@@ -133,12 +149,35 @@ const HEADLINES = {
 const plural = (count: number) => (count === 1 ? "region" : "regions");
 
 /**
+ * Equal fingerprints are stronger evidence than the thresholds, so they replace
+ * the headline and counts. How much structure was assessable stays in the note.
+ */
+function summarizeMatch({ total, structureUnavailable }: ReturnType<typeof regionCounts>) {
+  return {
+    tone: "match",
+    label: "Exact descriptor match",
+    headline: "Fingerprint matches",
+    context: "All stored descriptors match the reference",
+    explanation:
+      "This does not prove identical files or pixels, or anything about authenticity. Where a photo has little texture, what its structure descriptors can show stays limited.",
+    structure: `${total} of ${total} region descriptors match`,
+    color: "",
+    brief: "",
+    note:
+      structureUnavailable === 0
+        ? ""
+        : `Structure was assessable in ${total - structureUnavailable} of ${total} regions; ${structureUnavailable} ${structureUnavailable === 1 ? "has" : "have"} too little texture.`,
+  };
+}
+
+/**
  * The headline and the two region counts. Structure is counted over the regions
  * where it can be assessed, color over all of them. Neither is a share of pixels
  * or a confidence.
  */
 export function summarizeResult(inspection: RegionalInspection) {
   const counts = regionCounts(inspection);
+  if (inspection.fingerprintsEqual) return summarizeMatch(counts);
   const assessable = counts.total - counts.structureUnavailable;
   const both = inspection.regions.filter(
     (region) => region.exceeds.structure && colorDiffers(region),
@@ -215,7 +254,7 @@ export interface Reading {
 /** The two measurements of one region, each against its signed threshold. */
 export function regionReadings(
   region: RegionMeasurement,
-  { policy }: RegionalInspection,
+  { policy, fingerprintsEqual }: RegionalInspection,
 ): readonly Reading[] {
   const { structureReliable, structureDistance, meanColorDistance, stdColorDistance } = region;
   const { structureMaxHamming, meanColorMaxDelta, stdColorMaxDelta } = policy;
@@ -234,7 +273,9 @@ export function regionReadings(
       text: structureReliable ? `${structureDistance} of 64 bits differ` : "Unavailable: too little texture",
       context: structureReliable
         ? `${region.exceeds.structure ? "Above" : "Not above"} the threshold of ${structureMaxHamming}`
-        : "Not assessed. This does not mean unchanged.",
+        : fingerprintsEqual
+          ? "The stored descriptors match. This is not a structural assessment."
+          : "Not assessed. This does not mean unchanged.",
     },
     {
       label: "Color",

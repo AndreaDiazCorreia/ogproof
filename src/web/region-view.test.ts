@@ -111,6 +111,7 @@ const inspection = {
   exceedsGlobalThreshold: false,
   policy: APP_POLICY,
   status: "differences_detected",
+  fingerprintsEqual: false,
   regions: [
     region({ status: "difference_detected", meanColorDistance: 13 }, { meanColor: true }),
     region({ status: "difference_detected", structureDistance: 11 }, { structure: true }),
@@ -218,6 +219,50 @@ test("readings give each measurement its threshold, and no value for missing str
   const [, mixed] = regionReadings(inspection.regions[0], split);
   assert.equal(mixed!.threshold, null);
   assert.equal(mixed!.context, "Above the thresholds (mean 12, standard deviation 8)");
+});
+
+const flatRegion = region({ status: "inconclusive", structureReliable: false });
+const exact = {
+  ...inspection,
+  status: "inconclusive",
+  fingerprintsEqual: true,
+  regions: [region(), flatRegion],
+} as const;
+
+test("equal fingerprints read as a match, with no hatching and the limits kept in detail", () => {
+  const summary = summarizeResult(exact);
+  assert.equal(summary.headline, "Fingerprint matches");
+  assert.deepEqual([summary.tone, summary.label], ["match", "Exact descriptor match"]);
+  assert.equal(summary.context, "All stored descriptors match the reference");
+  assert.equal(summary.structure, "2 of 2 region descriptors match");
+  assert.deepEqual([summary.color, summary.brief], ["", ""]);
+  assert.match(summary.explanation, /does not prove identical files or pixels/);
+  assert.equal(summary.note, "Structure was assessable in 1 of 2 regions; 1 has too little texture.");
+
+  for (const mode of VIEW_MODES) {
+    const overlay = overlayFor(flatRegion, mode, true);
+    assert.deepEqual([overlay.structureMissing, overlay.differs], [false, false]);
+  }
+  // The measurement stays unavailable; only its marking changes.
+  assert.equal(overlayFor(flatRegion, "structure", true).strength, null);
+  assert.equal(summarizeRegion(flatRegion, true), "Descriptors match; structure limited (too little texture)");
+  assert.equal(summarizeRegion(region(), true), "Descriptors match");
+  const [structure] = regionReadings(flatRegion, exact);
+  assert.equal(structure!.value, null);
+  assert.match(structure!.context, /descriptors match\. This is not a structural assessment/);
+  assert.equal(new Map(describeGlobal(exact).rows).get("Inconclusive regions"), "1 of 2");
+});
+
+test("without equal fingerprints a flat result stays inconclusive and hatched", () => {
+  // No distance moves here: only the flag says the fingerprints differ.
+  const nonexact = { ...exact, fingerprintsEqual: false };
+  const summary = summarizeResult(nonexact);
+  assert.equal(summary.headline, "Inconclusive");
+  assert.equal(summary.brief, "Structure unavailable: 1");
+  assert.equal(overlayFor(flatRegion, "structure").structureMissing, true);
+  assert.equal(overlayFor(flatRegion, "combined").structureMissing, true);
+  assert.equal(summarizeRegion(flatRegion), "Color below thresholds; structure unavailable");
+  assert.match(regionReadings(flatRegion, nonexact)[0]!.context, /does not mean unchanged/);
 });
 
 test("overlay controls: Structure first, preferences kept, hiding reset by a new result", () => {
