@@ -4,7 +4,7 @@ import type { FingerprintSet, SearchQuery, TimestampEvidence } from "#contract";
 import { compareFingerprints } from "#engine";
 import { verifyManifest } from "#registry";
 import { APP_CONTEXT, APP_POLICY } from "./app-config.ts";
-import { MAX_BUNDLE_BYTES, serializeBundle } from "./bundle.ts";
+import { MAX_BUNDLE_BYTES, serializeBundle, toVerifiedBundle } from "./bundle.ts";
 import type { VerifiedBundle } from "./bundle.ts";
 
 export const SEARCH_LIMIT = 20;
@@ -86,7 +86,7 @@ async function checkCandidate(record: unknown, query: FingerprintSet): Promise<C
     ...(hasTimestampProof ? { timestampEvidence: timestampEvidence as TimestampEvidence } : {}),
   });
   if (bundleText.length > MAX_BUNDLE_BYTES) return "The record is too large for a bundle.";
-  return { bundle: { ...verified.value, hasTimestampProof }, bundleText, globalDistance };
+  return { bundle: toVerifiedBundle(verified.value, timestampEvidence), bundleText, globalDistance };
 }
 
 function isRecord(value: unknown): value is {

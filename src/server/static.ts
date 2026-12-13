@@ -21,13 +21,14 @@ const CONTENT_TYPES: Record<string, string> = {
 /**
  * script-src 'self' keeps injected scripts from reading the signing seed in IndexedDB.
  * The built page has one inline style block, hence 'unsafe-inline' for styles only.
+ * mempool.space serves the Bitcoin block headers the page checks timestamps against.
  */
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
-  "connect-src 'self'",
+  "connect-src 'self' https://mempool.space",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",

@@ -155,6 +155,7 @@ function verifier(readPhoto?: (bytes: Uint8Array) => Promise<Result<QueryPhoto>>
     search: null,
     showSource: () => {},
     showSearch: () => {},
+    showRecord: () => {},
   });
   const compared = () => {
     const last = queries.at(-1);
