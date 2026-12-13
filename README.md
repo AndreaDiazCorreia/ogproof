@@ -6,7 +6,7 @@ Built for the SHIP BA hackathon, Buenos Aires, December 13, 2026.
 
 ## Current status
 
-The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG and PNG are implemented. H1.5 comparison of fingerprints is implemented with uncalibrated, caller-supplied thresholds. A [comparison demo](#try-the-comparison-demo), a [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. The OpenTimestamps client in `src/registry/` stamps and upgrades proofs from the command line. There is no working product website, manifest signing, server, or evaluation CLI yet, and the remaining entry points are placeholders. Detection quality has not been measured. The sections below describe the intended product.
+The H1.2 shared contract is merged. H1.3 image normalization of already decoded pixels is implemented in `src/engine/`. H1.4 fingerprints (global hash and regional descriptors) and a browser decoder for JPEG and PNG are implemented. H1.5 comparison of fingerprints is implemented with uncalibrated, caller-supplied thresholds. A [comparison demo](#try-the-comparison-demo), a [fingerprint demo](#try-the-fingerprint-demo) and a [normalization demo](#try-the-normalization-demo) exercise them. H1.6 adds an [offline evaluation runner](#run-the-offline-evaluation). The OpenTimestamps client in `src/registry/` stamps and upgrades proofs from the command line. There is no working product website, manifest signing or server yet, and the remaining entry points are placeholders. Detection quality has not been measured. The sections below describe the intended product.
 
 - [Shared TypeScript contract](src/contract/index.ts): types for the six operations.
 - [Contract specification](docs/contract.md): processing, comparison, validation, exact signed bytes, timestamp states and transport.
@@ -22,6 +22,21 @@ Deviations from the design documents:
 - The product is web only. The website's Register screen replaces the mobile app described in the proposal; there is no mobile app or automatic gallery registration.
 - The demo photo set lives in [demos/photos/](demos/photos/) instead of only the shared folder, with all metadata removed. `original1.jpg` is the reference: the iPhone HEIC converted to JPEG, stripped and resized to 1536 x 2048. `ia1.png` is an AI-edited copy, and the `-compressed` files are recompressed variants. `original1.jpg.ots` is an OpenTimestamps proof of the reference file submitted on December 13, 2026; the demo record is stamped separately once manifests exist.
 - The grid is configurable (4 x 4, 8 x 8 or 16 x 16, baseline 8 x 8) instead of fixed at 64 regions, following Jota's explicit decision.
+
+## Run the offline evaluation
+
+```sh
+npm install
+npm run eval:smoke
+```
+
+Open `dist/eval-smoke/results/report.html`; `report.json` and `regions.csv` are next to it. This runs a generated synthetic set, which is not calibration or validation. To evaluate your own photos:
+
+```sh
+npm run eval -- --dataset path/to/dataset.json --policy path/to/policy.json --out path/to/results
+```
+
+The dataset format, metrics and decoder limits are in [docs/evaluation.md](docs/evaluation.md).
 
 ## Try the comparison demo
 
@@ -116,7 +131,7 @@ The contract supplies no default thresholds. The grid and thresholds must be cal
 
 ## Getting started
 
-Requires Node.js 24 or later, which runs the TypeScript sources directly. `.npmrc` disables dependency install scripts. The entry points are still placeholders.
+Requires Node.js 24 or later, which runs the TypeScript sources directly. `.npmrc` disables dependency install scripts. The website and server entry points are still placeholders.
 
 ```sh
 npm install
@@ -129,7 +144,8 @@ npm run dev:server   # index server on port 3000
 | `npm run build` | Build the website into `dist/`, then the standalone demos |
 | `npm run build:demo` | Regenerate the standalone demos in `demos/` |
 | `npm start` | Run the index server |
-| `npm run eval` | Run the evaluation CLI over a folder of photos |
+| `npm run eval` | Run the [evaluation CLI](docs/evaluation.md) on a dataset and policy |
+| `npm run eval:smoke` | Generate a synthetic set and evaluate it |
 | `npm test` | Run `src/**/*.test.ts` with `node:test` |
 | `npm run typecheck` | Type-check the whole project |
 
@@ -181,3 +197,8 @@ Working conventions:
 ## License
 
 [MIT](LICENSE)
+
+A [standalone example report](demos/h1-6-evaluation-report.html) is committed for
+reviewers. It is actual output from the synthetic smoke run, not a real-photo
+benchmark or a calibrated policy. Run `npm run eval:smoke` to generate a fresh
+report with your machine's timings; use `npm run eval` for your own dataset.
