@@ -1,5 +1,5 @@
 import type { RegionalInspection } from "#engine";
-import { describeRegion, regionName, regionReadings, regionVerdict } from "../../region-view.ts";
+import { describeRegion, regionName, regionReadings, regionVerdict } from "../../views/region-view.ts";
 import { Terms } from "../ui/Terms.tsx";
 import { ReadingMeter } from "./ReadingMeter.tsx";
 

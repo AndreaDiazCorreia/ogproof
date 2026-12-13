@@ -1,7 +1,7 @@
 // Ingestion and export of the portable ManifestBundle. Imported files are untrusted.
 import type { ManifestBundle, ManifestVerification, Result, TimestampEvidence } from "#contract";
 import { parseJsonStrict, verifyManifest } from "#registry";
-import { APP_CONTEXT } from "./app-config.ts";
+import { APP_CONTEXT } from "../config/app-config.ts";
 
 /** A 64-region bundle is about 16 kB; the rest is room for a timestamp proof. */
 export const MAX_BUNDLE_BYTES = 256 * 1024;

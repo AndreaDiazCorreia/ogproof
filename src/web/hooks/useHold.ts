@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { RefObject } from "react";
-import { bindHold } from "../hold-button.ts";
+import { bindHold } from "../device/hold-button.ts";
 
 export function useHold(control: RefObject<HTMLElement | null>, hold: () => void, release: () => void): void {
   useEffect(() => {

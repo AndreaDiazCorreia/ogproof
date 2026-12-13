@@ -5,9 +5,9 @@
 // never sent again, and one that cannot be removed stays on screen.
 import type { ContractError, Manifest, RegistrationReceipt, Result, Sha256Hex } from "#contract";
 import { checkManifestIntegrity } from "#registry";
-import { APP_PROFILE } from "./app-config.ts";
-import { parseBundle } from "./bundle.ts";
-import type { PendingEntry, PendingStore } from "./pending-store.ts";
+import { APP_PROFILE } from "../config/app-config.ts";
+import { parseBundle } from "../index/bundle.ts";
+import type { PendingEntry, PendingStore } from "../device/pending-store.ts";
 
 export interface PendingItem extends PendingEntry {
   readonly manifest: Manifest;

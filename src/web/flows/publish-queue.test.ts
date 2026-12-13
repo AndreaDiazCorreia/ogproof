@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FingerprintSet, Manifest, RegistrationReceipt, Result } from "#contract";
 import { createManifest, supportedProfile } from "#registry";
-import { LEGACY_POLICY, signLegacyManifest } from "../registry/legacy-manifest.fixture.ts";
-import { APP_PROFILE } from "./app-config.ts";
-import { serializeBundle } from "./bundle.ts";
-import { loadDeviceKey } from "./key-store.ts";
-import { createMemoryPendingStore } from "./pending-store.ts";
-import type { PendingStore } from "./pending-store.ts";
+import { LEGACY_POLICY, signLegacyManifest } from "../../registry/legacy-manifest.fixture.ts";
+import { APP_PROFILE } from "../config/app-config.ts";
+import { serializeBundle } from "../index/bundle.ts";
+import { loadDeviceKey } from "../device/key-store.ts";
+import { createMemoryPendingStore } from "../device/pending-store.ts";
+import type { PendingStore } from "../device/pending-store.ts";
 import { createPublishQueue } from "./publish-queue.ts";
 import type { QueueState } from "./publish-queue.ts";
 

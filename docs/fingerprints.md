@@ -8,7 +8,7 @@ on top of [normalization](normalization.md).
 [h1-4-fingerprints.html](../demos/h1-4-fingerprints.html) computes fingerprints of
 a chosen JPEG or PNG and opens directly from disk. The
 [README](../README.md#try-the-fingerprint-demo) has the manual test steps. Its
-source is `src/web/fingerprint-demo.ts`.
+source is `src/web/demos/fingerprint-demo.ts`.
 
 ## Engine
 
@@ -28,7 +28,7 @@ verify that `luminance` was derived from `rgb`, so pass it the output of
 
 ## Browser decoder
 
-`src/web/image-decoder.ts` implements the contract's `computeFingerprint` on
+`src/web/device/image-decoder.ts` implements the contract's `computeFingerprint` on
 encoded bytes. It accepts JPEG and PNG by signature and ignores the media type
 hint.
 

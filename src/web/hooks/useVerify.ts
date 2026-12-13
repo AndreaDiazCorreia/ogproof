@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { VerifiedBundle } from "../bundle.ts";
+import type { VerifiedBundle } from "../index/bundle.ts";
 import { index, readPhoto, saveBundle } from "../services.ts";
-import { createVerifyFlow } from "../verify-flow.ts";
-import type { BundleState, QueryState, SearchState, VerifySource } from "../verify-flow.ts";
+import { createVerifyFlow } from "../flows/verify-flow.ts";
+import type { BundleState, QueryState, SearchState, VerifySource } from "../flows/verify-flow.ts";
 import type { ShownRecord } from "./useRecordTimestamp.ts";
 import { useRegionView } from "./useRegionView.ts";
 

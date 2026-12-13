@@ -5,9 +5,9 @@ import { test } from "node:test";
 import type { FingerprintSet, TileDescriptor } from "#contract";
 import { compareFingerprints, compareVisualOnly } from "#engine";
 import { createLocalSigner, createManifest } from "#registry";
-import { LEGACY_POLICY, signLegacyManifest } from "../registry/legacy-manifest.fixture.ts";
+import { LEGACY_POLICY, signLegacyManifest } from "../../registry/legacy-manifest.fixture.ts";
 import { APP_POLICY, APP_PROFILE, SEARCH_MAX_HAMMING } from "./app-config.ts";
-import { serializeBundle, verifyBundle } from "./bundle.ts";
+import { serializeBundle, verifyBundle } from "../index/bundle.ts";
 
 const tile: Omit<TileDescriptor, "index"> = {
   structureHash: "0000000000000000",
@@ -75,7 +75,7 @@ test("old and new references verify, and each is judged by the policy applied to
 });
 
 test("the committed evaluation policy is the app policy with the search cutoff as its global limit", () => {
-  const file = new URL("../../docs/h3-1-eval-policy.json", import.meta.url);
+  const file = new URL("../../../docs/h3-1-eval-policy.json", import.meta.url);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
     ...APP_POLICY,
     globalMaxHamming: SEARCH_MAX_HAMMING,

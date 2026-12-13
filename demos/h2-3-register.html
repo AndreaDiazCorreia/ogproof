@@ -16822,7 +16822,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			};
 		};
 	}
-	// src/web/app-config.ts
+	// src/web/config/app-config.ts
 	var APP_PROFILE = supportedProfile(8);
 	/**
 	* Demo calibration, version 2: the regional thresholds were chosen on a small
@@ -16894,7 +16894,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			}
 		};
 	}
-	// src/web/pending-store.ts
+	// src/web/device/pending-store.ts
 	var DATABASE$1 = "ogproof-pending";
 	var STORE$1 = "manifests";
 	function createMemoryPendingStore() {
@@ -16942,7 +16942,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			}
 		});
 	}
-	// src/web/publish-queue.ts
+	// src/web/flows/publish-queue.ts
 	function createPublishQueue({ store, submit, now, show, acknowledged }) {
 		const items = /* @__PURE__ */ new Map();
 		/** Shared by publishing and retries, so one registration is never sent twice at once. */
@@ -17134,7 +17134,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			discard
 		};
 	}
-	// src/web/register-flow.ts
+	// src/web/flows/register-flow.ts
 	var NOT_PUBLISHED = {
 		publishing: false,
 		receipt: null,
@@ -17780,7 +17780,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			}
 		};
 	}
-	// src/web/index-client.ts
+	// src/web/index/index-client.ts
 	var MAX_RESPONSE_BYTES = 2097152;
 	/** Longer than the 10 seconds the server may spend asking calendars to stamp. */
 	var REQUEST_TIMEOUT_MS = 2e4;
@@ -17964,7 +17964,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 		};
 	}
 	var unusable = (message) => failure$1("invalid_response", message);
-	// src/web/block-source.ts
+	// src/web/index/block-source.ts
 	var BLOCK_SOURCE_ORIGIN = "https://mempool.space";
 	var BLOCK_SOURCE_TIMEOUT_MS = 1e4;
 	var MAX_REPLY_BYTES = 200;
@@ -21019,7 +21019,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			S: "Square"
 		}]
 	]);
-	// src/web/image-decoder.ts
+	// src/web/device/image-decoder.ts
 	/** Each signature part is the bytes expected at an offset. All parts must match. */
 	var FORMATS = [
 		{
@@ -21194,7 +21194,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			canvas.height = 0;
 		}
 	}
-	// src/web/key-store.ts
+	// src/web/device/key-store.ts
 	var DATABASE = "ogproof-device-key";
 	var STORE = "keys";
 	var SEED_KEY = "signing-seed";
@@ -21419,7 +21419,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			discardPending: (registrationId) => void queue.current?.then((created) => created.discard(registrationId))
 		};
 	}
-	// src/web/key-view.ts
+	// src/web/views/key-view.ts
 	var KEY_LOADING = {
 		mode: "loading",
 		title: "Preparing the signing key...",
@@ -21669,7 +21669,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			}
 		});
 	}
-	// src/web/drop-target.ts
+	// src/web/device/drop-target.ts
 	function bindDrop(zone, page, receive, highlight) {
 		const listening = new AbortController();
 		const options = { signal: listening.signal };
@@ -21852,7 +21852,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			]
 		});
 	}
-	// src/web/pending-view.ts
+	// src/web/views/pending-view.ts
 	function describePending({ mode, items, sending, dropped, problem }) {
 		const notes = [
 			sending ? "Sending..." : "",
@@ -21952,7 +21952,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			})]
 		});
 	}
-	// src/web/index-view.ts
+	// src/web/views/index-view.ts
 	var OFFLINE_NOTE = "Run the web app with the index server to publish/search. This standalone file has no network access.";
 	function describePublication({ publishing, receipt, error }, available) {
 		const view = {
@@ -22338,7 +22338,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			"reportedGlobalDistance"
 		].includes(key));
 	}
-	// src/web/verify-flow.ts
+	// src/web/flows/verify-flow.ts
 	/** Starts on the index search when there is a server, otherwise on bundle import. */
 	function createVerifyFlow(ports) {
 		const { readPhoto, showBundle, showQuery, search, showSource, showSearch, showRecord } = ports;
@@ -22554,7 +22554,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 	}
 	var find = ({ candidates }, registrationId) => candidates.find(({ bundle }) => bundle.reference.manifest.registrationId === registrationId);
 	var describe = (error) => error instanceof Error ? error.message : "The file could not be processed.";
-	// src/web/region-view.ts
+	// src/web/views/region-view.ts
 	/** In toolbar order; the first is the default. */
 	var VIEW_MODES = [
 		"structure",
@@ -22889,7 +22889,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			}
 		};
 	}
-	// src/web/stage-view.ts
+	// src/web/views/stage-view.ts
 	var PHOTO_FORMATS = "JPEG, PNG or still WebP, same framing as the reference";
 	function describeEmptyStage(status, source, { canSearch }) {
 		const photo = {
@@ -23237,7 +23237,7 @@ footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
 			]
 		});
 	}
-	// src/web/hold-button.ts
+	// src/web/device/hold-button.ts
 	var HOLD_KEYS = [" ", "Enter"];
 	function bindHold(control, page, hold, release) {
 		const listening = new AbortController();

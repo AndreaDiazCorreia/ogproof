@@ -1,6 +1,6 @@
-import { SEARCH_MAX_HAMMING } from "../../app-config.ts";
-import { describeSearch } from "../../index-view.ts";
-import type { SearchState } from "../../verify-flow.ts";
+import { SEARCH_MAX_HAMMING } from "../../config/app-config.ts";
+import { describeSearch } from "../../views/index-view.ts";
+import type { SearchState } from "../../flows/verify-flow.ts";
 import { CandidateItem } from "./CandidateItem.tsx";
 
 interface SearchResultsProps {

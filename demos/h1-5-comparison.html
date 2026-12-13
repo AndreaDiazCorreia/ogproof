@@ -665,7 +665,7 @@
 			}
 		};
 	}
-	// ../ogproof-h1-6/node_modules/exifr/dist/full.esm.mjs
+	// node_modules/exifr/dist/full.esm.mjs
 	var e = "undefined" != typeof self ? self : global;
 	var t = "undefined" != typeof navigator;
 	var i = t && "undefined" == typeof HTMLImageElement;
@@ -3694,7 +3694,7 @@
 			S: "Square"
 		}]
 	]);
-	// src/web/image-decoder.ts
+	// src/web/device/image-decoder.ts
 	/** Each signature part is the bytes expected at an offset. All parts must match. */
 	var FORMATS = [
 		{
@@ -3884,7 +3884,7 @@
 			canvas.height = 0;
 		}
 	}
-	// src/web/reference-file.ts
+	// src/web/index/reference-file.ts
 	function serializeReference(fingerprints) {
 		return `${JSON.stringify(fingerprints)}\n`;
 	}
@@ -3903,7 +3903,7 @@
 		}
 		return validateFingerprintSet(data);
 	}
-	// src/web/comparison-demo.ts
+	// src/web/demos/comparison-demo.ts
 	var DemoError = class extends Error {};
 	var MAX_REFERENCE_FILE_BYTES = 1e6;
 	var MAX_DISPLAY_SIDE = 1600;

@@ -1,6 +1,6 @@
 import type { ReactNode, Ref } from "react";
-import { OFFLINE_NOTE } from "../../index-view.ts";
-import type { VerifySource } from "../../verify-flow.ts";
+import { OFFLINE_NOTE } from "../../views/index-view.ts";
+import type { VerifySource } from "../../flows/verify-flow.ts";
 import { Segmented } from "../ui/Segmented.tsx";
 
 interface ReferenceBoxProps {

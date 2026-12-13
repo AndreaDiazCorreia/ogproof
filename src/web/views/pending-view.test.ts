@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { describePending, describePendingItem } from "./pending-view.ts";
-import type { PendingItem, QueueState } from "./publish-queue.ts";
+import type { PendingItem, QueueState } from "../flows/publish-queue.ts";
 
 const item = (change: Partial<PendingItem> = {}): PendingItem =>
   ({

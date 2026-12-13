@@ -1,7 +1,7 @@
 // What the Verify screen shows for measured regions, without the DOM. The
 // measurements and threshold crossings come from the engine.
 import type { RegionalInspection, RegionMeasurement } from "#engine";
-import { SEARCH_MAX_HAMMING } from "./app-config.ts";
+import { SEARCH_MAX_HAMMING } from "../config/app-config.ts";
 
 /** In toolbar order; the first is the default. */
 export const VIEW_MODES = ["structure", "color", "combined"] as const;

@@ -1,4 +1,4 @@
-import type { StatusTone } from "../../stage-view.ts";
+import type { StatusTone } from "../../views/stage-view.ts";
 
 interface StatusProps {
   readonly id?: string;

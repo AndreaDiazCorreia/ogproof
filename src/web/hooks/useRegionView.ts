@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { createRegionView, INITIAL_REGION_VIEW } from "../region-view.ts";
-import type { RegionViewState } from "../region-view.ts";
+import { createRegionView, INITIAL_REGION_VIEW } from "../views/region-view.ts";
+import type { RegionViewState } from "../views/region-view.ts";
 
 export type RegionView = ReturnType<typeof createRegionView>;
 

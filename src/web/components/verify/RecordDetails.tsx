@@ -1,5 +1,5 @@
-import type { VerifiedBundle } from "../../bundle.ts";
-import { keyFingerprint } from "../../key-store.ts";
+import type { VerifiedBundle } from "../../index/bundle.ts";
+import { keyFingerprint } from "../../device/key-store.ts";
 
 interface RecordDetailsProps {
   readonly record: VerifiedBundle;

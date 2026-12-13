@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { DecodedImage } from "#engine";
-import { serializeBundle } from "../bundle.ts";
-import { openPendingStore } from "../pending-store.ts";
-import { createPublishQueue } from "../publish-queue.ts";
-import type { QueueState } from "../publish-queue.ts";
-import { createRegisterFlow, NOT_PUBLISHED } from "../register-flow.ts";
-import type { Publication, RegisterState } from "../register-flow.ts";
+import { serializeBundle } from "../index/bundle.ts";
+import { openPendingStore } from "../device/pending-store.ts";
+import { createPublishQueue } from "../flows/publish-queue.ts";
+import type { QueueState } from "../flows/publish-queue.ts";
+import { createRegisterFlow, NOT_PUBLISHED } from "../flows/register-flow.ts";
+import type { Publication, RegisterState } from "../flows/register-flow.ts";
 import { browserStorage, index, loadKey, readPhoto, saveBundle } from "../services.ts";
 
 type PublishQueue = ReturnType<typeof createPublishQueue>;

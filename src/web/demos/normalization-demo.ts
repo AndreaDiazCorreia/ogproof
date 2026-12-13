@@ -1,6 +1,6 @@
 import { createProfile, normalizeImage } from "#engine";
 import type { NormalizedImage } from "#engine";
-import { decodeImage } from "./image-decoder.ts";
+import { decodeImage } from "../device/image-decoder.ts";
 
 class DemoError extends Error {}
 

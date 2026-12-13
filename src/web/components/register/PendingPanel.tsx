@@ -1,5 +1,5 @@
-import type { QueueState } from "../../publish-queue.ts";
-import { describePending, describePendingItem } from "../../pending-view.ts";
+import type { QueueState } from "../../flows/publish-queue.ts";
+import { describePending, describePendingItem } from "../../views/pending-view.ts";
 import { Status } from "../ui/Status.tsx";
 
 interface PendingPanelProps {

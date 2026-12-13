@@ -49,7 +49,7 @@ Run `npm run typecheck` and `npm test` before every push.
 - TypeScript, strict mode, ES modules. Node 24 or later runs the sources directly without a build step.
 - Only erasable syntax (`erasableSyntaxOnly`): no `enum`, no `namespace`, no parameter properties. Use string literal unions and `as const` objects.
 - Relative imports include the `.ts` or `.tsx` extension. Type-only imports use `import type`.
-- The website is React function components in `src/web/components/` (`.tsx`), one per file, with hooks in `src/web/hooks/`. Logic and wording stay in plain `.ts` modules without the DOM, such as the flows and the `*-view.ts` files, so `node:test` covers them; components only render what those modules return.
+- The website is React function components in `src/web/components/` (`.tsx`), one per file, with hooks in `src/web/hooks/`. The rest of `src/web/` is grouped by responsibility: `flows/` (screen logic), `views/` (wording and display rules), `index/` (index client, search, bundles, block headers), `device/` (image decoding, key and pending storage, input bindings), `config/` and `demos/` (standalone demo pages). Logic and wording stay in plain `.ts` modules without the DOM, such as the flows and the `*-view.ts` files, so `node:test` covers them; components only render what those modules return.
 - `camelCase` for functions and variables, `PascalCase` for types, `SCREAMING_SNAKE_CASE` for constants.
 - Handle errors explicitly. No silent fallbacks on invalid input, manifests or server responses.
 - Code, comments, documentation and commit messages in English. No emojis.

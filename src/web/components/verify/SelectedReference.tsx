@@ -1,4 +1,4 @@
-import type { RecordTimestampView } from "../../index-view.ts";
+import type { RecordTimestampView } from "../../views/index-view.ts";
 
 interface SelectedReferenceProps {
   readonly name: string;

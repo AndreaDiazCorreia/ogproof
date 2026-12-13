@@ -1,4 +1,4 @@
-import type { Reading } from "../../region-view.ts";
+import type { Reading } from "../../views/region-view.ts";
 
 /** The bar repeats the text on a linear scale, with a tick at the threshold. */
 export function ReadingMeter({ label, value, max, threshold, text, context }: Reading) {

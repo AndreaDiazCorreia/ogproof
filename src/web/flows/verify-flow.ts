@@ -5,13 +5,13 @@
 import type { FingerprintSet, Result, Sha256Hex, VerifiedReference } from "#contract";
 import { inspectRegions } from "#engine";
 import type { DecodedImage, RegionalInspection } from "#engine";
-import { APP_POLICY } from "./app-config.ts";
-import { MAX_BUNDLE_BYTES, verifyBundle } from "./bundle.ts";
-import type { VerifiedBundle } from "./bundle.ts";
-import type { IndexClient } from "./index-client.ts";
+import { APP_POLICY } from "../config/app-config.ts";
+import { MAX_BUNDLE_BYTES, verifyBundle } from "../index/bundle.ts";
+import type { VerifiedBundle } from "../index/bundle.ts";
+import type { IndexClient } from "../index/index-client.ts";
 import type { PickedFile } from "./register-flow.ts";
-import { checkCandidates, searchQueryFor } from "./search.ts";
-import type { CheckedCandidates } from "./search.ts";
+import { checkCandidates, searchQueryFor } from "../index/search.ts";
+import type { CheckedCandidates } from "../index/search.ts";
 
 export interface QueryPhoto {
   /** Upright pixels for display. Kept until another photo is chosen. */

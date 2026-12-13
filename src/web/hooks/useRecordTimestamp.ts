@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import type { VerifiedTimestamp } from "#contract";
-import type { VerifiedBundle } from "../bundle.ts";
-import { describeRecordTimestamp } from "../index-view.ts";
-import type { RecordTimestampView } from "../index-view.ts";
+import type { VerifiedBundle } from "../index/bundle.ts";
+import { describeRecordTimestamp } from "../views/index-view.ts";
+import type { RecordTimestampView } from "../views/index-view.ts";
 import { standalone, verifyTimestamp } from "../services.ts";
 
 /** A reference on screen. Each showing gets a new check, so a failed or pending one can be retried. */

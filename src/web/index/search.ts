@@ -3,7 +3,7 @@
 import type { FingerprintSet, SearchQuery, TimestampEvidence } from "#contract";
 import { inspectRegions } from "#engine";
 import { verifyManifest } from "#registry";
-import { APP_CONTEXT, APP_POLICY, SEARCH_MAX_HAMMING } from "./app-config.ts";
+import { APP_CONTEXT, APP_POLICY, SEARCH_MAX_HAMMING } from "../config/app-config.ts";
 import { MAX_BUNDLE_BYTES, serializeBundle, toVerifiedBundle } from "./bundle.ts";
 import type { VerifiedBundle } from "./bundle.ts";
 

@@ -7,8 +7,8 @@ import type {
 } from "#contract";
 import { compareVisualOnly, createProfile, fingerprintImage } from "#engine";
 import type { DecodedImage } from "#engine";
-import { computeFingerprint, decodeImage } from "./image-decoder.ts";
-import { parseReference, serializeReference } from "./reference-file.ts";
+import { computeFingerprint, decodeImage } from "../device/image-decoder.ts";
+import { parseReference, serializeReference } from "../index/reference-file.ts";
 
 class DemoError extends Error {}
 

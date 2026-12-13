@@ -1,4 +1,4 @@
-import type { KeyView } from "../../key-view.ts";
+import type { KeyView } from "../../views/key-view.ts";
 
 /** A key problem moves to the top of the rail through its data-mode. */
 export function KeyPanel({ view }: { readonly view: KeyView }) {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { describeKey, describeKeyError, KEY_LOADING } from "../key-view.ts";
-import type { KeyView } from "../key-view.ts";
+import { describeKey, describeKeyError, KEY_LOADING } from "../views/key-view.ts";
+import type { KeyView } from "../views/key-view.ts";
 import { loadKey } from "../services.ts";
 
 /** The key panel. Refresh after a registration, since a retried load may change the key. */

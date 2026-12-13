@@ -1,5 +1,5 @@
 // Words for the photo stage before there is a photo, without the DOM.
-import type { QueryState, VerifySource } from "./verify-flow.ts";
+import type { QueryState, VerifySource } from "../flows/verify-flow.ts";
 
 export type StatusTone = "idle" | "working" | "done" | "error";
 

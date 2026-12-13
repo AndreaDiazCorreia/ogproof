@@ -1,8 +1,8 @@
 import type { FingerprintSet, TileDescriptor } from "#contract";
 import { createProfile, fingerprintNormalizedImage, normalizeImage } from "#engine";
 import type { NormalizedImage } from "#engine";
-import { decodeImage } from "./image-decoder.ts";
-import { serializeReference } from "./reference-file.ts";
+import { decodeImage } from "../device/image-decoder.ts";
+import { serializeReference } from "../index/reference-file.ts";
 
 class DemoError extends Error {}
 

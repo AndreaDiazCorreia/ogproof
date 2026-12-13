@@ -3,12 +3,12 @@
 import type { Result } from "#contract";
 import { fingerprintImage } from "#engine";
 import { createTimestampVerifier } from "#registry";
-import { APP_PROFILE } from "./app-config.ts";
-import { createBlockHeaderLookup } from "./block-source.ts";
-import { decodeImage } from "./image-decoder.ts";
-import { createIndexClient } from "./index-client.ts";
-import { createKeyLoader } from "./key-store.ts";
-import type { QueryPhoto } from "./verify-flow.ts";
+import { APP_PROFILE } from "./config/app-config.ts";
+import { createBlockHeaderLookup } from "./index/block-source.ts";
+import { decodeImage } from "./device/image-decoder.ts";
+import { createIndexClient } from "./index/index-client.ts";
+import { createKeyLoader } from "./device/key-store.ts";
+import type { QueryPhoto } from "./flows/verify-flow.ts";
 
 export const standalone = document.querySelector('meta[name="ogproof-build"][content="standalone"]') !== null;
 

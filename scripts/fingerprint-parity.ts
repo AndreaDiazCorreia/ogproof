@@ -17,8 +17,8 @@ import { fingerprintImage, inspectRegions, validatePolicy } from "#engine";
 import type { RegionalInspection } from "#engine";
 import { createManifest, verifyManifest } from "#registry";
 import { decodeImageBytes } from "../src/cli/decode.ts";
-import { APP_POLICY, APP_PROFILE } from "../src/web/app-config.ts";
-import { loadDeviceKey } from "../src/web/key-store.ts";
+import { APP_POLICY, APP_PROFILE } from "../src/web/config/app-config.ts";
+import { loadDeviceKey } from "../src/web/device/key-store.ts";
 
 const STARTUP_MS = 20_000;
 const CALL_MS = 60_000;

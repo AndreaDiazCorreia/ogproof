@@ -45,7 +45,7 @@ file is UNSIGNED, as its exported name says: anyone can edit it.
 
 Open [demos/h1-5-comparison.html](../demos/h1-5-comparison.html) in a current
 browser, or run `npm run dev` and open
-http://localhost:5173/comparison-demo.html.
+http://localhost:5173/demos/comparison-demo.html.
 
 1. Keep the 8 x 8 grid and choose a textured photo as the reference. The file
    input empties, only the global hash and grid are shown, and the grid locks.

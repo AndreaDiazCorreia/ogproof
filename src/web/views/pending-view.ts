@@ -1,5 +1,5 @@
 // What the pending list shows, without the DOM.
-import type { PendingItem, QueueState } from "./publish-queue.ts";
+import type { PendingItem, QueueState } from "../flows/publish-queue.ts";
 import type { StatusTone } from "./stage-view.ts";
 
 export interface PendingView {

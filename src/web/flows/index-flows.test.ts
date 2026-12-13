@@ -4,16 +4,16 @@ import { test } from "node:test";
 import type { FingerprintSet, Manifest } from "#contract";
 import type { DecodedImage } from "#engine";
 import { createManifest, supportedProfile } from "#registry";
-import { LEGACY_POLICY, signLegacyManifest } from "../registry/legacy-manifest.fixture.ts";
-import { APP_POLICY, APP_PROFILE } from "./app-config.ts";
-import { createIndexClient } from "./index-client.ts";
-import { describeCandidate, describePublication, describeSearch, OFFLINE_NOTE } from "./index-view.ts";
-import { loadDeviceKey } from "./key-store.ts";
+import { LEGACY_POLICY, signLegacyManifest } from "../../registry/legacy-manifest.fixture.ts";
+import { APP_POLICY, APP_PROFILE } from "../config/app-config.ts";
+import { createIndexClient } from "../index/index-client.ts";
+import { describeCandidate, describePublication, describeSearch, OFFLINE_NOTE } from "../views/index-view.ts";
+import { loadDeviceKey } from "../device/key-store.ts";
 import { createRegisterFlow, NOT_PUBLISHED } from "./register-flow.ts";
 import type { PickedFile, Publication } from "./register-flow.ts";
 import { createVerifyFlow } from "./verify-flow.ts";
 import type { BundleState, QueryState, SearchState, VerifySource } from "./verify-flow.ts";
-import type { VerifiedBundle } from "./bundle.ts";
+import type { VerifiedBundle } from "../index/bundle.ts";
 
 const image: DecodedImage = {
   data: new Uint8Array(4),

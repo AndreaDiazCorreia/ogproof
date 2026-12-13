@@ -1,9 +1,9 @@
 // Wording for publication, search and timestamp states, without the DOM.
 // Publication, manifest integrity and timestamp are always worded separately.
 import type { RegistrationReceipt, VerifiedTimestamp } from "#contract";
-import type { VerifiedBundle } from "./bundle.ts";
-import type { Publication } from "./register-flow.ts";
-import type { Candidate, CheckedCandidates } from "./search.ts";
+import type { VerifiedBundle } from "../index/bundle.ts";
+import type { Publication } from "../flows/register-flow.ts";
+import type { Candidate, CheckedCandidates } from "../index/search.ts";
 
 export const OFFLINE_NOTE =
   "Run the web app with the index server to publish/search. This standalone file has no network access.";

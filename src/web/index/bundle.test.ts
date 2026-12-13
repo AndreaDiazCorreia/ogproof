@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FingerprintSet, Manifest } from "#contract";
 import { createLocalSigner, createManifest, supportedProfile } from "#registry";
-import { LEGACY_POLICY, signLegacyManifest } from "../registry/legacy-manifest.fixture.ts";
-import { APP_PROFILE } from "./app-config.ts";
+import { LEGACY_POLICY, signLegacyManifest } from "../../registry/legacy-manifest.fixture.ts";
+import { APP_PROFILE } from "../config/app-config.ts";
 import { MAX_BUNDLE_BYTES, parseBundle, serializeBundle, verifyBundle } from "./bundle.ts";
 
 const fingerprints: FingerprintSet = {

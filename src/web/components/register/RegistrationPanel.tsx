@@ -1,5 +1,5 @@
-import { describePublication } from "../../index-view.ts";
-import type { Publication, Registration } from "../../register-flow.ts";
+import { describePublication } from "../../views/index-view.ts";
+import type { Publication, Registration } from "../../flows/register-flow.ts";
 import { Status } from "../ui/Status.tsx";
 import { Terms } from "../ui/Terms.tsx";
 

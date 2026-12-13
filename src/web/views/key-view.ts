@@ -1,6 +1,6 @@
 // What the key panel shows, without the DOM. A lasting key needs no attention;
 // losing one, or having none, stays visible.
-import type { DeviceKey } from "./key-store.ts";
+import type { DeviceKey } from "../device/key-store.ts";
 
 export interface KeyView {
   readonly mode: DeviceKey["mode"] | "loading" | "error";

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RegionMeasurement } from "#engine";
-import { APP_POLICY } from "./app-config.ts";
+import { APP_POLICY } from "../config/app-config.ts";
 import {
   createRegionView,
   describeGlobal,

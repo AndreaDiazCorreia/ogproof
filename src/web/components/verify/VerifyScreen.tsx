@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DecodedImage } from "#engine";
-import { SEARCH_MAX_HAMMING } from "../../app-config.ts";
+import { SEARCH_MAX_HAMMING } from "../../config/app-config.ts";
 import { useFocusOnActivate } from "../../hooks/useFocus.ts";
 import { useRecordTimestamp } from "../../hooks/useRecordTimestamp.ts";
 import { useVerify } from "../../hooks/useVerify.ts";
-import { describeCandidate, describeSearch } from "../../index-view.ts";
+import { describeCandidate, describeSearch } from "../../views/index-view.ts";
 import { index } from "../../services.ts";
-import { describeEmptyStage, describeQueryStatus } from "../../stage-view.ts";
-import type { QueryState } from "../../verify-flow.ts";
+import { describeEmptyStage, describeQueryStatus } from "../../views/stage-view.ts";
+import type { QueryState } from "../../flows/verify-flow.ts";
 import { ScreenHead } from "../layout/ScreenHead.tsx";
 import { Workspace } from "../layout/Workspace.tsx";
 import { objectKey } from "../object-key.ts";

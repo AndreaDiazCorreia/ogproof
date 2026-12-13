@@ -1,6 +1,6 @@
-import { describeCandidate } from "../../index-view.ts";
-import { keyFingerprint } from "../../key-store.ts";
-import type { Candidate } from "../../search.ts";
+import { describeCandidate } from "../../views/index-view.ts";
+import { keyFingerprint } from "../../device/key-store.ts";
+import type { Candidate } from "../../index/search.ts";
 import { Terms } from "../ui/Terms.tsx";
 
 interface CandidateItemProps {

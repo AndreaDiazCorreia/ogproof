@@ -21,7 +21,7 @@ export async function buildStandaloneDemo(
   entry: string = `${name}.ts`,
   { markOffline = false }: { readonly markOffline?: boolean } = {},
 ): Promise<void> {
-  const entryTag = `<script type="module" src="./${entry}"></script>`;
+  const entryTag = `<script type="module" src="./${entry.split("/").pop()}"></script>`;
   const target = new URL(`../demos/${output}`, import.meta.url);
 
   const result = await build({

@@ -2,8 +2,8 @@
 import type { ContractError, FingerprintSet, Manifest, RegistrationReceipt, Result } from "#contract";
 import type { DecodedImage } from "#engine";
 import { createManifest } from "#registry";
-import { serializeBundle, verifyBundle } from "./bundle.ts";
-import type { DeviceKey } from "./key-store.ts";
+import { serializeBundle, verifyBundle } from "../index/bundle.ts";
+import type { DeviceKey } from "../device/key-store.ts";
 
 export type PickedFile = Pick<File, "name" | "size" | "arrayBuffer">;
 
