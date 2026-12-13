@@ -63,6 +63,8 @@ function isExactly(actual: unknown, expected: unknown): boolean {
   ) {
     return false;
   }
+  const prototype = Object.getPrototypeOf(actual);
+  if (!Array.isArray(actual) && prototype !== Object.prototype && prototype !== null) return false;
   const keys = Object.keys(expected);
   return (
     Object.keys(actual).length === keys.length &&

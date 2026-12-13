@@ -11,7 +11,7 @@ export { createProfile, validateProfile } from "./profile.ts";
 export { dHash64, hammingDistance } from "./dhash.ts";
 export { fingerprintImage, fingerprintNormalizedImage } from "./fingerprint.ts";
 export type { FingerprintNormalizedImageInput } from "./fingerprint.ts";
-export { compareFingerprints, compareVisualOnly, inspectRegions } from "./compare.ts";
+export { compareFingerprints, compareVisualOnly, inspectRegions, measureGlobalDistance } from "./compare.ts";
 export type {
   RegionalInspection,
   RegionMeasurement,
