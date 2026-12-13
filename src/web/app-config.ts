@@ -6,7 +6,7 @@ export const APP_PROFILE: ProcessingProfile = supportedProfile(8);
 
 /**
  * Largest global distance the index search accepts, requested from the server and
- * enforced again here. It is experimental, uncalibrated and not signed, so it can
+ * enforced again here. The H3.1 calibration used it unchanged. It is not signed, so it can
  * change without registering references again.
  */
 export const SEARCH_MAX_HAMMING = 16;

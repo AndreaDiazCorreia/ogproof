@@ -3,22 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ogproof - check a photo</title>
+    <title>ogproof - register a photo</title>
     <style>
       :root {
         color-scheme: dark;
-        --canvas: #081214;
+        --canvas: #070a0d;
         /* Neutral on purpose, so the surround does not shift how photo colors are judged. */
         --stage: #0b0b0b;
-        --surface: #0f1d20;
-        --line: #213639;
-        --line-strong: #3b5558;
-        --ink: #f3eee4;
-        --muted: #a3b2b0;
-        --accent: #45dccd;
-        --on-accent: #04201d;
-        --blue: #7cb4ff;
-        --coral: #ff9078;
+        --surface: rgba(22, 29, 35, 0.72);
+        --glass: linear-gradient(145deg, rgba(24, 31, 36, 0.8), rgba(12, 17, 21, 0.78));
+        --line: rgba(194, 220, 226, 0.17);
+        --line-strong: rgba(176, 211, 214, 0.32);
+        --ink: #f1f3f2;
+        --muted: #98a3a9;
+        --accent: #55c8d5;
+        --on-accent: #061317;
+        --blue: #4a8fd6;
+        --coral: #d66b59;
+        --spectrum: linear-gradient(90deg, #4bb8c7, #8dbb77, #d6a45c, #c76c5d);
         /* Measured regions only. */
         --measure: #ff7a3d;
         --error: #ff9a90;
@@ -28,20 +30,48 @@
         font: 16px/1.5 system-ui, sans-serif;
       }
       * { box-sizing: border-box; }
-      body { margin: 0; background: var(--canvas); color: var(--ink); font-size: 0.9375rem; }
-      .page { max-width: 92rem; margin: 0 auto; padding: 0 1.25rem 2rem; }
+      html { background: #080a0f; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        color: var(--ink);
+        font-size: 0.9375rem;
+        overflow-x: hidden;
+        background:
+          radial-gradient(ellipse at 91% 7%, rgba(123, 56, 42, 0.18), transparent 29rem),
+          radial-gradient(ellipse at 3% 88%, rgba(31, 113, 122, 0.17), transparent 31rem),
+          linear-gradient(135deg, #080b0e, #090d12 58%, #080a0f);
+        background-attachment: fixed;
+      }
+      /* A fine technical grid and light grain, behind everything and never interactive. */
+      body::before, body::after { content: ""; position: fixed; inset: 0; pointer-events: none; }
+      body::before {
+        opacity: 0.23;
+        background-image: linear-gradient(rgba(138, 183, 192, 0.075) 1px, transparent 1px), linear-gradient(90deg, rgba(138, 183, 192, 0.075) 1px, transparent 1px);
+        background-size: 82px 82px;
+        -webkit-mask-image: linear-gradient(to right, transparent, #000 35%);
+        mask-image: linear-gradient(to right, transparent, #000 35%);
+      }
+      body::after {
+        opacity: 0.1;
+        mix-blend-mode: soft-light;
+        background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.32'/%3E%3C/svg%3E");
+      }
+      .ambient { position: fixed; width: 600px; height: 600px; right: -175px; top: -190px; border-radius: 50%; pointer-events: none; opacity: 0.55; filter: blur(35px); background: radial-gradient(circle at 43% 27%, rgba(183, 73, 49, 0.42), transparent 24%), radial-gradient(circle at 70% 48%, rgba(44, 113, 163, 0.38), transparent 31%), radial-gradient(circle at 28% 70%, rgba(49, 133, 119, 0.25), transparent 34%); }
+      .page { position: relative; z-index: 1; max-width: 92rem; margin: 0 auto; padding: 0 1.75rem 2rem; }
 
-      header { position: relative; display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; justify-content: space-between; padding: 0.6rem 0; }
-      header::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; opacity: 0.7; background: linear-gradient(90deg, var(--accent), var(--blue) 30%, var(--coral) 48%, var(--warning) 60%, var(--line) 85%); }
-      .brand { display: flex; align-items: center; gap: 0.6rem; font-size: 1.05rem; font-weight: 700; letter-spacing: 0.02em; }
-      .mark { width: 1.15rem; height: 1.15rem; border-radius: 50%; background: conic-gradient(var(--accent), var(--blue), var(--coral), var(--warning), var(--accent)); -webkit-mask: radial-gradient(farthest-side, transparent 56%, #000 60%); mask: radial-gradient(farthest-side, transparent 56%, #000 60%); }
+      header { position: relative; display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: center; justify-content: space-between; min-height: 4.5rem; border-bottom: 1px solid var(--line); }
+      .tagline { flex: 1 1 18rem; margin: 0; color: var(--muted); font-size: 0.875rem; }
+      .brand { display: flex; align-items: center; gap: 0.75rem; font-size: 1.2rem; font-weight: 600; letter-spacing: -0.02em; }
+      .mark { width: 1.7rem; height: 1.7rem; border-radius: 50%; background: conic-gradient(from 20deg, #d66b59, #d6aa5b, #7eaa72, #4db4c8, #456eb2, #8c6a9d, #d66b59); -webkit-mask: radial-gradient(farthest-side, transparent 72%, #000 76%); mask: radial-gradient(farthest-side, transparent 72%, #000 76%); }
+      nav button { border-radius: 999px; padding: 0.65rem 1.2rem; background: rgba(12, 17, 21, 0.65); font-size: 0.8125rem; }
       nav button::after { content: " \2192"; content: " \2192" / ""; }
 
-      button { font: inherit; font-weight: 600; cursor: pointer; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--ink); padding: 0.45rem 0.9rem; }
+      button { font: inherit; font-weight: 600; cursor: pointer; border: 1px solid var(--line-strong); border-radius: 999px; background: rgba(12, 17, 21, 0.55); color: var(--ink); padding: 0.5rem 1rem; transition: border-color 0.2s, background-color 0.2s; }
       button:hover:not(:disabled) { border-color: var(--accent); }
       button:disabled { opacity: 0.45; cursor: not-allowed; }
       button:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-      .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+      .primary { background: linear-gradient(135deg, #6bc6bd, #55c8d5); border-color: transparent; color: var(--on-accent); box-shadow: 0 0 28px rgba(87, 188, 179, 0.18); }
 
       input[type="checkbox"] { appearance: none; flex: none; display: inline-grid; place-content: center; width: 1rem; height: 1rem; margin: 0; border: 1px solid var(--muted); border-radius: 3px; background: transparent; cursor: pointer; }
       input[type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
@@ -52,7 +82,9 @@
       input[type="range"]::-moz-range-track { height: 3px; background: var(--line-strong); }
       input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--ink); }
 
-      h1 { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 650; letter-spacing: -0.025em; line-height: 1.2; margin: 0; }
+      h1 { font-size: clamp(2rem, 4vw, 3.1rem); font-weight: 500; letter-spacing: -0.05em; line-height: 1.04; margin: 0 0 0.35rem; }
+      h1 span { background: linear-gradient(100deg, #d9c1a3, #79c4ca 55%, #c77c65); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      .eyebrow { margin: 0 0 0.8rem; color: #7f969b; text-transform: uppercase; letter-spacing: 0.19em; font-size: 0.625rem; }
       h1:focus { outline: none; }
       h1:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
       h2 { font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.04em; margin: 0 0 0.5rem; }
@@ -68,7 +100,14 @@
       .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
       .wide { width: 100%; margin-top: 0.6rem; }
 
-      .screen-head { padding: 0.9rem 0 0.6rem; }
+      .screen-head { position: relative; padding: 2.25rem 0.25rem 1.25rem; }
+      .hero-art { position: absolute; right: -0.75rem; top: -1rem; width: min(43vw, 32rem); height: 15rem; opacity: 0.75; pointer-events: none; z-index: -1; }
+      .hero-art svg { width: 100%; height: 100%; overflow: visible; }
+      .orbit { fill: none; stroke: rgba(127, 191, 196, 0.35); stroke-width: 1; }
+      .orbit-dash { fill: none; stroke: rgba(173, 192, 190, 0.24); stroke-width: 1; stroke-dasharray: 3 7; }
+      .node { fill: #c6d7d1; }
+      .node-hot { fill: #df8765; }
+      .thermal { opacity: 0.38; filter: blur(18px); }
       .purpose { margin: 0.15rem 0 0; color: var(--muted); }
       .purpose span { font-size: 0.8125rem; white-space: nowrap; margin-left: 0.5rem; }
       .status { font-size: 0.875rem; font-weight: 600; margin: 0; }
@@ -79,11 +118,15 @@
 
       /* The stage has its final size before there is a photo, so nothing jumps. */
       .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 1.25rem; align-items: start; }
-      .stage { position: relative; display: grid; place-items: center; height: var(--stage-height); min-width: 0; padding: 14px; overflow: hidden; border: 1px solid #222; border-radius: 10px; background: var(--stage); container-type: size; }
+      .stage { position: relative; display: grid; place-items: center; height: var(--stage-height); min-width: 0; padding: 14px; overflow: hidden; border: 1px solid rgba(176, 211, 214, 0.2); border-radius: 26px; background: var(--stage); container-type: size; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.22), inset 0 1px rgba(255, 255, 255, 0.035); }
       .stage[data-dragging="true"] { outline: 2px dashed var(--accent); outline-offset: -8px; }
-      .empty { position: absolute; inset: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; padding: 1.5rem; text-align: center; border: 1px dashed #3a4446; border-radius: 6px; }
+      .empty { position: absolute; inset: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; padding: 1.5rem; text-align: center; overflow: hidden; border: 1px solid rgba(163, 198, 203, 0.22); border-radius: 20px; background: linear-gradient(145deg, rgba(39, 48, 54, 0.62), rgba(15, 22, 27, 0.72)); transition: border-color 0.2s; }
+      .empty::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 110%, rgba(67, 151, 159, 0.14), transparent 52%); }
+      .empty:hover { border-color: rgba(108, 190, 194, 0.55); }
+      .upload-icon { display: grid; place-items: center; width: 3rem; height: 3rem; margin-bottom: 0.4rem; border: 1px solid transparent; border-radius: 50%; color: var(--ink); background: linear-gradient(#11191e, #11191e) padding-box, conic-gradient(#4db7c5, #7bb67c, #d5a45c, #c96d60, #7869a6, #4db7c5) border-box; }
+      .upload-icon svg { width: 1.25rem; height: 1.25rem; stroke: currentColor; fill: none; stroke-width: 1.8; }
       .empty p { margin: 0; max-width: 28rem; }
-      .empty-title { font-size: clamp(1.25rem, 3vw, 1.6rem); font-weight: 600; letter-spacing: -0.015em; }
+      .empty-title { font-size: clamp(1.15rem, 2.5vw, 1.4rem); font-weight: 500; letter-spacing: -0.02em; }
       .empty button { margin: 0.5rem 0; padding: 0.7rem 1.6rem; font-size: 1rem; }
       /* Fits the whole photo in the stage. Regions are positioned in percent of it. */
       .frame { position: relative; line-height: 0; width: min(100cqw, calc(100cqh * var(--ratio, 1)), var(--natural, 100cqw)); }
@@ -93,7 +136,7 @@
       .stage-bar { display: flex; flex-direction: column; justify-content: flex-end; height: var(--bar-height); overflow-y: auto; }
       /* Keeps the first line reachable when a long message overflows. */
       .stage-bar > :first-child { margin-top: auto; }
-      .rail { display: flex; flex-direction: column; min-width: 0; height: calc(var(--stage-height) + var(--bar-height) + 0.5rem); overflow-y: auto; padding: 0 0.35rem 0.5rem 0.2rem; }
+      .rail { display: flex; flex-direction: column; min-width: 0; height: calc(var(--stage-height) + var(--bar-height) + 0.5rem); overflow-y: auto; padding: 1.25rem; border: 1px solid rgba(176, 211, 214, 0.2); border-radius: 26px; background: var(--glass); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.22), inset 0 1px rgba(255, 255, 255, 0.035); }
       .rail > * { flex: none; }
       .panel { border-top: 1px solid var(--line); margin-top: 0.9rem; padding-top: 0.9rem; }
       /* No rule above whichever panel is at the top. */
@@ -102,9 +145,12 @@
       .alerts { border-left: 3px solid var(--warning); margin-bottom: 0.75rem; padding: 0.1rem 0 0.1rem 0.7rem; color: var(--warning); font-size: 0.8125rem; overflow-wrap: anywhere; }
       .alerts p { margin: 0.2rem 0; }
 
-      .segmented { display: flex; border: 1px solid var(--line); border-radius: 7px; padding: 2px; gap: 2px; }
-      .segmented button { flex: 1; border: 1px solid transparent; border-radius: 5px; color: var(--muted); padding: 0.35rem 0.3rem; font-size: 0.8125rem; }
-      .segmented button[aria-pressed="true"] { background: var(--surface); border-color: var(--line-strong); box-shadow: inset 0 -2px 0 var(--accent); color: var(--ink); }
+      .segmented { display: flex; gap: 1.1rem; border-bottom: 1px solid var(--line); }
+      .segmented button { position: relative; flex: 1; border: 0; border-radius: 0; background: none; color: var(--muted); padding: 0.35rem 0.1rem 0.7rem; font-size: 0.8125rem; font-weight: 500; }
+      .segmented button:hover:not(:disabled) { color: var(--ink); }
+      /* The underline and the brighter label mark the choice, not color alone. */
+      .segmented button[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
+      .segmented button[aria-pressed="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--spectrum); }
 
       /* The rule style repeats what the words say, so color is never the only cue. */
       .finding { border-left: 4px solid var(--muted); padding-left: 0.85rem; }
@@ -120,7 +166,7 @@
       #hatch-option { font-size: 0.8125rem; margin-bottom: 0.6rem; }
       #compared-with { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
       #selected-reference p.hint { margin: 0.2rem 0 0.6rem; }
-      #reference-box > summary { padding: 0.45rem 0.75rem; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); font-weight: 600; }
+      #reference-box > summary { padding: 0.55rem 1rem; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--ink); font-weight: 600; }
       #reference-box > summary:not([hidden]) + h2 { margin-top: 0.8rem; }
       #record { margin-top: 0.6rem; }
       .count { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -132,7 +178,7 @@
       .menu .slider { display: grid; grid-template-columns: auto minmax(0, 1fr) 2.75rem; }
       #overlay-opacity-value { text-align: right; font-variant-numeric: tabular-nums; }
 
-      #inspector { margin-top: 0.9rem; padding: 0.75rem 0.85rem; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); }
+      #inspector { margin-top: 0.9rem; padding: 0.85rem 0.95rem; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--surface); }
       .inspector-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
       #region-title { margin: 0; color: var(--muted); font-size: 0.8125rem; }
       #inspector-close { padding: 0.15rem 0.6rem; font-size: 0.8125rem; }
@@ -151,7 +197,7 @@
       #search-headline { font-weight: 600; font-size: 1.05rem; margin: 0; }
       #candidates { list-style: none; margin: 0.6rem 0 0; padding: 0; }
       #candidates li { margin-top: 0.5rem; }
-      .candidate { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 0.5rem; width: 100%; padding: 0.55rem 0.7rem; text-align: left; font-weight: 400; border-color: var(--line); }
+      .candidate { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 0.5rem; width: 100%; padding: 0.65rem 0.9rem; text-align: left; font-weight: 400; border-color: var(--line); border-radius: 16px; }
       .candidate span { grid-column: 1 / -1; overflow-wrap: anywhere; }
       .candidate .candidate-name { grid-column: 1; font-weight: 600; }
       .candidate .candidate-state { grid-column: 2; grid-row: 1; color: var(--accent); font-size: 0.8125rem; font-weight: 600; }
@@ -160,7 +206,7 @@
       #candidates details { margin-top: 0.1rem; }
 
       /* The mark's shape repeats the state, so color is never the only cue. */
-      .badge { display: inline-flex; align-items: center; gap: 0.55rem; margin: 0; padding: 0.25rem 0.65rem; border: 1px solid currentColor; border-radius: 6px; font-size: 0.8125rem; font-weight: 600; }
+      .badge { display: inline-flex; align-items: center; gap: 0.55rem; margin: 0; padding: 0.3rem 0.8rem; border: 1px solid currentColor; border-radius: 999px; font-size: 0.8125rem; font-weight: 600; }
       .badge::before { content: ""; flex: none; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: currentColor; }
       .badge[data-state="confirmed"] { color: var(--ink); border-width: 2px; }
       .badge[data-state="pending"] { color: var(--warning); border-style: dashed; }
@@ -172,6 +218,13 @@
       .badge[data-state="error"]::before { border-radius: 0; transform: rotate(45deg); }
 
       #registration-title { font-size: 1.15rem; letter-spacing: -0.01em; }
+      #registration:not([hidden]) + #register-intro { display: none; }
+      #register-intro { border-top: 0; margin-top: 0; padding-top: 0.25rem; }
+      .steps { list-style: none; margin: 0.9rem 0 0; padding: 0; counter-reset: step; border-top: 1px solid var(--line); }
+      .steps li { position: relative; counter-increment: step; padding: 0.8rem 0 0.8rem 2.4rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 0.8125rem; }
+      .steps li:last-child { border-bottom: 0; }
+      .steps li strong { display: block; color: var(--ink); font-size: 0.875rem; font-weight: 600; }
+      .steps li::before { content: counter(step); position: absolute; left: 0; top: 0.85rem; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border: 1px solid transparent; border-radius: 50%; font-size: 0.75rem; font-weight: 600; color: var(--ink); background: linear-gradient(#11191e, #11191e) padding-box, conic-gradient(#4db7c5, #7bb67c, #d5a45c, #c96d60, #7869a6, #4db7c5) border-box; }
       .stacked { flex-direction: column; }
       #pending h2 { margin: 0; }
       #pending-list { list-style: none; margin: 0.5rem 0 0; padding: 0; }
@@ -184,8 +237,11 @@
       #key-panel[data-mode="session"] #key-title, #key-panel[data-mode="session"] #key-warning { color: var(--warning); }
       #key-panel[data-mode="error"] #key-title, #key-panel[data-mode="error"] #key-warning { color: var(--error); }
 
-      footer { margin-top: 1.5rem; border-top: 1px solid var(--line); }
+      footer { margin-top: 1.75rem; }
+      footer > details { margin: 0; padding: 0.5rem 1.25rem; border: 1px solid rgba(176, 211, 214, 0.15); border-radius: 18px; background: rgba(14, 20, 25, 0.62); }
+      footer > details > summary { padding: 0.6rem 0; color: #aab4b7; font-size: 0.75rem; }
       footer p { font-size: 0.8125rem; color: var(--muted); max-width: 40rem; }
+      .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1.25rem; margin: 1.5rem 0.25rem 0; color: #5f6d74; font-size: 0.625rem; letter-spacing: 0.08em; text-transform: uppercase; }
       [hidden] { display: none !important; }
 
       /* Regions. */
@@ -206,29 +262,58 @@
       @media (max-width: 52rem) {
         :root { --stage-height: clamp(18rem, 55vh, 34rem); --bar-height: 7.5rem; }
         .page { padding: 0 0.75rem 2rem; }
+        .tagline { order: 3; flex-basis: 100%; padding-bottom: 0.75rem; }
+        .screen-head { padding-top: 1.5rem; }
+        .hero-art { width: 80vw; right: -4rem; opacity: 0.25; }
+        .rail { padding: 1rem; border-radius: 20px; }
+        .stage { border-radius: 20px; }
         .workspace { grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
-        .rail { height: auto; overflow: visible; padding: 0; }
+        .rail { height: auto; overflow: visible; }
         .stage { padding: 8px; }
         .empty { inset: 8px; padding: 1rem; }
       }
     </style>
   </head>
   <body>
+    <div class="ambient" aria-hidden="true"></div>
     <div class="page">
       <header>
         <div class="brand"><span class="mark" aria-hidden="true"></span>ogproof</div>
+        <p class="tagline">See which parts of a photo differ from its registered reference, with a signed record anyone can verify.</p>
         <!-- Only the way to the other screen is offered; the heading names this one. -->
         <nav aria-label="Screens">
-          <button id="tab-register" type="button">Register a photo</button>
-          <button id="tab-verify" type="button" hidden>Check a photo</button>
+          <button id="tab-register" type="button" hidden>Register a photo</button>
+          <button id="tab-verify" type="button">Check a photo</button>
         </nav>
       </header>
 
       <main>
-        <section id="screen-verify" aria-labelledby="verify-title">
+        <section id="screen-verify" aria-labelledby="verify-title" hidden>
           <div class="screen-head">
-            <h1 id="verify-title" tabindex="-1">Check a photo</h1>
-            <p class="purpose">See where a photo differs from its registered reference. <span>Calibrated for this demo.</span></p>
+            <div class="hero-art" aria-hidden="true">
+              <svg viewBox="0 0 520 330" preserveAspectRatio="xMidYMid meet">
+                <defs>
+                  <radialGradient id="thermal-verify">
+                    <stop offset="0" stop-color="#d78a50" stop-opacity=".72" />
+                    <stop offset=".36" stop-color="#9d5949" stop-opacity=".48" />
+                    <stop offset=".68" stop-color="#397c91" stop-opacity=".45" />
+                    <stop offset="1" stop-color="#173c54" stop-opacity="0" />
+                  </radialGradient>
+                </defs>
+                <circle class="thermal" fill="url(#thermal-verify)" cx="350" cy="110" r="175" />
+                <circle class="orbit" cx="350" cy="110" r="130" />
+                <circle class="orbit" cx="350" cy="110" r="182" />
+                <ellipse class="orbit-dash" cx="350" cy="110" rx="230" ry="85" transform="rotate(-24 350 110)" />
+                <path class="orbit" d="M82 270 C170 170 228 36 365 47 S475 140 510 175" />
+                <path class="orbit-dash" d="M115 15 C210 100 300 230 490 270" />
+                <circle class="node-hot" cx="228" cy="112" r="3.3" />
+                <circle class="node" cx="365" cy="47" r="3" />
+                <circle class="node" cx="490" cy="270" r="2.5" />
+              </svg>
+            </div>
+            <p class="eyebrow">Photo integrity / verification</p>
+            <h1 id="verify-title" tabindex="-1">Check a <span>photo</span></h1>
+            <p class="purpose">See where a photo differs from its registered reference. <span>Thresholds calibrated on the team's test photos.</span></p>
           </div>
 
           <div class="workspace">
@@ -248,6 +333,7 @@
 
               <div id="verify-stage" class="stage">
                 <div id="stage-empty" class="empty">
+                  <span class="upload-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 17v3h16v-3" /></svg></span>
                   <p id="stage-title" class="empty-title"></p>
                   <p id="stage-message" class="hint"></p>
                   <button id="stage-action" class="primary" type="button" hidden></button>
@@ -393,9 +479,31 @@
           </div>
         </section>
 
-        <section id="screen-register" aria-labelledby="register-title" hidden>
+        <section id="screen-register" aria-labelledby="register-title">
           <div class="screen-head">
-            <h1 id="register-title" tabindex="-1">Register a photo</h1>
+            <div class="hero-art" aria-hidden="true">
+              <svg viewBox="0 0 520 330" preserveAspectRatio="xMidYMid meet">
+                <defs>
+                  <radialGradient id="thermal-register">
+                    <stop offset="0" stop-color="#d78a50" stop-opacity=".72" />
+                    <stop offset=".36" stop-color="#9d5949" stop-opacity=".48" />
+                    <stop offset=".68" stop-color="#397c91" stop-opacity=".45" />
+                    <stop offset="1" stop-color="#173c54" stop-opacity="0" />
+                  </radialGradient>
+                </defs>
+                <circle class="thermal" fill="url(#thermal-register)" cx="350" cy="110" r="175" />
+                <circle class="orbit" cx="350" cy="110" r="130" />
+                <circle class="orbit" cx="350" cy="110" r="182" />
+                <ellipse class="orbit-dash" cx="350" cy="110" rx="230" ry="85" transform="rotate(-24 350 110)" />
+                <path class="orbit" d="M82 270 C170 170 228 36 365 47 S475 140 510 175" />
+                <path class="orbit-dash" d="M115 15 C210 100 300 230 490 270" />
+                <circle class="node-hot" cx="228" cy="112" r="3.3" />
+                <circle class="node" cx="365" cy="47" r="3" />
+                <circle class="node" cx="490" cy="270" r="2.5" />
+              </svg>
+            </div>
+            <p class="eyebrow">Photo integrity / registration</p>
+            <h1 id="register-title" tabindex="-1">Register a <span>photo</span></h1>
             <p class="purpose">Sign a reference for this photo. Nothing is sent until you publish.</p>
           </div>
 
@@ -406,6 +514,7 @@
               </div>
               <div id="register-stage" class="stage">
                 <div id="register-empty" class="empty">
+                  <span class="upload-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 17v3h16v-3" /></svg></span>
                   <p id="register-empty-title" class="empty-title">Drop the photo to register</p>
                   <p class="hint">Your photo stays on this device.</p>
                   <button id="register-choose" class="primary" type="button">Choose a photo</button>
@@ -457,6 +566,16 @@
                 </details>
               </div>
 
+              <!-- Shown until a photo is registered: the sibling rule hides it after that. -->
+              <div id="register-intro" class="panel">
+                <h2>Registration</h2>
+                <ol class="steps">
+                  <li><strong>Choose a photo.</strong> It stays on this device.</li>
+                  <li><strong>Sign a reference.</strong> Fingerprints of 64 regions, signed with this browser's key.</li>
+                  <li><strong>Publish to the index.</strong> Only the signed manifest is sent, and the server requests a Bitcoin timestamp for it.</li>
+                </ol>
+              </div>
+
               <input id="register-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden />
               <button id="register-replace" class="wide" type="button" hidden>Choose another photo</button>
 
@@ -486,7 +605,7 @@
 
       <footer>
         <details>
-          <summary>Experimental comparison, calibrated only for this demo. Limits of a result</summary>
+          <summary>Thresholds calibrated on the team's test photos, not a general accuracy claim. Limits of a result</summary>
           <p>
             Matching is perceptual: it allows resizing and recompression, and fine
             details can be missed. Crops, rotation and mirroring are not supported.
@@ -497,6 +616,10 @@
             files are identical.
           </p>
         </details>
+        <div class="foot">
+          <span>ogproof / photo integrity</span>
+          <span>Photos stay on this device · ML-DSA-44 signatures · OpenTimestamps</span>
+        </div>
       </footer>
     </div>
 
