@@ -17,6 +17,7 @@ import {
   toReportedTimestampState,
   upgradeOtsProof,
 } from "#registry";
+import { type RateLimit, RateLimiter } from "./rate-limit.ts";
 import type { ManifestStore } from "./store.ts";
 
 export type StampFunction = (digest: Uint8Array) => Promise<Uint8Array>;
@@ -27,9 +28,16 @@ export interface ServerOptions {
   readonly stamp?: StampFunction;
   readonly now?: () => Date;
   readonly maxBodyBytes?: number;
+  readonly rateLimits?: { readonly register?: RateLimit; readonly search?: RateLimit };
+  /** Identifies the client for rate limiting; defaults to the socket's remote address. */
+  readonly clientKey?: (request: IncomingMessage) => string;
 }
 
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
+export const DEFAULT_RATE_LIMITS = {
+  register: { limit: 30, windowMs: 60_000 },
+  search: { limit: 120, windowMs: 60_000 },
+} as const satisfies Record<string, RateLimit>;
 /** Minimum wait before stamping a record without proof again, on resubmission or in the periodic run. */
 export const STAMP_RETRY_DELAY_MS = 60 * 1000;
 /** Stored while the first stamp request runs; the contract has no state for it, and it is not evidence. */
@@ -229,6 +237,16 @@ function search(url: URL, response: ServerResponse, store: ManifestStore): void 
 
 /** Routes are served both at the root and under /api, which the Vite dev proxy forwards unchanged. */
 export function createRequestListener(options: ServerOptions): RequestListener {
+  const registerLimiter = new RateLimiter(options.rateLimits?.register ?? DEFAULT_RATE_LIMITS.register);
+  const searchLimiter = new RateLimiter(options.rateLimits?.search ?? DEFAULT_RATE_LIMITS.search);
+  const clientKey = options.clientKey ?? ((request: IncomingMessage) => request.socket.remoteAddress ?? "unknown");
+  const enforce = (limiter: RateLimiter, request: IncomingMessage, response: ServerResponse, code: ErrorCode): void => {
+    const retryAfter = limiter.take(clientKey(request), (options.now?.() ?? new Date()).getTime());
+    if (retryAfter > 0) {
+      response.setHeader("Retry-After", String(retryAfter));
+      throw new HttpError(429, code, `Too many requests; retry in ${retryAfter} s`);
+    }
+  };
   return (request, response) => {
     response.setHeader("Access-Control-Allow-Origin", "*");
     const handle = async (): Promise<void> => {
@@ -247,8 +265,10 @@ export function createRequestListener(options: ServerOptions): RequestListener {
         });
         response.end();
       } else if (path === "/manifests" && request.method === "POST") {
+        enforce(registerLimiter, request, response, "registration_rejected");
         await register(request, response, options);
       } else if (path === "/search" && request.method === "GET") {
+        enforce(searchLimiter, request, response, "invalid_response");
         search(url, response, options.store);
       } else if (path === "/health" && request.method === "GET") {
         send(response, 200, { ok: true });
