@@ -10,7 +10,7 @@ import type {
   TileDescriptor,
   VerifiedReference,
 } from "#contract";
-import { compareFingerprints, compareVisualOnly, createProfile, inspectRegions } from "#engine";
+import { compareFingerprints, compareVisualOnly, createProfile, inspectRegions, measureGlobalDistance } from "#engine";
 
 const GRIDS: readonly GridSize[] = [4, 8, 16];
 const ZERO = "0000000000000000";
@@ -85,6 +85,21 @@ function visualOf(result: ComparisonResult) {
 
 const region = (query: Partial<TileDescriptor>, ref: Partial<TileDescriptor> = {}) =>
   visualOf(compare(set(4, { 0: query }), set(4, { 0: ref }))).regions[0]!;
+
+test("search distance validates the same inputs as inspection without applying the policy cutoff", () => {
+  const input = { query: set(4, {}, "ffffffffffffffff"), reference: reference(), policy: POLICY };
+  assert.equal(valueOf(measureGlobalDistance(input)), 64);
+  for (const invalid of [
+    { ...input, query: set(8) },
+    { ...input, query: set(4, {}, "invalid") },
+    { ...input, policy: { ...POLICY, version: 0 } },
+    { ...input, reference: reference({ ...set(), tiles: [] }) },
+  ]) {
+    const distance = measureGlobalDistance(invalid);
+    assert.ok(!distance.ok);
+    assert.deepEqual(distance, inspectRegions(invalid));
+  }
+});
 
 test("computes global Hamming distance from known hashes", () => {
   const cases: readonly [string, string, number][] = [

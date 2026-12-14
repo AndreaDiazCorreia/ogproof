@@ -8,13 +8,16 @@ The product is web only: a website with Register and Verify screens, plus an ind
 
 ```
 src/
-  contract/   types for the six operations, plus sample data
+  contract/   types for the six operations
   engine/     normalization, fingerprints, comparison
+  image/      shared HEIC decoder and color conversion for web and CLI
   registry/   canonical bytes, Merkle tree, keys, manifest, OpenTimestamps
   server/     index API over node:http and node:sqlite
-  web/        Vite website: Register and Verify screens
+  web/        Vite and React website: Register and Verify screens
   cli/        evaluation runner used by the evaluation role
-scripts/      build helpers
+scripts/      build helpers, Chromium checks, tamper report and OpenTimestamps CLI
+tests/        shared fixtures, integration tests and browser tests
+evaluation/   historical H2.5 dataset metadata, policy and reports
 demos/        generated standalone demos, committed
 docs/         design documents and MVP diagram
 ```
@@ -23,6 +26,7 @@ docs/         design documents and MVP diagram
 
 - `contract/` - Inputs and outputs of the six operations: compute fingerprints, create record, register, search, verify manifest, compare. Imports nothing. Changes require agreement from both coders.
 - `engine/` - Image normalization to 512 x 512, global dHash, regional descriptors (structure and color) on a configurable 4x4, 8x8 or 16x16 grid (baseline 8x8), comparison. Pure and deterministic. Coder 1.
+- `image/` - Shared local HEIC decoding and color conversion. Uses engine raster limits and types.
 - `registry/` - Canonical serialization, Merkle tree with leaf and node domain prefixes, ML-DSA-44 keys and signatures, manifest creation and verification, OpenTimestamps client. Coder 2.
 - `server/` - Register and search endpoints. An untrusted index: it returns candidates by distance and never decides whether something matches. Coder 2.
 - `web/` - UI only. Register screen (coder 1), Verify, record detail and manifest import (coder 2).
@@ -39,7 +43,9 @@ Dependency rules: `engine` and `registry` import only `contract`, never each oth
 - `npm run build:demo` - Regenerate the standalone demos in `demos/`.
 - `npm start` - Run the index server.
 - `npm run eval` - Run the evaluation CLI.
-- `npm test` - Run `src/**/*.test.ts` with `node:test`.
+- `npm test` - Run module and integration tests with `node:test`.
+- `npm run test:browser` - Run UI and parity tests with local Chromium (`CHROMIUM` overrides the executable).
+- `node scripts/tamper-report.ts` - Run the shared manifest tamper cases.
 - `npm run typecheck` - Type-check the whole project.
 
 Run `npm run typecheck` and `npm test` before every push.
@@ -48,7 +54,8 @@ Run `npm run typecheck` and `npm test` before every push.
 
 - TypeScript, strict mode, ES modules. Node 24 or later runs the sources directly without a build step.
 - Only erasable syntax (`erasableSyntaxOnly`): no `enum`, no `namespace`, no parameter properties. Use string literal unions and `as const` objects.
-- Relative imports include the `.ts` extension. Type-only imports use `import type`.
+- Relative imports include the `.ts` or `.tsx` extension. Type-only imports use `import type`.
+- The website is React function components in `src/web/components/` (`.tsx`), one per file, with hooks in `src/web/hooks/`. The rest of `src/web/` is grouped by responsibility: `flows/` (screen logic), `views/` (wording and display rules), `index/` (index client, search, bundles, block headers), `device/` (image decoding, key and pending storage, input bindings), `config/` and `demos/` (standalone demo pages). Logic and wording stay in plain `.ts` modules without the DOM, such as the flows and the `*-view.ts` files, so `node:test` covers them; components only render what those modules return.
 - `camelCase` for functions and variables, `PascalCase` for types, `SCREAMING_SNAKE_CASE` for constants.
 - Handle errors explicitly. No silent fallbacks on invalid input, manifests or server responses.
 - Code, comments, documentation and commit messages in English. No emojis.
@@ -66,7 +73,8 @@ Run `npm run typecheck` and `npm test` before every push.
 
 ## Testing
 
-- Tests live next to the code as `*.test.ts`, using `node:test` and `node:assert`.
+- Cross-module tests live in `tests/integration/`, Chromium tests in `tests/browser/` and shared fixtures in `tests/fixtures/`.
+- Module tests live next to the code as `*.test.ts`, using `node:test` and `node:assert`.
 - `registry` must keep the tamper tests: flipping one bit of a regional fingerprint, a color descriptor, the global fingerprint or a profile parameter must make verification fail.
 - `engine` tests check determinism: the same image twice gives identical output.
 - Tests do not call public services such as OpenTimestamps calendars.
@@ -86,9 +94,11 @@ Do not add, remove or update dependencies without approval from the team.
 | --- | --- |
 | ML-DSA-44 signatures | `@noble/post-quantum` |
 | SHA-256 and other hashes | `@noble/hashes` |
-| EXIF orientation | `exifr` |
+| EXIF orientation and ICC metadata | `exifr` |
+| Local HEIC decoding in the browser and CLI | `libheif-js` |
 | JPEG and PNG decoding in the CLI (dev) | `jpeg-js`, `pngjs` |
 | Website bundler and dev server (dev) | `vite` |
+| Website user interface, bundled into the site (dev) | `react`, `react-dom`, `@types/react`, `@types/react-dom` |
 | Type checking (dev) | `typescript`, `@types/node` |
 
 There is no OpenTimestamps dependency: the npm package is unmaintained and the TypeScript client is not published. The client lives in `registry/` and goes through the server if the calendars reject browser requests (CORS).

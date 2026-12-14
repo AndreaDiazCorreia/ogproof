@@ -73,6 +73,7 @@ function hasExactKeys(value: unknown, keys: readonly string[]): value is Record<
     typeof value === "object" &&
     value !== null &&
     !Array.isArray(value) &&
+    (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null) &&
     Object.keys(value).length === keys.length &&
     keys.every((key) => Object.hasOwn(value, key))
   );

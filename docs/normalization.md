@@ -10,9 +10,9 @@ does.
 [h1-3-normalization.html](../demos/h1-3-normalization.html) runs this engine on a
 chosen JPEG or PNG and opens directly from disk. The
 [README](../README.md#try-the-normalization-demo) has the manual test steps and
-launch commands. Its source is `src/web/normalization-demo.ts`.
+launch commands. Its source is `src/web/demos/normalization-demo.ts`.
 
-The demo decodes through `src/web/image-decoder.ts`, which uses
+The demo decodes through `src/web/device/image-decoder.ts`, which uses
 `createImageBitmap` (`imageOrientation: "from-image"`) and reads pixels from an
 sRGB canvas, so it passes `orientationApplied: true`. The EXIF tag it shows is
 read with `exifr` for information only. Canvas storage is premultiplied, so

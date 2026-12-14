@@ -4,7 +4,6 @@ import type {
   ComparisonResult,
   ErrorCode,
   FingerprintSet,
-  Hash64Hex,
   OgproofOperations,
   RegionResult,
   RegionStatus,
@@ -14,6 +13,7 @@ import type {
   VisualStatus,
 } from "#contract";
 import { validateFingerprintSet, validatePolicy } from "./validate.ts";
+import { hammingDistance } from "./dhash.ts";
 
 export interface VisualComparisonInput {
   readonly query: FingerprintSet;
@@ -67,6 +67,17 @@ export const compareFingerprints: OgproofOperations["compareFingerprints"] = (in
   return trusted.ok ? compareVisualOnly(trusted.value) : trusted;
 };
 
+function validateReferenceComparison(input: CompareFingerprintsInput): Result<CheckedComparison> {
+  const trusted = fromVerifiedReference(input);
+  return trusted.ok ? validateComparison(trusted.value) : trusted;
+}
+
+/** Search uses its own cutoff and needs no regional measurements. */
+export function measureGlobalDistance(input: CompareFingerprintsInput): Result<number> {
+  const checked = validateReferenceComparison(input);
+  return checked.ok ? { ok: true, value: checked.value.globalDistance } : checked;
+}
+
 /**
  * Regional inspection of a verified reference that the user chose explicitly.
  * compareFingerprints answers whether a search candidate is eligible; this
@@ -75,9 +86,7 @@ export const compareFingerprints: OgproofOperations["compareFingerprints"] = (in
  * no cryptography is rechecked here either.
  */
 export function inspectRegions(input: CompareFingerprintsInput): Result<RegionalInspection> {
-  const trusted = fromVerifiedReference(input);
-  if (!trusted.ok) return trusted;
-  const checked = validateComparison(trusted.value);
+  const checked = validateReferenceComparison(input);
   if (!checked.ok) return checked;
 
   const { globalDistance, policy } = checked.value;
@@ -116,7 +125,6 @@ function sameFingerprints({ query, reference }: VisualComparisonInput): boolean 
   );
 }
 
-/** The preconditions shared by both operations on a verified reference. */
 function fromVerifiedReference(input: CompareFingerprintsInput): Result<VisualComparisonInput> {
   const reference = input?.reference;
   const payload = reference?.manifest?.payload;
@@ -251,13 +259,6 @@ function compareRegion(
     structureReliable,
     exceeds,
   };
-}
-
-function hammingDistance(a: Hash64Hex, b: Hash64Hex): number {
-  let bits = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
-  let distance = 0;
-  for (; bits > 0n; bits &= bits - 1n) distance++;
-  return distance;
 }
 
 const maxChannelDistance = (a: RgbTuple, b: RgbTuple) =>

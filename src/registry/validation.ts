@@ -55,7 +55,7 @@ function readFields(
     }
   }
   for (const key of required) {
-    if (!(key in value)) throw new ContractViolation(code, `${what} is missing "${key}"`);
+    if (!Object.hasOwn(value, key)) throw new ContractViolation(code, `${what} is missing "${key}"`);
   }
   return value;
 }
@@ -147,7 +147,11 @@ export function readPolicy(value: unknown): ComparisonPolicy {
 }
 
 function readRgb(value: unknown, what: string, code: ErrorCode): RgbTuple {
-  if (!Array.isArray(value) || value.length !== 3 || !value.every((channel) => isIntegerIn(channel, 0, 255))) {
+  if (
+    !Array.isArray(value) ||
+    value.length !== 3 ||
+    ![0, 1, 2].every((index) => isIntegerIn(value[index], 0, 255))
+  ) {
     throw new ContractViolation(code, `${what} must be three integers in [0, 255]`);
   }
   const [red, green, blue] = value as [number, number, number];

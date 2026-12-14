@@ -1,6 +1,6 @@
 # OpenTimestamps
 
-`src/registry/opentimestamps.ts` stamps a SHA-256 digest with OpenTimestamps calendars and reads the resulting `.ots` proof. It has no OpenTimestamps dependency and runs in Node and in the browser. The proof is evidence kept next to a record, never inside the signed bytes.
+`src/registry/opentimestamps/` stamps a SHA-256 digest with OpenTimestamps calendars and reads the resulting `.ots` proof: `format.ts` parses and writes proofs, `calendar.ts` talks to calendars, and `verify.ts` reads attestations and checks them against block headers. It has no OpenTimestamps dependency and runs in Node and in the browser. The proof is evidence kept next to a record, never inside the signed bytes.
 
 ## Stamping from the command line
 
@@ -31,7 +31,7 @@ node scripts/ots.ts status <proof.ots> [file]
 
 `createTimestampVerifier` implements the contract's `verifyTimestamp`. Given a function that returns the block header for a height, it compares the header's merkle root with the one the proof commits to and returns `confirmed` with block hash and time, `error` on mismatch, or `not_checked` with `verification_unavailable` when the header cannot be fetched.
 
-`verifyBlockHeader` makes a header source safe to use for this: given the 80-byte header in hex and the block hash, it checks that the header hashes to that block, that the hash meets the header's target, and that the target carries at least `DEFAULT_MINIMUM_DIFFICULTY` (10^12, mainnet difficulty in 2017). The merkle root and time it returns are then bound to the block hash, so the source is only trusted for which block sits at a height. Older blocks fall below that floor and are reported as `not_checked`. The website looks headers up on mempool.space (`src/web/block-source.ts`) on every check, without caching, since the block at a height can change in a reorganization. mempool.space remains trusted for which block is on the main chain at a height; a full Bitcoin client is out of scope.
+`verifyBlockHeader` makes a header source safe to use for this: given the 80-byte header in hex and the block hash, it checks that the header hashes to that block, that the hash meets the header's target, and that the target carries at least `DEFAULT_MINIMUM_DIFFICULTY` (10^12, mainnet difficulty in 2017). The merkle root and time it returns are then bound to the block hash, so the source is only trusted for which block sits at a height. Older blocks fall below that floor and are reported as `not_checked`. The website looks headers up on mempool.space (`src/web/index/block-source.ts`) on every check, without caching, since the block at a height can change in a reorganization. mempool.space remains trusted for which block is on the main chain at a height; a full Bitcoin client is out of scope.
 
 ## Limits
 

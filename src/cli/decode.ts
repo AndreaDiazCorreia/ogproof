@@ -1,20 +1,19 @@
-// Node decoder adapter for JPEG and PNG. It cannot convert colors, so it rejects
-// files whose color metadata it would have to honor and assumes that untagged files
-// are sRGB. Its pixels are still not guaranteed to match a browser's.
 import exifr from "exifr";
 import jpeg from "jpeg-js";
 import pngjs from "pngjs";
 import type { ErrorCode, Result } from "#contract";
 import { MAX_DIMENSION, MAX_PIXELS } from "#engine";
 import type { DecodedImage, ExifOrientation } from "#engine";
+import { displayP3ToSrgb, readIccProfile } from "../image/color.ts";
+import { decodeHeic, isHeic } from "../image/heic.ts";
 
 export const MAX_FILE_BYTES = 32 * 1024 * 1024;
 const MAX_DECODER_MEMORY_MB = 1024;
 
 export interface NodeDecodedImage {
-  /** Stored pixel layout; the engine applies the orientation. */
+  /** HEIC pixels are already upright. JPEG and PNG orientation is applied in the engine. */
   readonly image: DecodedImage;
-  readonly format: "jpeg" | "png";
+  readonly format: "jpeg" | "png" | "heic";
   readonly warnings: readonly string[];
 }
 
@@ -24,6 +23,7 @@ interface Inspection {
   readonly warnings: string[];
   /** TIFF bytes of a PNG eXIf chunk. */
   readonly exif?: Uint8Array;
+  readonly hasIcc?: boolean;
 }
 
 class DecodeFailure extends Error {
@@ -39,6 +39,10 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 export async function decodeImageBytes(bytes: Uint8Array): Promise<Result<NodeDecodedImage>> {
   try {
     if (bytes.length > MAX_FILE_BYTES) throw invalid(`File exceeds ${MAX_FILE_BYTES} bytes.`);
+    if (isHeic(bytes)) {
+      const result = await decodeHeic(bytes);
+      return result.ok ? { ok: true, value: { image: result.value, format: "heic", warnings: [] } } : result;
+    }
     const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const format = detectFormat(buffer);
     const info = format === "png" ? inspectPng(buffer) : inspectJpeg(buffer);
@@ -58,7 +62,12 @@ export async function decodeImageBytes(bytes: Uint8Array): Promise<Result<NodeDe
     const exifSource = format === "jpeg" ? buffer : info.exif;
     if (exifSource) await rejectExifColorSpace(exifSource, warnings);
     const orientation = exifSource ? await readOrientation(exifSource, warnings) : 1;
+    const profile = info.hasIcc ? await readIccProfile(bytes) : undefined;
+    if (info.hasIcc && profile !== "Display P3" && !/^sRGB\b/i.test(profile ?? "")) {
+      throw unsupportedColor("JPEG ICC profile");
+    }
     const decoded = decodePixels(format, buffer);
+    if (profile === "Display P3") displayP3ToSrgb(decoded.data);
     if (decoded.width !== width || decoded.height !== height) {
       throw invalid("Decoded dimensions do not match the file header.");
     }
@@ -80,7 +89,7 @@ export async function decodeImageBytes(bytes: Uint8Array): Promise<Result<NodeDe
 function detectFormat(buffer: Buffer): "jpeg" | "png" {
   if (PNG_SIGNATURE.every((byte, i) => buffer[i] === byte)) return "png";
   if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "jpeg";
-  throw new DecodeFailure("unsupported_image_format", "Only JPEG and PNG files are supported.");
+  throw new DecodeFailure("unsupported_image_format", "Only JPEG, PNG and still HEIC files are supported.");
 }
 
 function decodePixels(format: "jpeg" | "png", buffer: Buffer) {
@@ -184,6 +193,7 @@ function inspectJpeg(buffer: Buffer): Inspection {
   const warnings: string[] = [];
   let size: { width: number; height: number } | undefined;
   let components: number[] = [];
+  let hasIcc = false;
   let adobeTransform: number | undefined;
   let offset = 2;
   for (;;) {
@@ -210,8 +220,10 @@ function inspectJpeg(buffer: Buffer): Inspection {
       size = { height: buffer.readUInt16BE(start + 1), width: buffer.readUInt16BE(start + 3) };
       components = Array.from({ length: count }, (_, i) => buffer[start + 6 + 3 * i]!);
     } else if (marker === 0xe2 && buffer.toString("latin1", start, start + 11) === "ICC_PROFILE") {
-      // Even an sRGB profile is rejected: profile contents are not interpreted.
-      throw unsupportedColor("JPEG ICC profile");
+      if (hasIcc || length < 144 || buffer[start + 12] !== 1 || buffer[start + 13] !== 1) {
+        throw unsupportedColor("Malformed or split JPEG ICC profile");
+      }
+      hasIcc = true;
     } else if (marker === 0xee && length >= 14 && buffer.toString("latin1", start, start + 5) === "Adobe") {
       adobeTransform = buffer[start + 11];
     }
@@ -222,7 +234,7 @@ function inspectJpeg(buffer: Buffer): Inspection {
   if (components.length === 3 && (adobeTransform === 0 || String.fromCharCode(...components) === "RGB")) {
     throw unsupported("RGB-coded JPEG is not supported.");
   }
-  return { ...size, warnings };
+  return { ...size, warnings, hasIcc };
 }
 
 function invalid(message: string): DecodeFailure {
@@ -235,6 +247,6 @@ function unsupported(message: string): DecodeFailure {
 
 function unsupportedColor(found: string): DecodeFailure {
   return unsupported(
-    `Unsupported color metadata: ${found}. This runner cannot convert colors; use an untagged sRGB file.`,
+    `Unsupported color metadata: ${found}. Use an sRGB export.`,
   );
 }

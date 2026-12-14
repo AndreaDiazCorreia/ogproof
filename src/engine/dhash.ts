@@ -31,3 +31,11 @@ export function dHash64(luminance: Raster): Result<Hash64Hex> {
   }
   return { ok: true, value: hash };
 }
+
+/** Bits that differ between two 64-bit hashes in hex. */
+export function hammingDistance(a: Hash64Hex, b: Hash64Hex): number {
+  let bits = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
+  let distance = 0;
+  for (; bits > 0n; bits &= bits - 1n) distance++;
+  return distance;
+}

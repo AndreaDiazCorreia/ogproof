@@ -40,7 +40,7 @@ The app opens on **Register a photo**. The header holds one button, to the other
 
 ### Register
 
-1. On **Register a photo**, choose a JPEG, PNG or still WebP photo. The page shows it, fingerprints it, signs a manifest and verifies it. The registration ID and public key fingerprint are under **Registration details**.
+1. On **Register a photo**, choose a JPEG, PNG, still WebP or HEIC photo. The page shows it, fingerprints it, signs a manifest and verifies it. The registration ID and public key fingerprint are under **Registration details**.
 2. Choose **Publish to index**. Nothing is sent before that. "Registered in the index" appears only after a valid acknowledgment for the same registration ID, with the server's receipt time and reported timestamp state.
 3. Publishing again sends the same signed manifest byte for byte: no new signature and no new time. This is the retry path after a failure, and also how to refresh the reported timestamp state.
 4. A registration is saved in the browser before it is sent. If the attempt fails, for example in airplane mode, it stays under **Waiting to be published**, survives a reload, and is sent again when the connection returns, every minute, or with **Send now**. It leaves the list once the server acknowledges that registration ID; **Remove** drops it without sending, also in other open tabs. An entry signed with comparison settings the page no longer uses stays in the list, marked, and can still be published.
@@ -85,8 +85,9 @@ Result wording follows the design: "No match found", never "not registered"; "Di
 
 - **Key.** A 32-byte ML-DSA-44 seed is generated in the browser and stored unencrypted in IndexedDB. It is never exported or included in a bundle. Clearing site data deletes it permanently, and the browser may evict it. If storage is unavailable, a clearly labelled session-only key is used. Registrations waiting to be published are kept in IndexedDB as well, with the photo's file name, which never leaves the device; when storage is unavailable the list lasts only until the page closes. The served pages carry a Content Security Policy that only allows same-origin scripts.
 - **Bundle.** Compact `ManifestBundle` JSON. Import rejects duplicate keys, files over 256 kB, bare fingerprint files and any manifest whose profile differs from the one built into the app.
-- **Search cutoff.** Index search accepts a global distance of at most 16, set once in `src/web/app-config.ts`. The browser sends it to the server and enforces it again on the distance it computes itself. The H3.1 calibration used it unchanged and retrieved the right reference for 26 of 26 queries ([docs/h3-1-calibration.md](docs/h3-1-calibration.md)). It is not signed, so changing it does not require registering references again.
-- **Policy.** The app applies version 2, the [demo calibration](docs/h3-1-calibration.md): a region differs above structure distance 20 or above mean or standard deviation color delta 4; flat variance 25. It is local configuration in `src/web/app-config.ts`, not part of a registration. A change to its values takes a new version number and build, not new registrations, so the same reference and copy can then get a different result. Manifests registered earlier also contain a signed policy: their bytes and IDs still verify, and that policy is checked for shape and never applied. The app policy's `globalMaxHamming: 12` does not control index search, while the evaluation CLI and the comparison demo apply their own policy's value.
+- **Search cutoff.** Standard index search accepts a global distance of at most 16, set once in `src/web/config/app-config.ts`. The browser sends it to the server and enforces it again on the distance it computes itself. The H3.1 calibration used it unchanged and retrieved the right reference for 26 of 26 queries ([docs/h3-1-calibration.md](docs/h3-1-calibration.md)). It is not signed, so changing it does not require registering references again.
+- **Expanded search.** After a standard search finds no usable reference, **Expand search for larger edits** repeats the same global hash query with a 21-bit limit. Every candidate still needs local signature and integrity verification and an explicit selection. In a local run with 10 references and 69 queries, three of four misses had distances of 20 or 21. The fourth was closer to unrelated photos. The wider limit can admit unrelated candidates and is excluded from automatic selection and the default CLI policy.
+- **Policy.** The app applies version 2, the [demo calibration](docs/h3-1-calibration.md): a region differs above structure distance 20 or above mean or standard deviation color delta 4; flat variance 25. It is local configuration in `src/web/config/app-config.ts`, not part of a registration. A change to its values takes a new version number and build, not new registrations, so the same reference and copy can then get a different result. Manifests registered earlier also contain a signed policy: their bytes and IDs still verify, and that policy is checked for shape and never applied. The app policy's `globalMaxHamming: 12` does not control index search, while the evaluation CLI and the comparison demo apply their own policy's value.
 - **What needs a new registration.** A different processing profile or fingerprint algorithm produces different fingerprints, so photos must be registered again. A change to how fingerprints are interpreted, such as thresholds or the search cutoff, does not.
 - **Matching is perceptual.** It tolerates resizing and recompression and can miss fine details. The first profile assumes the same framing: crop, perspective, rotation and mirroring are out of scope.
 - **Signatures.** A valid signature only shows that the manifest is unchanged since the holder of that key signed it. The key does not identify a person.
@@ -110,21 +111,31 @@ npm run dev          # website at http://localhost:5173, proxies /api to port 30
 | `npm start` | Run the index server |
 | `npm run eval` | Run the [evaluation CLI](docs/evaluation.md) on a dataset and policy |
 | `npm run eval:smoke` | Generate a synthetic set and evaluate it |
-| `npm test` | Run `src/**/*.test.ts` with `node:test` |
+| `npm test` | Run module and integration tests with `node:test` |
+| `npm run test:browser` | Test registration, retry, verification and decoder parity in headless Chromium |
+| `node scripts/tamper-report.ts` | Check the manifest tamper cases and report expected and observed errors |
 | `npm run typecheck` | Type-check the whole project |
 
-CI runs `npm run typecheck` and `npm test` on every pull request and on pushes to `main`. Branching, commit, testing and style conventions are in [CONTRIBUTING.md](CONTRIBUTING.md).
+The browser suite uses the local `chromium` executable or the path set in `CHROMIUM`. It starts Vite and a temporary index with a local calendar fixture. The parity check allows small decoder differences and fails on regional alerts for the six samples.
+
+CI runs `npm run typecheck`, `npm test`, `npm run test:browser` and `npm run build` on every pull request and on pushes to `main`. Branching, commit, testing and style conventions are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Image formats
 
 | Where | Accepted |
 | --- | --- |
-| Website and browser demos | JPEG, PNG and still WebP (lossy, lossless, with or without alpha) |
-| Evaluation CLI | JPEG and PNG |
+| Website and browser demos | JPEG, PNG, still WebP and still HEIC |
+| Evaluation CLI | JPEG, PNG and still HEIC |
 
 The format is detected from the bytes, not the file name. Animated WebP is rejected. WebP orientation is left to the browser and has not been verified across browsers.
 
+HEIC decoding runs locally with `libheif-js`. The website loads the WebAssembly decoder on the first HEIC selection. Each standalone demo embeds it for offline use. The single-image HEIC and HEIX brands are supported, including HEIF files declaring one of those compatible brands. Sequences and multi-image collections are unsupported. A quick offline check is to open [the standalone app](demos/h2-3-register.html), register [the synthetic HEIC gradient](tests/fixtures/gradient.heic), download the bundle and compare the same file against it.
+
+Display P3 HEIC images are converted to sRGB before fingerprinting. The CLI also handles single-segment JPEG ICC profiles identified as Display P3 or sRGB. Untagged exports are assumed to be sRGB. For a JPEG without an ICC profile that shows color differences, **Check as Display P3** previews the regional comparison under a different assumption about the missing profile. **Restore original comparison** returns to the initial result. The preview leaves the search, signed reference and displayed photo unchanged. It cannot establish which profile was lost or rule out edits.
+
 ### Offline evaluation
+
+The [H2.5 archive](evaluation/h2-5/) contains the original version 1 policy, dataset metadata, [report](evaluation/h2-5/report.html), charts and notes previously at the repository root. Reproducing the run requires the external photo directories relative to `dataset.json`. The current [evaluation policy](docs/h3-1-eval-policy.json) uses version 2.
 
 ```sh
 npm run eval:smoke
@@ -183,11 +194,14 @@ A single TypeScript package with ES modules, imported through the aliases in `pa
 src/
   contract/   types for the six shared operations
   engine/     normalization, fingerprints, comparison
+  image/      shared HEIC decoder and color conversion for web and CLI
   registry/   canonical bytes, Merkle tree, keys, manifest, OpenTimestamps
   server/     index API over node:http and node:sqlite, static website
-  web/        Register and Verify screens
+  web/        Register and Verify screens, in React
   cli/        evaluation runner
-scripts/      build helpers and the OpenTimestamps CLI
+scripts/      build helpers, Chromium checks, tamper report and OpenTimestamps CLI
+tests/        shared fixtures, integration tests and browser tests
+evaluation/   historical H2.5 dataset metadata, policy and reports
 demos/        generated standalone demos and the demo photo set
 ```
 
@@ -196,7 +210,7 @@ Dependency rules:
 1. `contract` imports nothing.
 2. `engine` and `registry` import only `contract`, never each other.
 3. `server` imports `contract` and `registry` to validate and timestamp manifests. It never imports `engine`.
-4. `web` and `cli` are the only modules that combine others.
+4. `image` uses the engine raster limits and types. Only `web` and `cli` combine the device adapters with the application modules.
 
 A single package avoids workspaces: Node does not strip types from files under `node_modules`, so linked workspace packages would need a build step.
 
@@ -233,6 +247,7 @@ The grid is part of the signed processing profile: 4 x 4 (16 regions), 8 x 8 (64
 - The comparison policy is not signed. [docs/contract.md](docs/contract.md) signs it in the manifest, requires verification and comparison to match it, and takes the search `maxDistance` from it. Here new manifests contain no policy, `createManifest` and `VerificationContext` take none, comparison results carry the policy that was applied, and search has its own cutoff. `SignedPayload.policy` is optional under the same `ogproof/v1` format and signature prefix, so earlier manifests verify unchanged. [docs/contract.md](docs/contract.md) and [docs/server.md](docs/server.md) still describe the signed policy. Builds from before this change require it and reject new manifests, so the website and index server must be updated together.
 - With an imported bundle, the global threshold does not gate the regional comparison, because the reference was chosen explicitly. Search, `compareFingerprints` and the evaluation CLI still apply it.
 - The demo photo set is committed in `demos/photos/` instead of living only in the shared folder.
+- The website is built with React. The screen logic (`register-flow.ts`, `verify-flow.ts`, `publish-queue.ts`, `region-state.ts`, `region-overlay.ts` and the `*-view.ts` wording) stays framework-free; the components in `src/web/components/` render it through the hooks in `src/web/hooks/`. React is a development dependency because it is bundled into the site at build time and the index server does not use it.
 - The website reports an exact fingerprint match as such. The comparison status defined in the contract, which the evaluation CLI reports, stays inconclusive for flat regions.
 
 ## License

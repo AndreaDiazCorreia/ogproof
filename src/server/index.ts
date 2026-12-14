@@ -1,8 +1,9 @@
 import { mkdirSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
 import { dirname } from "node:path";
-import { createRequestListener, retryMissingTimestamps, upgradePendingTimestamps } from "./app.ts";
+import { createRequestListener } from "./app.ts";
 import { ManifestStore } from "./store.ts";
+import { retryMissingTimestamps, upgradePendingTimestamps } from "./timestamps.ts";
 
 const UPGRADE_INTERVAL_MS = 10 * 60 * 1000;
 

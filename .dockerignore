@@ -5,6 +5,8 @@ dist
 data
 demos
 docs
+evaluation
+tests
 *.db
 .env
 .env.*

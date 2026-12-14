@@ -4,10 +4,10 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import type { ComparisonPolicy, ComparisonResult, ContractError, FingerprintSet, ProcessingProfile } from "#contract";
-import { compareVisualOnly, createProfile, fingerprintImage, validatePolicy } from "#engine";
+import { compareVisualOnly, createProfile, fingerprintImage, hammingDistance, validatePolicy } from "#engine";
 import { parseDataset, SPLITS } from "./dataset.ts";
 import type { QueryEntry, ReferenceEntry, Split } from "./dataset.ts";
-import { decodeImageBytes, MAX_FILE_BYTES } from "./decode.ts";
+import { decodeImageBytes, MAX_FILE_BYTES, type NodeDecodedImage } from "./decode.ts";
 import { ConfigError } from "./errors.ts";
 import { classifyRegions, summarize } from "./metrics.ts";
 import type { RegionTruth, SplitMetrics } from "./metrics.ts";
@@ -15,9 +15,9 @@ import type { RegionTruth, SplitMetrics } from "./metrics.ts";
 const MAX_CONFIG_BYTES = 8 * 1024 * 1024;
 
 export interface ImageInfo {
-  readonly format: "jpeg" | "png";
+  readonly format: NodeDecodedImage["format"];
   readonly sha256: string;
-  /** Stored layout, before EXIF orientation. */
+  /** Decoded layout before any remaining EXIF orientation. */
   readonly width: number;
   readonly height: number;
   readonly orientation: number;
@@ -210,7 +210,8 @@ export async function runEvaluation(datasetPath: string, policyPath: string): Pr
         "jpeg-js": packageVersion("jpeg-js"),
         pngjs: packageVersion("pngjs"),
         exifr: packageVersion("exifr"),
-        colorManagement: "none; unsupported color metadata is rejected and untagged files are assumed sRGB",
+        "libheif-js": packageVersion("libheif-js"),
+        colorManagement: "JPEG and HEIC Display P3 ICC converted to sRGB, untagged files assumed sRGB",
       },
       runtime: { node: process.version, v8: process.versions.v8, platform: process.platform, arch: process.arch },
     },
@@ -231,7 +232,7 @@ function search(
   expected: string | null | undefined,
 ): Retrieval {
   const candidates = index
-    .map(({ id, fingerprints }) => ({ referenceId: id, globalDistance: hamming(globalHash, fingerprints.globalHash) }))
+    .map(({ id, fingerprints }) => ({ referenceId: id, globalDistance: hammingDistance(globalHash, fingerprints.globalHash) }))
     .sort(
       (a, b) =>
         a.globalDistance - b.globalDistance || (a.referenceId < b.referenceId ? -1 : a.referenceId > b.referenceId ? 1 : 0),
@@ -252,13 +253,6 @@ function search(
   else outcome = selectedReferenceId === expected ? "correct" : "wrong";
 
   return { outcome, selectedReferenceId, tiedReferenceIds: ambiguous ? tied : [], candidates };
-}
-
-export function hamming(a: string, b: string): number {
-  let bits = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
-  let distance = 0;
-  for (; bits > 0n; bits &= bits - 1n) distance++;
-  return distance;
 }
 
 async function processImage(path: string, profile: ProcessingProfile): Promise<Processed> {
