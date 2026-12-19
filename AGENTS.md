@@ -2,7 +2,7 @@
 
 ogproof registers a compact fingerprint of a photo and, when a copy circulates, shows which areas of the copy differ from the registered reference. Built in one day for the SHIP BA hackathon (December 13, 2026). Speed matters more than polish, but the demo must run on real results: no preloaded boxes, no simulated states.
 
-The product is web only: a website with Register and Verify screens, plus an index server. `docs/01-ogproof-unified-proposal.md` is the reference design; when documents disagree, it prevails, except that the mobile app it describes is replaced by the website.
+The product is web only: a website with Register and Verify screens, plus an index server. `docs/hackathon-old/proposal.md` is the reference design; when documents disagree, it prevails, except that the mobile app it describes is replaced by the website.
 
 ## Project Structure
 
@@ -17,9 +17,8 @@ src/
   cli/        evaluation runner used by the evaluation role
 scripts/      build helpers, Chromium checks, tamper report and OpenTimestamps CLI
 tests/        shared fixtures, integration tests and browser tests
-evaluation/   historical H2.5 dataset metadata, policy and reports
 demos/        generated standalone demos, committed
-docs/         design documents and MVP diagram
+docs/         module documentation, hackathon-old/ design record and research/
 ```
 
 ## Module Responsibilities
@@ -107,7 +106,7 @@ There is no OpenTimestamps dependency: the npm package is unmaintained and the T
 
 Hackathon rules, lighter than usual:
 
-- Commit often. Conventional Commits are preferred (`feat:`, `fix:`, `docs:`, `chore:`), but a clear imperative subject is enough.
+- Commit often. Conventional Commits with the module as scope, as described in `CONTRIBUTING.md`. One logical change per commit: pull requests are merged with a merge commit, so every commit reaches `main` as written.
 - One branch per Todoist task, named after its id, for example `feat/h1-4-fingerprint`. Small pull requests into `main`; self-merge is fine once `npm run typecheck` and `npm test` pass.
 - Trivial fixes (typos, docs, config) can go straight to `main`.
 - Never force-push `main` or rewrite shared history.
@@ -116,4 +115,4 @@ Hackathon rules, lighter than usual:
 ## Documentation
 
 - Keep `README.md`, `CONTRIBUTING.md` and this file consistent when commands, structure or dependencies change.
-- `docs/` holds the design as written for the hackathon. Do not rewrite it to match the code; record deviations in `README.md` instead.
+- `docs/` root documents the code and stays in step with it. `docs/hackathon-old/` is a condensed record of the hackathon design: do not rewrite it to match the code; record deviations in `README.md` instead. `docs/research/` holds the signed-watermark research.

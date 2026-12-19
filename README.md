@@ -135,7 +135,7 @@ Display P3 HEIC images are converted to sRGB before fingerprinting. The CLI also
 
 ### Offline evaluation
 
-The [H2.5 archive](evaluation/h2-5/) contains the original version 1 policy, dataset metadata, [report](evaluation/h2-5/report.html), charts and notes previously at the repository root. Reproducing the run requires the external photo directories relative to `dataset.json`. The current [evaluation policy](docs/h3-1-eval-policy.json) uses version 2.
+The current [evaluation policy](docs/h3-1-eval-policy.json) uses version 2.
 
 ```sh
 npm run eval:smoke
@@ -201,7 +201,6 @@ src/
   cli/        evaluation runner
 scripts/      build helpers, Chromium checks, tamper report and OpenTimestamps CLI
 tests/        shared fixtures, integration tests and browser tests
-evaluation/   historical H2.5 dataset metadata, policy and reports
 demos/        generated standalone demos and the demo photo set
 ```
 
@@ -237,8 +236,11 @@ The grid is part of the signed processing profile: 4 x 4 (16 regions), 8 x 8 (64
 | [server.md](docs/server.md) | Index server routes, configuration, limits and deployment |
 | [evaluation.md](docs/evaluation.md) | Evaluation dataset format and metrics |
 | [h3-1-calibration.md](docs/h3-1-calibration.md) | Demo calibration data, decision and limits |
-| [01-ogproof-unified-proposal.md](docs/01-ogproof-unified-proposal.md) | Reference design; takes precedence over the other design documents |
-| [02](docs/02-ogproof-project-overview.md) to [07](docs/07-ogproof-mvp-diagram.excalidraw) | Problem statement, research landscape, algorithms, MVP summary, components and diagram |
+| [hackathon-old/proposal.md](docs/hackathon-old/proposal.md) | Hackathon reference design: problem, goals, rules and MVP scope; takes precedence over the technical design |
+| [hackathon-old/technical-design.md](docs/hackathon-old/technical-design.md) | Hackathon research landscape, algorithms by layer and components, with the [MVP diagram](docs/hackathon-old/mvp-diagram.excalidraw) |
+| [research/overview.md](docs/research/overview.md) | Signed-watermark research: goal, decisions, risks and phases |
+| [research/signed-watermarks.md](docs/research/signed-watermarks.md) | Publicly-detectable watermarks, state of the art, attacks and sources |
+| [research/uov-signature.md](docs/research/uov-signature.md) | UOV as the post-quantum signature inside the watermark |
 
 ### Deviations from the design
 

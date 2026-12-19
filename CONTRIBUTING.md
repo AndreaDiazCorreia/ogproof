@@ -1,6 +1,6 @@
 # Contributing to ogproof
 
-ogproof is a TypeScript project on Node 24 or later: a Vite website with Register and Verify screens, and an untrusted index server. The [unified proposal](docs/01-ogproof-unified-proposal.md) is the reference design; [README.md](README.md) describes the product as built and records deviations from the design.
+ogproof is a TypeScript project on Node 24 or later: a Vite website with Register and Verify screens, and an untrusted index server. The [hackathon proposal](docs/hackathon-old/proposal.md) is the reference design; [README.md](README.md) describes the product as built and records deviations from the design.
 
 ## Setup
 
@@ -23,8 +23,20 @@ Every push to `main` deploys the public instance once CI passes, so `main` must 
 
 ### Commits
 
-- Conventional Commits are preferred: `feat:`, `fix:`, `docs:`, `chore:`, `ci:`, with an optional scope such as `feat(server):`. A clear imperative subject is acceptable.
-- One logical change per commit.
+[Conventional Commits](https://www.conventionalcommits.org), in English. The scope is the module or folder the change touches (`contract`, `engine`, `image`, `registry`, `server`, `web`, `cli`, `scripts`), left out when the change spans several. The subject is imperative, lower case and without a trailing period.
+
+```
+feat(engine): add color descriptors on the regional grid
+fix(server): reject search requests without a profile
+refactor(registry): split OpenTimestamps into format, calendar and verify modules
+test(web): cover manifest import with a tampered root
+docs: record where the demo profile stands
+```
+
+Types in use: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `style`, `chore`, `ci`.
+
+Pull requests are merged with a merge commit, so every commit in the branch reaches `main` as it was written and each one has to follow this format on its own. Keep them focused: one logical change per commit, because they are what a later `git bisect` walks. Tidy the commits before pushing; once pushed, add a new commit instead of rewriting them. Explain why in the body when the diff does not make it obvious.
+
 - Never force-push `main` or rewrite shared history.
 - Never commit secrets, private keys, `.env` files, `node_modules/`, `dist/` or SQLite databases.
 
@@ -49,9 +61,8 @@ src/
   cli/        evaluation runner
 scripts/      build helpers, Chromium checks, tamper report and OpenTimestamps CLI
 tests/        shared fixtures, integration tests and browser tests
-evaluation/   historical H2.5 dataset metadata, policy and reports
 demos/        generated standalone demos and the demo photo set
-docs/         design documents and module documentation
+docs/         module documentation, hackathon-old/ design record and research/
 ```
 
 Dependency rules:
@@ -121,7 +132,7 @@ Demo photos are kept outside the repository, except the reference set in `demos/
 ## Documentation
 
 - Keep `README.md`, `CONTRIBUTING.md` and `AGENTS.md` consistent when commands, structure or dependencies change.
-- `docs/` keeps the design as written. Do not rewrite it to match the code; record deviations in `README.md`.
+- `docs/` root documents the code and stays in step with it. `docs/hackathon-old/` keeps the hackathon design as a record: do not rewrite it to match the code; record deviations in `README.md`. `docs/research/` holds the signed-watermark research.
 - Documentation avoids second person, marketing language and exclamation marks.
 
 ## Security
