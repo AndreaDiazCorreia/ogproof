@@ -9,7 +9,7 @@ Why UOV, with the uov-Is parameter set, is the signature carried by the signed w
 - **Recommendation:** adopt uov-Is for the signed-watermark experiment, targeting NIST level 1. Its 96-byte (768-bit) signature is the only post-quantum one that fits inside a 1024-bit watermark ([alternatives](#alternatives)).
 - **Why it fits:** a tiny signature and a huge public key (66 KB compressed). Each person publishes the key once, and fast verification allows trying thousands of candidate keys without a per-file registry.
 - **Security:** basic UOV has stood for 27 years; recent attacks hit its variants (Rainbow, SNOVA, MAYO) harder than UOV itself. But uov-Is has no margin above the level 1 threshold and is not a standard yet ([history](#security-history)).
-- **The limit is now the watermark:** the signature leaves about 5 spare bits after error correction. The first experiment measures the real error rate after recompression and cropping ([bit budget](#bit-budget-in-the-watermark)).
+- **The limit is now the watermark:** the signature leaves 10 spare bits after error correction, which is not enough for the helper data a fuzzy extractor needs. The first experiment measures the real error rate after recompression and cropping ([bit budget](#bit-budget-in-the-watermark)).
 
 ## How UOV works
 
@@ -97,21 +97,33 @@ Correction to the first version: it took SQIsign-L1 at 148 bytes (1,184 bits, 65
 
 ## Bit budget in the watermark
 
-The uov-Is signature fits in Chunky Seal, but only just: of 1024 raw bits, about 773 remain usable after error correction, and the signature takes 768. There is no room for anything else, not even a key identifier.
+The uov-Is signature fits in Chunky Seal, but only just: of 1024 raw bits, 778 remain usable after correcting 25 errors, and the signature takes 768. There is no room for anything else, not even a key identifier.
 
-**Where the numbers come from.** [Chunky Seal](https://arxiv.org/html/2510.12812v2) (Petrov, Fernandez, Souček and Elsahar, Meta) embeds 1024 raw bits without an error-correcting code. Its bit accuracy is 99.74% clean, 98.79% after JPEG 50–80 and 98.25% ± 1.75 after 77–95% crops. A cropped image is therefore expected to have about 18 wrong bits out of 1024, and about 36 in a reasonable worst case. The signature does not tolerate a single wrong bit, so it is wrapped in an error-correcting code. With a BCH code of length 1023, each correctable error costs about 10 parity bits.
+**Where the numbers come from.** [Chunky Seal](https://arxiv.org/html/2510.12812v2) (Petrov, Fernandez, Souček and Elsahar, Meta) embeds 1024 raw bits without an error-correcting code. Its bit accuracy is 99.74% clean, 98.79% after JPEG 50–80 and 98.25% ± 1.75 after 77–95% crops. A cropped image is therefore expected to have about 18 wrong bits out of 1024, and about 36 in a reasonable worst case. The signature does not tolerate a single wrong bit, so it is wrapped in an error-correcting code. The code is a binary primitive narrow-sense BCH code of length 1023; the remaining position stays outside the block. Each correctable error costs about 10 parity bits, and the exact figures are:
+
+| Correctable errors `t` | Parity | Protected payload `k` | Left after 768 bits |
+| ---: | ---: | ---: | ---: |
+| 20 | 195 | 828 | 60 |
+| 24 | 235 | 788 | 20 |
+| 25 | 245 | 778 | 10 |
+| 26 | 255 | 768 | 0 |
+| 27 | 265 | 758 | −10 |
+
+With `t = 25`:
 
 | Item | Bits |
 | --- | --- |
 | Chunky Seal raw capacity | 1024 |
-| BCH parity to correct \~25 errors (2.4%) | \~250 |
-| Available payload | \~773 |
+| BCH parity to correct 25 errors (2.4%) | 245 |
+| Available payload | 778 |
 | uov-Is signature (80 bytes of solution + 16 of salt) | 768 |
-| Remaining | \~5 |
+| Remaining | 10 |
 
 Correcting 25 errors covers JPEG and typical crops, but not the worst case of heavy crops (\~36 errors). The first experiment measures the real error rate with the team's transformations (WhatsApp, screenshots, crops).
 
 **What gets signed.** Not the file, which changes with every recompression, but a hash of the perceptual content stabilized with a fuzzy extractor: m = Hash(domain tag ‖ stable perceptual fingerprint). This also stops the copy attack: a mark pasted into another photo does not verify against the new image's fingerprint. The invisible mark (PSNR \~45 dB) changes the image very little, so the fuzzy extractor should absorb that change; this needs to be confirmed.
+
+**Open problem: the helper data.** A code-offset fuzzy extractor ([Dodis et al., section 5](https://www.cs.bu.edu/~reyzin/papers/fuzzy.pdf)) produces public helper data for each file, and the verifier needs it to reconstruct the fingerprint. It has to travel with the file: kept by the signer, it would be a per-file registry again. Even a 32-bit helper exceeds the 10 spare bits. In a single block only a fixed public quantization with no per-file data fits, and it requires the fingerprint to come out bit-identical after marking and recompression. Carrying a signed descriptor or helper data needs more capacity, for example by splitting the message across image regions.
 
 **Verifying without a registry.**
 
@@ -144,7 +156,7 @@ The main risk is not that UOV breaks tomorrow, but that the margin is zero: if a
 
 - **Zero cryptographic margin.** uov-Is sits exactly at 2^143, the level 1 minimum. If NIST asks for more, the next reasonable size (Ip, 135 bytes) does not fit. The format should carry an algorithm version byte (if it fits) or make the version implicit in the hash domain.
 - **Not a standard yet.** Round 3 lasts about two years from May 2026, so a standard would not arrive before 2028. Fine for research; a product would need a migration plan.
-- **Zero channel margin.** \~5 free bits after error correction; heavy crops will likely break decoding. Open: can capacity be raised by combining several regions of the image, or by using soft decoding instead of BCH?
+- **Zero channel margin.** 10 free bits after error correction, with no room for fuzzy-extractor helper data; heavy crops will likely break decoding. Open: can capacity be raised by combining several regions of the image, or by using soft decoding instead of BCH?
 - **Can the salt be shortened?** 16 of the 96 bytes are the random salt, which supports the security proof (signing the same message twice must not leak information). Shortening it is not backed by the spec; it would be a research topic in itself and is not advisable without a cryptographer.
 - **Physical attacks.** A single injected fault recovers the key ([2026/154](https://eprint.iacr.org/2026/154)). Sign only on the author's own device.
 - **The real bottleneck is the watermark.** Chunky Seal needs a GPU, is not designed to resist an attacker who knows the model, and crops are its weakest point.
