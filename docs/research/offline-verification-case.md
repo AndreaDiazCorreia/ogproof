@@ -56,7 +56,7 @@ The signer, under variant C (fixed public quantization, no per-file data):
 4. Fills the 778 protected bits with `σ` followed by 10 zero bits, adds 245 BCH parity bits, leaves position 1023 unused, and embeds the 1024 bits with the watermark model.
 5. Writes `x'` and exits. Nothing else is kept or published.
 
-The exact serialization of `m`, including how the profile is bound to it, is decided in [#35](https://github.com/KyraLabs/ogproof/issues/35).
+The exact serialization of `m`, including how the profile is bound to it, is in the [message layout](message-layout.md#signed-message).
 
 The verifier, offline:
 
@@ -114,7 +114,7 @@ The signing process has exited. Each datum the verifier uses that differs betwee
 | UOV solution `s` | 640 bits | Watermark payload | Resolved, if the channel recovers it ([#55](https://github.com/KyraLabs/ogproof/issues/55)) |
 | UOV salt | 128 bits | Watermark payload | Resolved, same condition |
 | BCH parity | 245 bits | Watermark | Resolved |
-| Padding | 10 bits | Watermark, fixed to zero | Resolved; layout decided in [#35](https://github.com/KyraLabs/ogproof/issues/35) |
+| Padding | 10 bits | Watermark, fixed to zero | Resolved; see the [message layout](message-layout.md#variant-c-fixed-quantization) |
 | Content string `h`, variant C | Profile-defined | Recomputed from the pixels of `y` | **Unresolved:** it holds only if quantization gives bit-identical output after marking and redistribution ([#65](https://github.com/KyraLabs/ogproof/issues/65)) |
 | Reference descriptor, variant A | Tens to hundreds of bits | Must travel in the mark | **Unresolved:** no room in a single block ([#63](https://github.com/KyraLabs/ogproof/issues/63), [#60](https://github.com/KyraLabs/ogproof/issues/60)) |
 | Fuzzy-extractor helper data, variant B | `n` or `n − k` bits | Must travel in the mark | **Unresolved:** exceeds the 10 spare bits ([#64](https://github.com/KyraLabs/ogproof/issues/64), [#60](https://github.com/KyraLabs/ogproof/issues/60)) |
