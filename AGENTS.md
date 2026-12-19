@@ -17,7 +17,6 @@ src/
   cli/        evaluation runner used by the evaluation role
 scripts/      build helpers, Chromium checks, tamper report and OpenTimestamps CLI
 tests/        shared fixtures, integration tests and browser tests
-evaluation/   historical H2.5 dataset metadata, policy and reports
 demos/        generated standalone demos, committed
 docs/         design documents and MVP diagram
 ```

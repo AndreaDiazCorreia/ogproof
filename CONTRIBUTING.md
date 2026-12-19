@@ -61,7 +61,6 @@ src/
   cli/        evaluation runner
 scripts/      build helpers, Chromium checks, tamper report and OpenTimestamps CLI
 tests/        shared fixtures, integration tests and browser tests
-evaluation/   historical H2.5 dataset metadata, policy and reports
 demos/        generated standalone demos and the demo photo set
 docs/         design documents and module documentation
 ```

@@ -135,7 +135,7 @@ Display P3 HEIC images are converted to sRGB before fingerprinting. The CLI also
 
 ### Offline evaluation
 
-The [H2.5 archive](evaluation/h2-5/) contains the original version 1 policy, dataset metadata, [report](evaluation/h2-5/report.html), charts and notes previously at the repository root. Reproducing the run requires the external photo directories relative to `dataset.json`. The current [evaluation policy](docs/h3-1-eval-policy.json) uses version 2.
+The current [evaluation policy](docs/h3-1-eval-policy.json) uses version 2.
 
 ```sh
 npm run eval:smoke
@@ -201,7 +201,6 @@ src/
   cli/        evaluation runner
 scripts/      build helpers, Chromium checks, tamper report and OpenTimestamps CLI
 tests/        shared fixtures, integration tests and browser tests
-evaluation/   historical H2.5 dataset metadata, policy and reports
 demos/        generated standalone demos and the demo photo set
 ```
 
