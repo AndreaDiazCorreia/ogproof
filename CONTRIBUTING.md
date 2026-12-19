@@ -1,6 +1,6 @@
 # Contributing to ogproof
 
-ogproof is a TypeScript project on Node 24 or later: a Vite website with Register and Verify screens, and an untrusted index server. The [unified proposal](docs/01-ogproof-unified-proposal.md) is the reference design; [README.md](README.md) describes the product as built and records deviations from the design.
+ogproof is a TypeScript project on Node 24 or later: a Vite website with Register and Verify screens, and an untrusted index server. The [hackathon proposal](docs/hackathon-old/proposal.md) is the reference design; [README.md](README.md) describes the product as built and records deviations from the design.
 
 ## Setup
 
@@ -62,7 +62,7 @@ src/
 scripts/      build helpers, Chromium checks, tamper report and OpenTimestamps CLI
 tests/        shared fixtures, integration tests and browser tests
 demos/        generated standalone demos and the demo photo set
-docs/         design documents and module documentation
+docs/         module documentation, hackathon-old/ design record and research/
 ```
 
 Dependency rules:
@@ -132,7 +132,7 @@ Demo photos are kept outside the repository, except the reference set in `demos/
 ## Documentation
 
 - Keep `README.md`, `CONTRIBUTING.md` and `AGENTS.md` consistent when commands, structure or dependencies change.
-- `docs/` keeps the design as written. Do not rewrite it to match the code; record deviations in `README.md`.
+- `docs/` root documents the code and stays in step with it. `docs/hackathon-old/` keeps the hackathon design as a record: do not rewrite it to match the code; record deviations in `README.md`. `docs/research/` holds the signed-watermark research.
 - Documentation avoids second person, marketing language and exclamation marks.
 
 ## Security

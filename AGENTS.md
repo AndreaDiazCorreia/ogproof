@@ -2,7 +2,7 @@
 
 ogproof registers a compact fingerprint of a photo and, when a copy circulates, shows which areas of the copy differ from the registered reference. Built in one day for the SHIP BA hackathon (December 13, 2026). Speed matters more than polish, but the demo must run on real results: no preloaded boxes, no simulated states.
 
-The product is web only: a website with Register and Verify screens, plus an index server. `docs/01-ogproof-unified-proposal.md` is the reference design; when documents disagree, it prevails, except that the mobile app it describes is replaced by the website.
+The product is web only: a website with Register and Verify screens, plus an index server. `docs/hackathon-old/proposal.md` is the reference design; when documents disagree, it prevails, except that the mobile app it describes is replaced by the website.
 
 ## Project Structure
 
@@ -18,7 +18,7 @@ src/
 scripts/      build helpers, Chromium checks, tamper report and OpenTimestamps CLI
 tests/        shared fixtures, integration tests and browser tests
 demos/        generated standalone demos, committed
-docs/         design documents and MVP diagram
+docs/         module documentation, hackathon-old/ design record and research/
 ```
 
 ## Module Responsibilities
@@ -115,4 +115,4 @@ Hackathon rules, lighter than usual:
 ## Documentation
 
 - Keep `README.md`, `CONTRIBUTING.md` and this file consistent when commands, structure or dependencies change.
-- `docs/` holds the design as written for the hackathon. Do not rewrite it to match the code; record deviations in `README.md` instead.
+- `docs/` root documents the code and stays in step with it. `docs/hackathon-old/` is a condensed record of the hackathon design: do not rewrite it to match the code; record deviations in `README.md` instead. `docs/research/` holds the signed-watermark research.
