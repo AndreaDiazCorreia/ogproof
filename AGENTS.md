@@ -107,7 +107,7 @@ There is no OpenTimestamps dependency: the npm package is unmaintained and the T
 
 Hackathon rules, lighter than usual:
 
-- Commit often. Conventional Commits are preferred (`feat:`, `fix:`, `docs:`, `chore:`), but a clear imperative subject is enough.
+- Commit often. Conventional Commits with the module as scope, as described in `CONTRIBUTING.md`. One logical change per commit: pull requests are merged with a merge commit, so every commit reaches `main` as written.
 - One branch per Todoist task, named after its id, for example `feat/h1-4-fingerprint`. Small pull requests into `main`; self-merge is fine once `npm run typecheck` and `npm test` pass.
 - Trivial fixes (typos, docs, config) can go straight to `main`.
 - Never force-push `main` or rewrite shared history.
