@@ -50,7 +50,7 @@ It is concrete, measurable and open. Fairoze et al. (Google DeepMind and Berkele
 Signing:
 
 1. Compute a perceptual fingerprint of the content (a DINOv2 or SSCD vector for images).
-2. Turn it into a stable bit string `h` with a fuzzy extractor, so small changes (JPEG, resize) give the same `h`.
+2. Turn it into a stable bit string `h` with a fuzzy extractor, so small changes (JPEG, resize) give the same `h`. Where the extractor's per-file helper data travels is unresolved ([bit budget](uov-signature.md#bit-budget-in-the-watermark)).
 3. Sign `m = Hash(domain tag || h)` with UOV (uov-Is).
 4. Wrap the 96-byte signature in an error-correcting code and embed it as an invisible watermark.
 
@@ -76,7 +76,7 @@ Verifying:
 ## Known risks
 
 - **No cryptographic margin.** uov-Is sits exactly at the NIST level 1 minimum (2^143 operations). If attacks improve, parameters grow and the signature stops fitting.
-- **No channel margin.** About 5 bits are left after error correction. Heavy crops may break decoding.
+- **No channel margin.** 10 bits are left after error correction, less than the helper data a fuzzy extractor needs. Heavy crops may break decoding.
 - **Not standard yet.** UOV is a NIST round 3 candidate (May 2026, about two years of evaluation).
 - **The fingerprint is the weak link.** An attacker who crafts a different image with the same fingerprint forges the signature without touching the cryptography.
 - **The watermark is expensive.** Chunky Seal has about 1.8 billion parameters and needs a GPU.
