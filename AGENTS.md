@@ -42,9 +42,10 @@ Dependency rules: `engine` and `registry` import only `contract`, never each oth
 - `npm run build:demo` - Regenerate the standalone demos in `demos/`.
 - `npm start` - Run the index server.
 - `npm run eval` - Run the evaluation CLI.
-- `npm test` - Run module and integration tests with `node:test`.
+- `npm test` - Run module, script and integration tests with `node:test`.
 - `npm run test:browser` - Run UI and parity tests with local Chromium (`CHROMIUM` overrides the executable).
 - `node scripts/tamper-report.ts` - Run the shared manifest tamper cases.
+- `node scripts/bch-budget.ts` - Recompute the watermark bit budget for the research variants.
 - `npm run typecheck` - Type-check the whole project.
 
 Run `npm run typecheck` and `npm test` before every push.
