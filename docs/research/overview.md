@@ -51,7 +51,7 @@ Signing:
 
 1. Compute a perceptual fingerprint of the content (a DINOv2 or SSCD vector for images).
 2. Turn it into a stable bit string `h` with a fuzzy extractor, so small changes (JPEG, resize) give the same `h`. Where the extractor's per-file helper data travels is unresolved ([bit budget](uov-signature.md#bit-budget-in-the-watermark)).
-3. Sign `m = Hash(domain tag || h)` with UOV (uov-Is).
+3. Sign `m = Hash(domain tag || h)` with UOV (uov-Is). The exact serialization and the layout of every variant are in [message-layout.md](message-layout.md).
 4. Wrap the 96-byte signature in an error-correcting code and embed it as an invisible watermark.
 
 Verifying:
@@ -112,4 +112,5 @@ Details: [signature risks](uov-signature.md#risks-and-open-questions), [pieces t
 
 - [signed-watermarks.md](signed-watermarks.md): where a mark can live, the publicly-detectable watermark, forging versus removing, removal cost, attacks and sources.
 - [uov-signature.md](uov-signature.md): how UOV works, parameters, security history, alternatives, bit budget, implementations and sources.
+- [message-layout.md](message-layout.md): every field of variants A, B and C against the watermark capacity, as a single block and across regions.
 - [offline-verification-case.md](offline-verification-case.md): the test every phase is judged against, the allowed and forbidden inputs, and where each file-specific bit comes from.
