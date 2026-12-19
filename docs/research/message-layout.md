@@ -185,3 +185,30 @@ No field ties fragments to one image: fragments mixed from two images fail the s
 | B, BCH(255, 131) | 892 | Missing 114 | Missing 64 | Fits |
 
 Lowering `t` to 20 does not rescue variants A or B: the smallest descriptor still misses 4 bits and the smallest helper 3, while correcting only 20 errors where heavy crops are expected to produce about 36. In a single block, variant C is the only candidate; variants A and B depend on the region pilot.
+
+## Recomputing the budget
+
+`node scripts/bch-budget.ts` derives the outer parity from the cyclotomic cosets modulo 1023, prints the table above, the boundary cases and the largest `t` each variant allows in a single block. `scripts/bch-budget.test.ts` checks the result against known BCH codes and against the table in [uov-signature.md](uov-signature.md#bit-budget-in-the-watermark).
+
+Boundary cases at `t = 25`:
+
+| Case | Payload | Capacity | Result |
+| --- | ---: | ---: | --- |
+| Exact fit | 778 | 778 | Fits, no padding |
+| One bit too long | 779 | 778 | Missing 1 |
+| Signature through a codec that only accepts whole bytes | 768 | 776 | Fits, 8 spare instead of 10 |
+| Signature and a 32-bit helper | 800 | 778 | Missing 22 |
+
+Capacity each variant needs from a single block:
+
+| Variant | Payload | Largest `t` that fits | Fits at `t = 25` |
+| --- | ---: | ---: | --- |
+| C | 768 | 26 | Yes |
+| A, `D = 64` | 832 | 19 | No |
+| A, `D = 128` | 896 | 12 | No |
+| A, `D = 256` | 1024 | None | No |
+| B, BCH(127, 64) | 831 | 19 | No |
+| B, BCH(255, 131) | 892 | 13 | No |
+| 32-bit helper only | 800 | 22 | No |
+
+Only variant C works with the channel protection the budget assumes. Every variant A or B layout needs a different capacity: either `t` at 19 or below, at best one error above the 18 expected on average after cropping and far from the 36 of heavy crops, or more raw bits than one block, which is the region pilot ([#60](https://github.com/KyraLabs/ogproof/issues/60)). A 256-bit descriptor does not fit in a single block at any `t`.

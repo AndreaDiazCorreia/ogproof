@@ -116,9 +116,10 @@ npm run dev          # website at http://localhost:5173, proxies /api to port 30
 | `npm start` | Run the index server |
 | `npm run eval` | Run the [evaluation CLI](docs/evaluation.md) on a dataset and policy |
 | `npm run eval:smoke` | Generate a synthetic set and evaluate it |
-| `npm test` | Run module and integration tests with `node:test` |
+| `npm test` | Run module, script and integration tests with `node:test` |
 | `npm run test:browser` | Test registration, retry, verification and decoder parity in headless Chromium |
 | `node scripts/tamper-report.ts` | Check the manifest tamper cases and report expected and observed errors |
+| `node scripts/bch-budget.ts` | Recompute the watermark bit budget and the capacity each research variant needs |
 | `npm run typecheck` | Type-check the whole project |
 
 The browser suite uses the local `chromium` executable or the path set in `CHROMIUM`. It starts Vite and a temporary index with a local calendar fixture. The parity check allows small decoder differences and fails on regional alerts for the six samples.

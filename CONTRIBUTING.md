@@ -100,7 +100,7 @@ These hold across every module and are checked in review:
 
 ## Testing
 
-`npm test` runs module and integration tests. `npm run test:browser` requires a local `chromium` executable or `CHROMIUM` set to the Chrome or Chromium path. `node scripts/tamper-report.ts` prints the results of the same tamper cases as the registry tests.
+`npm test` runs module, script and integration tests. `npm run test:browser` requires a local `chromium` executable or `CHROMIUM` set to the Chrome or Chromium path. `node scripts/tamper-report.ts` prints the results of the same tamper cases as the registry tests. `node scripts/bch-budget.ts` recomputes the watermark bit budget of the research.
 
 - Cross-module tests live in `tests/integration/`, Chromium tests in `tests/browser/` and shared fixtures in `tests/fixtures/`.
 - Module tests live next to the code as `*.test.ts` and use `node:test` and `node:assert`.
