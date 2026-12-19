@@ -4,10 +4,15 @@ ogproof registers a compact fingerprint of a photo and, when a copy of it circul
 
 **Live instance:** https://ogproof-index.fly.dev (website and index API on one origin)
 
-Built for the SHIP BA hackathon, Buenos Aires, December 13, 2026. Detection thresholds are a demo calibration on [four photos](docs/h3-1-calibration.md) with no held-out evaluation, not a measure of general accuracy.
+## Project status
+
+**What it was: the hackathon MVP.** ogproof was built in one day for the SHIP BA hackathon, Buenos Aires, December 13, 2026. The MVP is the website and index server described in this file: it registers a fingerprint, finds the reference of a circulating copy through an index and shows which regions differ. It is complete and stays deployed. Detection thresholds are a demo calibration on [four photos](docs/h3-1-calibration.md) with no held-out evaluation, not a measure of general accuracy. The design as written for the hackathon is in [docs/hackathon-old/](docs/hackathon-old/proposal.md).
+
+**Current goal: research.** The MVP needs an index to find the reference, and a signature kept in metadata is lost on every re-export. The goal now is for a file to carry its author's post-quantum signature inside its own content, so that anyone can verify who signed it with only the author's public key, after recompression, resizing or a screenshot, and without any per-file registry. Whether that is achievable is an open question; the first deliverable is a reproducible image experiment. The background is in [docs/research/overview.md](docs/research/overview.md) and the plan in [ROADMAP.md](ROADMAP.md).
 
 ## Contents
 
+- [Project status](#project-status)
 - [How it works](#how-it-works)
 - [Using the website](#using-the-website)
 - [Reading the result](#reading-the-result)
@@ -236,6 +241,7 @@ The grid is part of the signed processing profile: 4 x 4 (16 regions), 8 x 8 (64
 | [server.md](docs/server.md) | Index server routes, configuration, limits and deployment |
 | [evaluation.md](docs/evaluation.md) | Evaluation dataset format and metrics |
 | [h3-1-calibration.md](docs/h3-1-calibration.md) | Demo calibration data, decision and limits |
+| [ROADMAP.md](ROADMAP.md) | Research phases, order of execution and decisions |
 | [hackathon-old/proposal.md](docs/hackathon-old/proposal.md) | Hackathon reference design: problem, goals, rules and MVP scope; takes precedence over the technical design |
 | [hackathon-old/technical-design.md](docs/hackathon-old/technical-design.md) | Hackathon research landscape, algorithms by layer and components, with the [MVP diagram](docs/hackathon-old/mvp-diagram.excalidraw) |
 | [research/overview.md](docs/research/overview.md) | Signed-watermark research: goal, decisions, risks and phases |
