@@ -247,6 +247,7 @@ The grid is part of the signed processing profile: 4 x 4 (16 regions), 8 x 8 (64
 | [research/overview.md](docs/research/overview.md) | Signed-watermark research: goal, decisions, risks and phases |
 | [research/signed-watermarks.md](docs/research/signed-watermarks.md) | Publicly-detectable watermarks, state of the art, attacks and sources |
 | [research/uov-signature.md](docs/research/uov-signature.md) | UOV as the post-quantum signature inside the watermark |
+| [research/offline-verification-case.md](docs/research/offline-verification-case.md) | The offline verification test, its inputs and the source of every file-specific bit |
 
 ### Deviations from the design
 

@@ -112,3 +112,4 @@ Details: [signature risks](uov-signature.md#risks-and-open-questions), [pieces t
 
 - [signed-watermarks.md](signed-watermarks.md): where a mark can live, the publicly-detectable watermark, forging versus removing, removal cost, attacks and sources.
 - [uov-signature.md](uov-signature.md): how UOV works, parameters, security history, alternatives, bit budget, implementations and sources.
+- [offline-verification-case.md](offline-verification-case.md): the test every phase is judged against, the allowed and forbidden inputs, and where each file-specific bit comes from.
